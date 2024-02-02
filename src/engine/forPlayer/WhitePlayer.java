@@ -21,10 +21,11 @@ import static engine.forPiece.Piece.PieceType.ROOK;
  * It extends the abstract `Player` class and provides functionality specific to white pieces.
  * This class is responsible for generating legal moves for the white player, including special moves
  * like castling and en passant captures.
- * 
- * @author Aaron Ho
+ *
+ * @author Aaron
  * @author dareTo81
  */
+
 public final class WhitePlayer extends Player {
   
   /**
@@ -53,7 +54,7 @@ public final class WhitePlayer extends Player {
    *
    * @param playerLegals   A collection of legal moves for the white player.
    * @param opponentLegals A collection of legal moves for the black player (opponent).
-   * @return A collection of possible castling moves for the white player, which may be empty.
+   * @return               A collection of possible castling moves for the white player, which may be empty.
    */ 
   @Override
   protected Collection<Move> calculateKingCastles(final Collection<Move> playerLegals,

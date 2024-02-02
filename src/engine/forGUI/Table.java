@@ -32,19 +32,19 @@ import static javax.swing.SwingUtilities.*;
  * initializes and displays the chess board, manages game setup, and controls the overall user experience. It also
  * handles the graphical representation of the chess pieces and their movements during gameplay. The class follows the
  * singleton pattern to ensure only one instance of the Table is created and used throughout the application.
- *
+ * <br><br>
  * Known bug:
  * At a very rapid pace of play (1 move in < .1 sec), promoted pawns will incorrectly remain pawns on the back ranks
  * instead of repainting to a queen. Likely due to a bug in the logic in the drawBoard() method, or even in the Pawn class. 
- * There is also a possibility is a runtime error because of the rapid rate of play.
- *
+ * There is also a possibility of a runtime error because of the rapid rate of play.
+ * <br><br>
  * Known bug:
- * Encountered mysterious bug when attempted to check for three fold repetition among players. There is no indication as to
+ * Encountered mysterious bug when attempted to check for three-fold repetition among players. There is no indication as to
  * what is causing the bug, but it is likely a runtime error or a logic error because it is encountered after execution.
- * Most of the code has been deleted, or commented out, as it would likely require an overhual to implment successfully.
- *
+ * Most of the code has been deleted, or commented out, as it would likely require an overhaul to implement successfully.
+ * <br><br>
  * Known bug:
- * Once a game has started and the computer is thinking, it is possible to make more AI players' think in parrallel. This
+ * Once a game has started and the computer is thinking, it is possible to make more AI players think in parallel. This
  * Drastically slows down the computation and glitches out the DebugPanel and the StockAlphaBeta class. A lock on selecting
  * the buttons in the "Setup Game" menu might be required to fix this.
  *
@@ -95,9 +95,6 @@ public final class Table extends Observable {
 
   /*** The color of dark tiles on the chess board. */
   private final Color darkTileColor = Color.decode("#593E1A");
-
-  /*** a HashMap of ImageIcons for use in portraying pieces on a board. */
-  private static final Map<String, ImageIcon> cachedImages = new HashMap<>();
 
   /*** A Dimension that represents the outer frame of the chessboard. */
   private static final Dimension OUTER_FRAME_DIMENSION = Toolkit.getDefaultToolkit().getScreenSize();
@@ -354,7 +351,7 @@ public final class Table extends Observable {
    * state of the player in the chess game.
    *
    * @param player The player for which to generate the information.
-   * @return A string representation of the player's status and legal moves.
+   * @return       A string representation of the player's status and legal moves.
    */
   private static String playerInfo(final Player player) {
     return ("Player is: " + player.getAlliance() + 
@@ -441,7 +438,7 @@ public final class Table extends Observable {
 
   /**
    * A watcher class that observes changes in the game state and triggers AI actions
-   * or displays game-over messages based on certain conditions. Observer is deprecated
+   * or displays game-over messages based on certain conditions. Observer is deprecated,
    * but its use in this class was heavily advised.
    */
   private static class TableGameAIWatcher implements Observer {
@@ -450,7 +447,7 @@ public final class Table extends Observable {
      * Responds to updates from the observed object, triggering AI actions or
      * displaying game-over messages based on the current game state.
      *
-     * @param o The observable object (not used in this context).
+     * @param o   The observable object (not used in this context).
      * @param arg An argument passed by the observed object (not used in this context).
      */
     @Override
@@ -471,13 +468,7 @@ public final class Table extends Observable {
                 JOptionPane.INFORMATION_MESSAGE);
       }
 
-      /* if(isThreeFoldRepetition()) { //Bug in logic
-        JOptionPane.showMessageDialog(Table.get().getBoardPanel(),
-                "Game Over: Players repeated moves!", "Game Over",
-                JOptionPane.INFORMATION_MESSAGE);
-      } */
-
-      if (Table.get().getGameBoard().currentPlayer().isInStaleMate()) {
+        if (Table.get().getGameBoard().currentPlayer().isInStaleMate()) {
         JOptionPane.showMessageDialog(Table.get().getBoardPanel(),
                 "Game Over: Player " + Table.get().getGameBoard().currentPlayer() + " is in stalemate!", "Game Over",
                 JOptionPane.INFORMATION_MESSAGE);
@@ -535,7 +526,6 @@ public final class Table extends Observable {
         Table.get().getDebugPanel().redo();
         Table.get().moveMadeUpdate(PlayerType.COMPUTER);
       } catch (final Exception e) {
-        e.printS  tackTrace();
         System.out.println("Exception in AI move handling!");
       } finally {
         executorService.shutdown();
@@ -620,7 +610,7 @@ public final class Table extends Observable {
      * Traverses the list of tile panels according to the current board direction.
      *
      * @param boardTiles The list of tile panels to traverse.
-     * @return A list of tile panels in the desired traversal order.
+     * @return           A list of tile panels in the desired traversal order.
      */
     abstract List < TilePanel > traverse(final List < TilePanel > boardTiles);
 
@@ -681,7 +671,7 @@ public final class Table extends Observable {
      * Removes a move at the specified index from the MoveLog.
      *
      * @param index The index of the move to be removed.
-     * @return The removed move.
+     * @return      The removed move.
      */
     Move removeMove(final int index) {
       return this.moves.remove(index);
@@ -724,12 +714,10 @@ public final class Table extends Observable {
       addMouseListener(new MouseListener() {
         @Override
         public void mouseClicked(final MouseEvent event) {
-
           if (Table.get().getGameSetup().isAIPlayer(Table.get().getGameBoard().currentPlayer()) ||
                   BoardUtils.isEndOfGame(Table.get().getGameBoard())) {
             return;
           }
-
           if (isRightMouseButton(event)) {
             sourceTile = null;
             humanMovedPiece = null;
@@ -836,7 +824,7 @@ public final class Table extends Observable {
             try {
               add(new JLabel(new ImageIcon(ImageIO.read(new File("art/misc/green_dot.png")))));
             } catch (final IOException e) {
-              e.printStackTrace();
+              System.out.println("Exception in highlightLegals in Table.java");
             }
           }
         }
@@ -871,14 +859,14 @@ public final class Table extends Observable {
                   ".gif"));
           add(new JLabel(new ImageIcon(image)));
         } catch (final IOException e) {
-          e.printStackTrace();
+          System.out.println("Exception in assignTilePieceIcon in Table.java");
         }
       }
     }
 
     /**
      * Assigns the appropriate background color to the tile based on its position on the chess board.
-     * Differentiates between light and dark tiles on alternating rows.
+     * Differentiates between light and dark tiles in alternating rows.
      */
     private void assignTileColor() {
       if (BoardUtils.Instance.FirstRow.get(this.tileId) ||

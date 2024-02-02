@@ -8,7 +8,6 @@ import engine.forBoard.Move;
 import engine.forBoard.MoveTransition;
 import engine.forPlayer.Player;
 
-import java.text.DecimalFormat;
 import java.util.*;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.RecursiveTask;
@@ -81,8 +80,7 @@ import static engine.forBoard.Move.MoveFactory;
  * <br><br>
  * In a very strange phenomenon that I cannot fully explain sees Black win against White the majority of the time that the
  * engine plays itself at a mid to high depth. This could be explained by the fact that in the beginning, White is the one 
- * that is trying to attack Black from the very first move. It could also be explained by the essence of AlphaBeta itself. 
- * It is an optimization of the Minimax search algorithm, and the Black having the second move might affect the outcome of the game.
+ * that is trying to attack Black from the very first move, creating weaknesses that the engine is not strong enough to see.
  * <br><br>
  * A known bug occurs at very low depths (e.g., depth 1), where rapid parallelism may lead to an
  * `ExecutionException` caused by a `StackOverflowError`. This issue minimally impacts engine functionality
@@ -117,11 +115,8 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
   /*** The count of quiescence searches performed during the algorithm execution. */
   private int quiescenceCount;
 
-  /*** Using SLF4J as a logger, so there are no costly print statements outputted by the compiler. */
-  //private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(StockAlphaBeta.class);
-
-  /*** A DecimalFormat object for formatting evaluation scores. */
-  private final DecimalFormat neatFormat = new DecimalFormat("#.###");
+  /*** A transposition table that tracks the scores of previously evaluated moves. */
+  private final Map<Long, TranspositionTableEntry> transpositionTable = new HashMap<>();
 
   /*** The maximum number of quiescence searches allowed. The higher this value is, the longer the search will take,
    * but theoretically will increase the strength of the engine's result. */
@@ -136,17 +131,14 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
   /*** The delta pruning value used to prune likely unnecessary branches. */
   private static final double DeltaPruningValue = 15;
 
-  /*** Cache to store calculated SEE scores for each move. */
-  /*private final Map<Move, Integer> seeCache = new HashMap<>();*/
-
   /*** Enumeration representing different move sorting strategies. */
   private enum MoveSorter {
 
     /*** An enum representing the standard sorting method. */
     STANDARD {
       @Override
-      Collection <Move> sort(final Collection < Move > moves, final Board board) {
-        return Ordering.from((Comparator< Move >)(move1, move2) -> ComparisonChain.start()
+      Collection <Move> sort(final Collection <Move> moves, final Board board) {
+        return Ordering.from((Comparator<Move>)(move1, move2) -> ComparisonChain.start()
                 .compareTrueFirst(move1.isCastlingMove(), move2.isCastlingMove())
                 .compare(mvvlva(move2), mvvlva(move1))
                 .result()).immutableSortedCopy(moves);
@@ -155,8 +147,8 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
     /*** An enum representing the expensive sorting method. */
     EXPENSIVE {
       @Override
-      Collection <Move> sort(final Collection < Move > moves, final Board board) {
-        return Ordering.from((Comparator < Move > )(move1, move2) -> ComparisonChain.start()
+      Collection <Move> sort(final Collection <Move> moves, final Board board) {
+        return Ordering.from((Comparator <Move> )(move1, move2) -> ComparisonChain.start()
                 .compareTrueFirst(BoardUtils.kingThreat(move1), BoardUtils.kingThreat(move2))
                 .compareTrueFirst(move1.isCastlingMove(), move2.isCastlingMove())
                 .compare(mvvlva(move2), mvvlva(move1))
@@ -164,10 +156,8 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
       }
     };
 
-    abstract Collection <Move> sort(Collection < Move > moves, final Board board);
+    abstract Collection <Move> sort(Collection <Move> moves, final Board board);
   }
-
-  private final Map<Long, TranspositionTableEntry> transpositionTable = new HashMap<>();
 
   /**
    * Constructs a StockAlphaBeta instance with the specified search depth.
@@ -217,51 +207,6 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
     return depth - 1;
   }
 
-  
-  /**
-   * Calculates the static exchange evaluation (SEE) score for a move on the given board.
-   *
-   * @param board The current chess board.
-   * @param move  The move to be evaluated.
-   * @return The SEE score for the move.
-   */
-  /*private int calculateSEE(Board board, Move move) {
-    return seeCache.computeIfAbsent(move, key -> {
-      int score = 0;
-      int targetSquare = move.getDestinationCoordinate();
-      int attackerSquare = move.getCurrentCoordinate();
-      Board copyBoard = board.currentPlayer().makeMove(move).toBoard();
-
-      if (copyBoard.getPiece(targetSquare) != null) {
-        int pieceValue = BoardUtils.getPieceValue(copyBoard.getPiece(attackerSquare).getPiece());
-        score = pieceValue;
-
-        while (true) {
-          int finalTargetSquare = targetSquare;
-          List<Move> captures = MoveSorter.STANDARD.sort(copyBoard.currentPlayer().getLegalMoves(), copyBoard)
-              .stream()
-              .filter(capture -> capture.getDestinationCoordinate() == finalTargetSquare)
-              .toList();
-
-          if (captures.isEmpty()) {
-            break;
-          }
-
-          Move nextCapture = captures.get(0);
-          pieceValue = BoardUtils.getPieceValue(copyBoard.getPiece(nextCapture.getCurrentCoordinate()).getPiece());
-          score -= pieceValue;
-
-          seeCache.put(nextCapture, score); // Store SEE score in the cache
-          
-          copyBoard = copyBoard.currentPlayer().makeMove(nextCapture).toBoard();
-          targetSquare = nextCapture.getDestinationCoordinate();
-        }
-      }
-
-      return score;
-    });
-  }*/
-
   /**
    * Executes the alpha-beta search algorithm with Iterative Deepening to find the best move for the current player.
    *
@@ -287,10 +232,10 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
 
       final long executionTime = System.currentTimeMillis() - startTime;
       final String result = bestMove +
-        " | depth = " + currentDepth +
-        " | boards evaluated = " + this.boardsEvaluated +
-        " | time taken = " + (executionTime / 1000) + " sec or " + (executionTime / 60000) + " min" +
-        " | rate = " + ((double)(1000000 * this.boardsEvaluated) / (1000 * executionTime));
+              " | depth = " + currentDepth +
+              " | boards evaluated = " + this.boardsEvaluated +
+              " | time taken = " + (executionTime / 1000) + " sec or " + (executionTime / 60000) + " min" +
+              " | rate = " + ((double)(1000000 * this.boardsEvaluated) / (1000 * executionTime));
       System.out.println(result);
 
       setChanged();
@@ -312,25 +257,6 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
   }
 
   /**
-   * Calculates the score and formats it based on the alliance of the current player.
-   *
-   * @param currentPlayer   The current player.
-   * @param highestSeenValue The highest seen value in the search.
-   * @param lowestSeenValue  The lowest seen value in the search.
-   * @return The formatted score.
-   */
-  private String score(final Player currentPlayer,
-                       final double highestSeenValue,
-                       final double lowestSeenValue) {
-    if (currentPlayer.getAlliance().isWhite()) {
-      return "[score: " + neatFormat.format(highestSeenValue) + "]";
-    } else if (currentPlayer.getAlliance().isBlack()) {
-      return "[score: " + neatFormat.format(lowestSeenValue) + "]";
-    }
-    throw new RuntimeException("How did you get here? :( ");
-  }
-
-  /**
    * Implements the max portion of the alpha-beta search algorithm.
    *
    * @param board   The current chess board.
@@ -346,23 +272,24 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
       this.boardsEvaluated++;
       return this.evaluator.evaluate(board, depth);
     }
-    TranspositionTableEntry entry = transpositionTable.get((long) board.hashCode());
-    if (entry != null && entry.depth() >= depth) {
-      if (entry.nodeType() == TranspositionTableEntry.NodeType.EXACT) {
-        return entry.score();
-      } else if (entry.nodeType() == TranspositionTableEntry.NodeType.LOWERBOUND) {
-        lowest = Math.max(lowest, entry.score());
-      } else if (entry.nodeType() == TranspositionTableEntry.NodeType.UPPERBOUND) {
-        highest = Math.min(highest, entry.score());
-      }
+    synchronized (transpositionTable) {
+      TranspositionTableEntry entry = transpositionTable.get((long) board.hashCode());
+      if (entry != null && entry.depth() >= depth) {
+        if (entry.nodeType() == TranspositionTableEntry.NodeType.EXACT) {
+          return entry.score();
+        } else if (entry.nodeType() == TranspositionTableEntry.NodeType.LOWERBOUND) {
+          lowest = Math.max(lowest, entry.score());
+        } else if (entry.nodeType() == TranspositionTableEntry.NodeType.UPPERBOUND) {
+          highest = Math.min(highest, entry.score());
+        }
 
-      if (lowest >= highest) {
-        return entry.score();
+        if (lowest >= highest) {
+          return entry.score();
+        }
       }
     }
 
-    if(depth >= LMRThreshold) depth = (int) (depth * LMRScale); 
-      
+    if(depth >= LMRThreshold) depth = (int) (depth * LMRScale);
     double currentHighest = highest;
     for (final Move move: MoveSorter.STANDARD.sort(board.currentPlayer().getLegalMoves(), board)) {
       final MoveTransition moveTransition = board.currentPlayer().makeMove(move);
@@ -400,23 +327,24 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
       return this.evaluator.evaluate(board, depth);
     }
 
-    TranspositionTableEntry entry = transpositionTable.get((long) board.hashCode());
-    if (entry != null && entry.depth() >= depth) {
-      if (entry.nodeType() == TranspositionTableEntry.NodeType.EXACT) {
-        return entry.score();
-      } else if (entry.nodeType() == TranspositionTableEntry.NodeType.LOWERBOUND) {
-        lowest = Math.max(lowest, entry.score());
-      } else if (entry.nodeType() == TranspositionTableEntry.NodeType.UPPERBOUND) {
-        highest = Math.min(highest, entry.score());
-      }
+    synchronized (transpositionTable) {
+      TranspositionTableEntry entry = transpositionTable.get((long) board.hashCode());
+      if (entry != null && entry.depth() >= depth) {
+        if (entry.nodeType() == TranspositionTableEntry.NodeType.EXACT) {
+          return entry.score();
+        } else if (entry.nodeType() == TranspositionTableEntry.NodeType.LOWERBOUND) {
+          lowest = Math.max(lowest, entry.score());
+        } else if (entry.nodeType() == TranspositionTableEntry.NodeType.UPPERBOUND) {
+          highest = Math.min(highest, entry.score());
+        }
 
-      if (lowest >= highest) {
-        return entry.score();
+        if (lowest >= highest) {
+          return entry.score();
+        }
       }
     }
-    
+
     if(depth >= LMRThreshold) depth = (int) (depth * LMRScale);
-      
     double currentLowest = lowest;
     for (final Move move: MoveSorter.STANDARD.sort(board.currentPlayer().getLegalMoves(), board)) {
       final MoveTransition moveTransition = board.currentPlayer().makeMove(move);
@@ -444,7 +372,9 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
    * @param nodeType The NodeType to be recorded
    */
   private void storeTranspositionTableEntry(Board board, double score, int depth, TranspositionTableEntry.NodeType nodeType) {
-    transpositionTable.put((long) board.hashCode(), new TranspositionTableEntry(score, depth, nodeType));
+    synchronized (transpositionTable) {
+      transpositionTable.put((long) board.hashCode(), new TranspositionTableEntry(score, depth, nodeType));
+    }
   }
 
   private record TranspositionTableEntry(double score, int depth, StockAlphaBeta.TranspositionTableEntry.NodeType nodeType) {
@@ -502,16 +432,16 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
       for (Move move : MoveSorter.EXPENSIVE.sort(currentPlayer.getLegalMoves(), board)) {
         MoveTransition moveTransition = currentPlayer.makeMove(move);
         this.stockAlphaBeta.quiescenceCount = 0;
-        
+
         //Check for LMR
         if(depth >= LMRThreshold) depth = (int) (depth * LMRScale);
-    
+
         if (moveTransition.moveStatus().isDone()) {
           double currentValue = 0.0;
           if (currentPlayer.getAlliance().isWhite()) {
             currentValue = this.stockAlphaBeta.min(moveTransition.toBoard(),
-                this.stockAlphaBeta.calculateQuiescenceDepth(moveTransition.toBoard(),
-                    this.depth - 1), this.highest, this.lowest);
+                    this.stockAlphaBeta.calculateQuiescenceDepth(moveTransition.toBoard(),
+                            this.depth - 1), this.highest, this.lowest);
             if (currentValue > this.highest) {
               this.highest = currentValue;
               bestMove = move;
@@ -521,8 +451,8 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
             }
           } else if (currentPlayer.getAlliance().isBlack()) {
             currentValue = this.stockAlphaBeta.max(moveTransition.toBoard(),
-                this.stockAlphaBeta.calculateQuiescenceDepth(moveTransition.toBoard(),
-                    this.depth - 1), this.highest, this.lowest);
+                    this.stockAlphaBeta.calculateQuiescenceDepth(moveTransition.toBoard(),
+                            this.depth - 1), this.highest, this.lowest);
             if (currentValue < this.lowest) {
               this.lowest = currentValue;
               bestMove = move;

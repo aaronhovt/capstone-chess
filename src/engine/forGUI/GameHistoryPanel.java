@@ -16,8 +16,14 @@ import static engine.forGUI.Table.*;
  * white and black players, indicating if a move leads to check or checkmate for the opposing player.
  */
 class GameHistoryPanel extends JPanel {
+
+  /*** The DataModel containing the moves. */
   private final DataModel model;
+
+  /*** The scroll pane for the panel. */
   private final JScrollPane scrollPane;
+
+  /*** The Dimension of the panel. */
   private static final Dimension HistoryPanelDimension = new Dimension(250, 40);
 
   /**
@@ -40,7 +46,7 @@ class GameHistoryPanel extends JPanel {
    * Updates the move history panel to display the latest move made in the game. It adds the move text to the appropriate
    * column based on the player's alliance and indicates check or checkmate if applicable.
    *
-   * @param board The current game board after the move.
+   * @param board       The current game board after the move.
    * @param moveHistory The move history log that contains all previous moves made in the game.
    */
   void redo(final Board board, final MoveLog moveHistory) {
@@ -72,7 +78,7 @@ class GameHistoryPanel extends JPanel {
    * Calculates and returns a string hash indicating check or checkmate based on the current state of the game board.
    *
    * @param board The current game board.
-   * @return A hash string representing the status of the game, indicating check (+) or checkmate (#).
+   * @return      A hash string representing the status of the game, indicating check (+) or checkmate (#).
    */
   private static String calculateCheckAndCheckMateHash(final Board board) {
     if (board.currentPlayer().isInCheckMate()) {
@@ -201,7 +207,7 @@ class GameHistoryPanel extends JPanel {
     }
 
     @Override
-    public Class < ? > getColumnClass(final int col) {
+    public Class <?> getColumnClass(final int col) {
       return Move.class;
     }
 

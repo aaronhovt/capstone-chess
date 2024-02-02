@@ -30,17 +30,14 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
   /*** Bonus applied when a player has successfully castled. */
   private final static int CastleBonus = 20;
 
-  /*** Bonus applied when a player has two bishops. */
-  private final static int BishopPairBonus = 20;
-
-  /*** Bonus applied when a player has two pawns in the center. */
+    /*** Bonus applied when a player has two pawns in the center. */
   private final static double PawnCenterBonus = 25;
 
   /*** Bonus applied when a developed piece is a minor piece. */
   private final static int MinorDevelopmentBonus = 15;
 
   /*** Penalty applied for moving the same piece multiple times in the opening period. */
-  private final static int RepeatedMoveInOpeningPenalty = -10; //Customizable if desired.
+  private final static int RepeatedMoveInOpeningPenalty = -10; 
 
   /*** Singleton instance of the StandardBoardEvaluator. */
   private static final StandardBoardEvaluator Instance = new StandardBoardEvaluator();
@@ -172,16 +169,6 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
    * @return The mobility score.
    */
   private static double mobility(final Player player) {
-    return mobilityRatio(player);
-  }
-
-  /**
-   * Calculate the mobility ratio for the specified player.
-   *
-   * @param player The player to evaluate.
-   * @return The mobility ratio.
-   */
-  private static double mobilityRatio(final Player player) {
     return player.getLegalMoves().size();
   }
 
