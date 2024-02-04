@@ -30,14 +30,14 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
   /*** Bonus applied when a player has successfully castled. */
   private final static int CastleBonus = 20;
 
-    /*** Bonus applied when a player has two pawns in the center. */
+  /*** Bonus applied when a player has two pawns in the center. */
   private final static double PawnCenterBonus = 25;
 
   /*** Bonus applied when a developed piece is a minor piece. */
   private final static int MinorDevelopmentBonus = 15;
 
   /*** Penalty applied for moving the same piece multiple times in the opening period. */
-  private final static int RepeatedMoveInOpeningPenalty = -10; 
+  private final static int RepeatedMoveInOpeningPenalty = -10;
 
   /*** Singleton instance of the StandardBoardEvaluator. */
   private static final StandardBoardEvaluator Instance = new StandardBoardEvaluator();
@@ -63,6 +63,7 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
    */
   @Override
   public double evaluate(final Board board, final int depth) {
+
     return (score(board.whitePlayer(), depth, board) - score(board.blackPlayer(), depth, board));
   }
 
@@ -95,7 +96,6 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
   private static double score(final Player player,
                               final int depth,
                               final Board board) {
-
     return kingThreats(player, depth) +
             kingSafety(player, board) +
             mobility(player) +
@@ -106,9 +106,7 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
             pawnStructure(player, board) +
             rookStructure(player, board) +
             calculateRepeatedMoveInOpeningPenalty(player);
-
   }
-
 
   public static double pawnCenter(final Board board) {
     if ((board.getPiece(35) instanceof Pawn
@@ -122,7 +120,6 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
             && board.getPiece(28).getPieceAllegiance().isBlack())) {
       return PawnCenterBonus;
     }
-
     return 0;
   }
 
@@ -150,7 +147,6 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
   private static double calculateRepeatedMoveInOpeningPenalty(Player player) {
     double penalty = 0;
     Set<Piece> movedPieces = new HashSet<>();
-
     for(final Piece piece: player.getActivePieces()) {
       if(movedPieces.contains(piece)) {
         penalty += RepeatedMoveInOpeningPenalty;
@@ -158,7 +154,6 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
         movedPieces.add(piece);
       }
     }
-
     return penalty;
   }
 
@@ -192,6 +187,7 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
    */
   private static double check(final Player player) {
     return player.getOpponent().isInCheck() ? CheckBonus : 0;
+
   }
 
   /**
@@ -202,6 +198,7 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
    */
   private static double depthBonus(final int depth) {
     return depth == 0 ? 1 : 100 * depth;
+
   }
 
   /**
@@ -255,7 +252,6 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
     score += kingSafetyAnalyzer.evaluatePawnShelter(player, board);
     score += kingSafetyAnalyzer.OpponentRookOnFile(player);
     score += kingSafetyAnalyzer.evaluateKingSafetyFromSurroundingPieces(player);
-
     return score;
   }
 
@@ -267,7 +263,6 @@ public final class StandardBoardEvaluator implements BoardEvaluator {
    * @return The rook structure score.
    */
   private static double rookStructure(final Player player, final Board board) {
-
     RookStructureAnalyzer rookStructureAnalyzer = RookStructureAnalyzer.get();
     return rookStructureAnalyzer.rookStructureScore(player, board);
 
