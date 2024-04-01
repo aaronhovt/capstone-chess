@@ -75,7 +75,7 @@ public abstract class Player {
    * @return True if the player is in checkmate, false otherwise.
    */
   public boolean isInCheckMate() {
-    return this.isInCheck && hasEscapeMoves();
+    return this.isInCheck && !hasEscapeMoves();
   }
 
   /**
@@ -84,7 +84,7 @@ public abstract class Player {
    * @return True if the player is in stalemate, false otherwise.
    */
   public boolean isInStaleMate() {
-    return !this.isInCheck && hasEscapeMoves();
+    return !this.isInCheck && !hasEscapeMoves();
   }
 
   /**
@@ -124,7 +124,7 @@ public abstract class Player {
    */
   private boolean hasEscapeMoves() {
     return this.legalMoves.stream()
-            .noneMatch(move -> makeMove(move)
+            .anyMatch(move -> makeMove(move)
                     .moveStatus().isDone());
   }
 
@@ -160,9 +160,7 @@ public abstract class Player {
     if (!this.legalMoves.contains(move)) {
       return new MoveTransition(this.board, MoveStatus.ILLEGAL_MOVE);
     }
-
     final Board transitionedBoard = move.execute();
-
     return transitionedBoard.currentPlayer().getOpponent().isInCheck() ?
             new MoveTransition(this.board, MoveStatus.LEAVES_PLAYER_IN_CHECK) :
             new MoveTransition(transitionedBoard, MoveStatus.DONE);
