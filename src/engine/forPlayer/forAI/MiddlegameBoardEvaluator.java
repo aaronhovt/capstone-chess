@@ -2,8 +2,17 @@ package engine.forPlayer.forAI;
 
 import com.google.common.annotations.VisibleForTesting;
 import engine.forBoard.Board;
-import engine.forPiece.*;
+import engine.forBoard.Move;
+import engine.forPiece.Bishop;
+import engine.forPiece.King;
+import engine.forPiece.Pawn;
+import engine.forPiece.Piece;
 import engine.forPlayer.Player;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 
 public class MiddlegameBoardEvaluator implements BoardEvaluator {
 
@@ -11,8 +20,7 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
   private static final MiddlegameBoardEvaluator Instance = new MiddlegameBoardEvaluator();
 
   /*** Private constructor to prevent instantiation outside of class. */
-  private MiddlegameBoardEvaluator() {
-  }
+  private MiddlegameBoardEvaluator() {}
 
   /**
    * Returns the singleton instance of StandardBoardEvaluator.
@@ -28,7 +36,7 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
    *
    * @param board The current state of the chess board.
    * @param depth The search depth in the AI's thinking process.
-   * @return The evaluation score of the board.
+   * @return      The evaluation score of the board.
    */
   @Override
   public double evaluate(final Board board, final int depth) {
@@ -38,101 +46,228 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
   @VisibleForTesting
   private double score(final Player player,
                        final Board board) {
-    return pieceEvaluations(player) +
-            pieceDevelopment(player) +
-            pieceChemistry(player, board) +
-            doubledPawns(player) +
+    final Collection<Move> playerMoves = player.getLegalMoves();
+    final Collection<Piece> playerPieces = player.getActivePieces();
+    final List<Piece> playerPawns = getPlayerPawns(player);
+    return pieceEvaluations(playerPieces) +
+            pieceDevelopment(playerPieces) +
+            pieceChemistry(playerMoves) +
+            diagonalControl(playerPieces, board) +
+            attackPotential(playerMoves) +
+            doubledPawns(playerPawns) +
+            isolatedPawns(playerPawns) +
+            backwardPawns(playerPawns) +
+            pawnChains(playerPawns) +
+            passedPawns(playerPawns, getPlayerPawns(player.getOpponent())) +
             kingCastled(player) +
             kingSafety(player, board) +
-            pawnCenter(player);
+            pawnCenter(playerPawns);
   }
 
   /**
    * Calculate the score based on piece evaluations for the specified player also give the game stage.
    *
-   * @param player The player to evaluate.
    * @return The piece evaluation score.
    */
-  private double pieceEvaluations(final Player player) {
+  private double pieceEvaluations(final Collection<Piece> playerPieces) {
     double pieceEvaluationScore = 0;
-    for (final Piece piece : player.getActivePieces()) {
+    for (final Piece piece : playerPieces) {
       pieceEvaluationScore += piece.getPieceValue();
-    }
-    return pieceEvaluationScore;
+    } return pieceEvaluationScore;
   }
 
   /**
    * Calculates the score based on the development of pieces for the specified player.
    *
-   * @param player The player to evaluate.
-   * @return The piece development score.
+   * @param playerPieces the collection of player pieces.
+   * @return             The piece development score.
    */
-  private double pieceDevelopment(final Player player) {
+  private double pieceDevelopment(final Collection<Piece> playerPieces) {
     double pieceDevelopmentScore = 0;
-    for (final Piece piece : player.getActivePieces()) {
-      if (!(piece instanceof King) && !(piece instanceof Pawn) && !(piece instanceof Rook) && !(piece instanceof Queen)) {
+    for (final Piece piece : playerPieces) {
+      if (!(piece instanceof King) && !(piece instanceof Pawn)) {
         pieceDevelopmentScore += centerDevelopment(piece);
       }
-    }
-    return pieceDevelopmentScore;
+    } return pieceDevelopmentScore;
   }
 
   /**
    * Evaluates the development of a specific piece.
    *
    * @param piece The piece to evaluate.
-   * @return The piece development score.
+   * @return      The piece development score.
    */
   private double centerDevelopment(final Piece piece) {
     final double centerRank = 3.5;
     final double centerFile = 3.5;
     final double chebyshevDistance = Math.max(Math.abs(centerRank - ((double) piece.getPiecePosition() / 8)),
             Math.abs(centerFile - (piece.getPiecePosition() % 8)));
-    return (double) (15) / (chebyshevDistance + 0.5);
+    return (double)(12) / (chebyshevDistance + 0.5);
   }
 
 
   /**
    * Evaluates the chemistry of a piece with another.
    *
-   * @param player The player to evaluate.
-   * @param board  The current state of the chess board.
-   * @return The piece chemistry score.
+   * @param playerMoves The collection of moves for the player.
+   * @return            The piece chemistry score.
    */
-  private double pieceChemistry(final Player player, final Board board) {
-    double pieceActivity = 0;
-    for (final Piece piece : player.getActivePieces()) {
-      for (final Piece otherPiece : player.getActivePieces()) {
-        if (!otherPiece.equals(piece) && piece.calculateLegalMoves(board).contains(otherPiece.getPiecePosition())) {
-          pieceActivity += 5;
-        }
+  private double pieceChemistry(final Collection<Move> playerMoves) {
+    double pieceChemistryScore = 0;
+    final ArrayList<Integer> coordinates = new ArrayList<>();
+    for (final Move move: playerMoves) {
+      coordinates.add(move.getDestinationCoordinate());
+    } for (final Integer coordinate: coordinates) {
+      double frequency = Collections.frequency(coordinates, coordinate);
+      if (frequency == 2) {
+        pieceChemistryScore += 5;
+      } else pieceChemistryScore += 8 * frequency;
+    } return pieceChemistryScore;
+  }
+
+  /**
+   * Evaluates bishop control of long diagonals.
+   *
+   * @param playerPieces The collection of pieces for the player.
+   * @param board        The current state of the chess board.
+   * @return             The diagonal control score.
+   */
+  private double diagonalControl(final Collection<Piece> playerPieces, final Board board) {
+    double diagonalControlScore = 0;
+    for (final Piece piece: playerPieces) {
+      if (piece instanceof Bishop) diagonalControlScore += (5 * piece.calculateLegalMoves(board).size());
+    } return diagonalControlScore;
+  }
+
+  /**
+   * Evaluates the attack potential of a player.
+   *
+   * @param playerMoves The collection of moves for the player.
+   * @return            The attack potential score.
+   */
+  private double attackPotential(final Collection<Move> playerMoves) {
+    double attackPotentialScore = 0;
+    for (final Move move: playerMoves) {
+      if (move.isAttack()) {
+        attackPotentialScore += 1;
       }
-    }
-    return pieceActivity;
+    } if (attackPotentialScore < 5) return attackPotentialScore * 2;
+    else if (attackPotentialScore < 10) return 30;
+    else if (attackPotentialScore < 15) return 40;
+    return 50;
   }
 
   /**
    * Counts the number of doubled pawns for the specified player across the entire board.
    *
-   * @param player The player to evaluate.
-   * @return The penalty score for doubled pawns.
+   * @param playerPawns The collection of pawns for the player.
+   * @return            The penalty score for doubled pawns.
    */
-  private double doubledPawns(final Player player) {
-    double doubledPawnsPenalty = 0;
-    for (final Piece piece : player.getActivePieces()) {
-      if (piece instanceof Pawn) {
-        int numPawnsOnFile = countPawnsOnFile(player, piece.getPiecePosition() % 8);
-        if (numPawnsOnFile > 1) doubledPawnsPenalty -= 10;
+  private double doubledPawns(final List<Piece> playerPawns) {
+    double doubledPawnScore = 0;
+    for (final Piece pawn: playerPawns) {
+      int numPawnsOnFile = countPawnsOnFile(pawn.getPiecePosition() % 8, playerPawns);
+      if (numPawnsOnFile > 1) doubledPawnScore -= 20;
+    } return doubledPawnScore;
+  }
+
+  /**
+   * Evaluates the presence of isolated pawns for the specified player.
+   *
+   * @param playerPawns The collection of pawns for the player.
+   * @return            The isolated pawn score.
+   */
+  private double isolatedPawns(final List<Piece> playerPawns) {
+    double isolatedPawnScore = 0;
+    for (final Piece pawn : playerPawns) {
+      int pawnFile = pawn.getPiecePosition() % 8;
+      if (!hasAdjacentPawns(pawnFile, playerPawns)) {
+        isolatedPawnScore -= 15;
       }
-    }
-    return doubledPawnsPenalty;
+    }return isolatedPawnScore;
+  }
+
+  /**
+   * Evaluates the presence of backward pawns for the specified player.
+   *
+   * @param playerPawns The collection of pawns for the player.
+   * @return            The backward pawn score.
+   */
+  private double backwardPawns(final List <Piece> playerPawns) {
+    double backwardPawnScore = 0;
+    for (final Piece pawn: playerPawns) {
+      final int pawnFile = pawn.getPiecePosition() % 8;
+      final int pawnRank = pawn.getPiecePosition() / 8;
+      boolean isBackward = true;
+      for (int rank = pawnRank - 1; rank >= 0; rank--) {
+        if (hasPawnOnFile(rank * 8 + pawnFile, playerPawns)) {
+          isBackward = false;
+          break;
+        } if (pawnFile > 0 && hasPawnOnFile(rank * 8 + pawnFile - 1, playerPawns)) {
+          isBackward = false;
+          break;
+        } if (pawnFile < 7 && hasPawnOnFile(rank * 8 + pawnFile + 1, playerPawns)) {
+          isBackward = false;
+          break;
+        }
+      } if (isBackward) {
+        backwardPawnScore -= 20;
+      }
+    } return backwardPawnScore;
+  }
+
+  /**
+   * Evaluates the presence of pawn chains for the specified player.
+   *
+   * @param playerPawns The collection of pawns for the player.
+   * @return            The pawn chain score.
+   */
+  private double pawnChains(final List <Piece> playerPawns) {
+    double pawnChainScore = 0;
+    for (final Piece pawn: playerPawns) {
+      final int pawnFile = pawn.getPiecePosition() % 8;
+      final int pawnRank = pawn.getPiecePosition() / 8;
+      if ((pawnFile > 0 && hasPawnOnFile(pawnRank * 8 + pawnFile - 1, playerPawns)) ||
+        (pawnFile < 7 && hasPawnOnFile(pawnRank * 8 + pawnFile + 1, playerPawns))) {
+        pawnChainScore += 5;
+      }
+    } return pawnChainScore;
+  }
+
+  /**
+   * Evaluates the presence of passed pawns for the specified player.
+   * 
+   * @param playerPawns The collection of pawns for the player.
+   * @return            The passed pawn score.
+   */
+  private double passedPawns(final List <Piece> playerPawns, final List <Piece> opponentPawns) {
+    double passedPawnScore = 0;
+    for (final Piece pawn: playerPawns) {
+      final int pawnFile = pawn.getPiecePosition() % 8;
+      final int pawnRank = pawn.getPiecePosition() / 8;
+      boolean isPassedPawn = true;
+      for (int rank = pawnRank + 1; rank < 8; rank++) {
+        if (hasPawnOnFile(rank * 8 + pawnFile, opponentPawns)) {
+          isPassedPawn = false;
+          break;
+        } if (pawnFile > 0 && hasPawnOnFile(rank * 8 + pawnFile - 1, opponentPawns)) {
+          isPassedPawn = false;
+          break;
+        } if (pawnFile < 7 && hasPawnOnFile(rank * 8 + pawnFile + 1, opponentPawns)) {
+          isPassedPawn = false;
+          break;
+        }
+      } if (isPassedPawn) {
+        passedPawnScore += 25;
+      }
+    } return passedPawnScore;
   }
 
   /**
    * Calculates the score based on whether the players king has castled.
    *
    * @param player The player to determine whether their king is castled.
-   * @return The king castle score.
+   * @return       The king castle score.
    */
   private double kingCastled(final Player player) {
     if (player.getPlayerKing().isCastled()) return 20;
@@ -144,12 +279,12 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
    *
    * @param player The player whose king safety is to be calculated.
    * @param board  The current state of the chess board.
-   * @return The king safety score of the player.
+   * @return       The king safety score of the player.
    */
   private double kingSafety(final Player player, final Board board) {
     return openLines(board, player.getPlayerKing().getPiecePosition()) +
-            pawnShield(player, board, player.getPlayerKing().getPiecePosition()) +
-            kingThreat(player);
+           pawnShield(player, board, player.getPlayerKing().getPiecePosition()) +
+           kingThreat(player);
   }
 
   /**
@@ -157,18 +292,17 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
    *
    * @param board        The current state of the chess board.
    * @param kingPosition The position of the king.
-   * @return The open lines score.
+   * @return             The open lines score.
    */
   private double openLines(final Board board, final int kingPosition) {
     final int kingRank = kingPosition / 8;
     final int kingFile = kingPosition % 8;
-    double openLinesScore = 0;
+    double openLineScore = 0;
     for (final Piece piece : board.getAllPieces()) {
       if (piece instanceof Pawn && piece.getPiecePosition() % 8 == kingFile) {
         break;
-      } openLinesScore += 10;
-    }
-    for (int offset = -7; offset <= 7; offset++) {
+      } openLineScore -= 15;
+    } for (int offset = -7; offset <= 7; offset++) {
       if (offset != 0) {
         int diagonalSquare = kingPosition + offset;
         if (diagonalSquare >= 0 && diagonalSquare < 64) {
@@ -182,11 +316,10 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
                 break;
               }
             }
-          }
-          if (openDiagonal) openLinesScore -= 10;
+          } if (openDiagonal) openLineScore -= 15;
         }
       }
-    } return openLinesScore;
+    } return openLineScore;
   }
 
 
@@ -199,14 +332,14 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
    * @return             The pawn shield score.
    */
   private double pawnShield(final Player player, final Board board, final int kingPosition) {
-    double pawnShieldBonus = 0;
+    double pawnShieldScore = 0;
     final int[] pawnShieldSquares = { kingPosition - 8, kingPosition - 9, kingPosition - 7 };
     for (int square: pawnShieldSquares) {
       if (board.getPiece(square) instanceof Pawn &&
-              board.getPiece(square).getPieceAllegiance() == player.getAlliance()) {
-        pawnShieldBonus += 1;
+          board.getPiece(square).getPieceAllegiance() == player.getAlliance()) {
+        pawnShieldScore += 1;
       }
-    } if (pawnShieldBonus >= 2) return 15;
+    } if (pawnShieldScore >= 2) return 15;
     return 0;
   }
 
@@ -220,18 +353,20 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
    * @return              The threat score from the specified opponent piece.
    */
   private double kingThreat(final Player player) {
-    double threatTotal = 0;
+    double kingThreatScore = 0;
     for (final Piece opponentPiece: player.getOpponent().getActivePieces()) {
-      int distance = calculateChebyshevDistance(player.getPlayerKing().getPiecePosition(),
-              opponentPiece.getPiecePosition());
-      if (distance <= 2) {
-        return (double) opponentPiece.getPieceValue() / 30;
+      final int distance = calculateChebyshevDistance(player.getPlayerKing().getPiecePosition(), 
+                                                      opponentPiece.getPiecePosition());
+      if (distance == 1) {
+        kingThreatScore -= (double) opponentPiece.getPieceValue() / 35;
+      } else if (distance <= 2) {
+        kingThreatScore -= (double) opponentPiece.getPieceValue() / 45;
       } else if (distance == 3) {
-        threatTotal += (double) opponentPiece.getPieceValue() / 45;
-      } else if (distance == 4 && !(opponentPiece instanceof Queen)) {
-        threatTotal += (double) opponentPiece.getPieceValue() / 90;
+        kingThreatScore -= (double) opponentPiece.getPieceValue() / 60;
+      } else if (distance == 4) {
+        kingThreatScore -= (double) opponentPiece.getPieceValue() / 75;
       }
-    } return threatTotal;
+    } return kingThreatScore;
   }
 
   /**
@@ -249,6 +384,7 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
 
   /**
    * Gets the rank of the given coordinate.
+   *
    * @param coordinate The given coordinate.
    * @return           The rank of the coordinate.
    */
@@ -258,6 +394,7 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
 
   /**
    * Gets the file of the given coordinate.
+   *
    * @param coordinate The given coordinate.
    * @return           The file of the coordinate.
    */
@@ -270,22 +407,20 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
   /**
    * Calculates the score based on whether the player's pawns are in the center of the board.
    *
-   * @param player The player to evaluate.
-   * @return       The pawn center score.
+   * @param playerPawns The collection of pawns for the player.
+   * @return            The pawn center score.
    */
-  private double pawnCenter(final Player player) {
+  private double pawnCenter(final List<Piece> playerPawns) {
     double centerPawnBonus = 0;
-    for (final Piece piece: player.getActivePieces()) {
-      if (piece instanceof Pawn) {
-        final double centerRank = 3.5;
-        final double centerFile = 3.5;
-        final double chebyshevDistance = Math.max(Math.abs(centerRank - ((double) piece.getPiecePosition() / 8)),
-                Math.abs(centerFile - (piece.getPiecePosition() % 8)));
-        if (chebyshevDistance == 0.5) {
-          centerPawnBonus += 1;
-        } if (centerPawnBonus == 2) {
-          return 25;
-        }
+    for (final Piece pawn: playerPawns) {
+      final double centerRank = 3.5;
+      final double centerFile = 3.5;
+      final double chebyshevDistance = Math.max(Math.abs(centerRank - ((double) pawn.getPiecePosition() / 8)),
+                                                Math.abs(centerFile - (pawn.getPiecePosition() % 8)));
+      if (chebyshevDistance == 0.5) {
+        centerPawnBonus += 1;
+      } if (centerPawnBonus == 2) {
+        return 25;
       }
     } if (centerPawnBonus == 1) {
       return 15;
@@ -293,18 +428,59 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
   }
 
   /**
+   * Checks if there is a pawn belonging to the player on a given file.
+   *
+   * @param file        The file to check.
+   * @param playerPawns The collection of pawns for the player.
+   * @return            True if there is a pawn on the file, false otherwise.
+   */
+  private boolean hasPawnOnFile(final int file, final List < Piece > playerPawns) {
+    for (final Piece pawn: playerPawns) {
+      if (pawn.getPiecePosition() % 8 == file) {
+        return true;
+      }
+    } return false;
+  }
+
+  /**
+   * Checks if there are adjacent pawns to a given pawn on the same file.
+   *
+   * @param file        The file of the pawn.
+   * @param playerPawns The collection of pawns for the player.
+   * @return            True if there are adjacent pawns, false otherwise.
+   */
+  private boolean hasAdjacentPawns(final int file, final List < Piece > playerPawns) {
+    for (final Piece pawn: playerPawns) {
+      if (Math.abs(pawn.getPiecePosition() % 8 - file) == 1) {
+        return true;
+      }
+    } return false;
+  }
+
+  /**
    * Counts the number of pawns belonging to the player on a given file.
    *
-   * @param player The player to evaluate.
-   * @param file   The file to count pawns on.
-   * @return       The number of pawns belonging to the player on the specified file.
+   * @param file        The file to count pawns on.
+   * @param playerPawns The collection of pawns for the player.
+   * @return            The number of pawns belonging to the player on the specified file.
    */
-  private int countPawnsOnFile(final Player player, final int file) {
+  private int countPawnsOnFile(final int file, final List<Piece> playerPawns) {
     int numPawns = 0;
-    for (final Piece piece : player.getActivePieces()) {
-      if ((piece instanceof Pawn) && (piece.getPiecePosition() % 8) == file) {
+    for (final Piece pawn: playerPawns) {
+      if (pawn.getPiecePosition() % 8 == file) {
         numPawns++;
       }
     } return numPawns;
+  }
+
+  /**
+   * Calculates a list of opponent pawns for the specified player.
+   *
+   * @param player The opponent player.
+   * @return       A list of opponent pawns.
+   */
+  private static List<Piece> getPlayerPawns(final Player player) {
+    return player.getActivePieces().stream()
+            .filter(piece -> piece.getPieceType() == Piece.PieceType.PAWN).toList();
   }
 }
