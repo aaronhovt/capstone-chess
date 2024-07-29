@@ -43,6 +43,18 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
     return (score(board.whitePlayer(), board) - score(board.blackPlayer(), board));
   }
 
+  /**
+   * Calculates the overall score of the current board position for a given player.
+   * This method evaluates various factors such as piece evaluations, piece development,
+   * early monarch moves, piece chemistry, doubled pawns, king castling, king safety,
+   * and pawn center control. Each factor contributes to the final score, which reflects
+   * the advantage or disadvantage of the board position for the specified player.
+   * This scoring method is specifically constructed for the middle-game phase of play.
+   *
+   * @param player The player for whom the board position is being evaluated.
+   * @param board  The current state of the chess board.
+   * @return       The evaluation score of the board from the perspective of the specified player.
+   */
   @VisibleForTesting
   private double score(final Player player,
                        final Board board) {
@@ -67,7 +79,8 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
   /**
    * Calculate the score based on piece evaluations for the specified player also give the game stage.
    *
-   * @return The piece evaluation score.
+   * @param playerPieces The collection of pieces for the player.
+   * @return             The piece evaluation score.
    */
   private double pieceEvaluations(final Collection<Piece> playerPieces) {
     double pieceEvaluationScore = 0;
@@ -79,7 +92,7 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
   /**
    * Calculates the score based on the development of pieces for the specified player.
    *
-   * @param playerPieces the collection of player pieces.
+   * @param playerPieces The collection of pieces for the player.
    * @return             The piece development score.
    */
   private double pieceDevelopment(final Collection<Piece> playerPieces) {
@@ -161,7 +174,7 @@ public class MiddlegameBoardEvaluator implements BoardEvaluator {
    * Counts the number of doubled pawns for the specified player across the entire board.
    *
    * @param playerPawns The collection of pawns for the player.
-   * @return            The penalty score for doubled pawns.
+   * @return The penalty score for doubled pawns.
    */
   private double doubledPawns(final List<Piece> playerPawns) {
     double doubledPawnScore = 0;

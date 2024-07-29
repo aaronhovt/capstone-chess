@@ -18,69 +18,64 @@ import java.util.Map;
  */
 public abstract class Tile {
 
+  /*** The coordinate of the tile on the chess board. */
   protected final int tileCoordinate;
-  
+
+  /*** Cache containing all possible empty tiles on the chess board. */
   private static final Map<Integer, EmptyTile> EMPTY_TILES_CACHE = createAllPossibleEmptyTiles();
   
   /**
    * Returns an ImmutableMap of Integer to EmptyTile, that details
    * the positions of all possible EmptyTiles on a chess board
+   *
    * @return an ImmutableMap of Integer to EmptyTile
    */
   private static Map<Integer, EmptyTile> createAllPossibleEmptyTiles() {
-  
     final Map<Integer, EmptyTile> emptyTileMap = new HashMap<>();
     for(int i = 0; i < BoardUtils.NUM_TILES; i++) {
-    
       emptyTileMap.put(i, new EmptyTile(i));
-    
     }
-    
     return ImmutableMap.copyOf(emptyTileMap);
-  
   }
   
   /**
-   * A factory method that allows the creation of
-   * the package private Tile object
+   * A factory method that allows the creation of the package private Tile object.
    */
   public static Tile createTile(final int tileCoordinate, final Piece piece) {
-  
     return piece != null ? new OccupiedTile(tileCoordinate, piece) : EMPTY_TILES_CACHE.get(tileCoordinate);
-  
   }
   
   /**
    * Will create a Tile object on tileCoordinate
+   *
    * @param tileCoordinate the desired coordinate of the Tile
    */
   private Tile(final int tileCoordinate) {
-  
     this.tileCoordinate = tileCoordinate;
-  
   }
   
   /**
-   * Will return if a given Tile is occupied or not
+   * Will return if a given Tile is occupied or not.
+   *
    * @return true or false
    */
   public abstract boolean isTileOccupied();
   
   /**
    * If there is a piece on this Tile will return the Piece.
-   * If not, will return null;
-   * @return the Piece or null
+   * If not, will return null.
+   *
+   * @return the Piece or null.
    */
   public abstract Piece getPiece();
   
   /**
    * Will return the tile coordinate
+   *
    * @return the tile coordinate
    */
   public int getTileCoordinate() {
-  
     return this.tileCoordinate;
-  
   }
   
   /**
@@ -102,9 +97,7 @@ public abstract class Tile {
      * @param coordinate the coordinate of the empty Tile
      */
     private EmptyTile(final int coordinate) {
-    
       super(coordinate);
-    
     }
   
     /**
@@ -114,9 +107,7 @@ public abstract class Tile {
      */
     @Override
     public String toString() {
-    
       return "-";
-    
     }
   
     /**
@@ -125,9 +116,7 @@ public abstract class Tile {
      */
     @Override
     public boolean isTileOccupied() {
-    
       return false;
-      
     }
   
     /**
@@ -136,11 +125,8 @@ public abstract class Tile {
      */
     @Override
     public Piece getPiece() {
-      
       return null;
-      
     }
-  
   }
   
   /**
@@ -155,57 +141,49 @@ public abstract class Tile {
    * @author Aaron Ho
    */
   public static final class OccupiedTile extends Tile {
-  
     private final Piece pieceOnTile;
   
     /**
      * A constructor for an OccupiedTile. Will create a Tile object
      * that is occupied by a Piece
+     *
      * @param tileCoordinate the coordinate of the Tile
      */
     private OccupiedTile(final int tileCoordinate, final Piece pieceOnTile) {
-    
       super(tileCoordinate);
       this.pieceOnTile = pieceOnTile;
-    
     }
     
     /**
      * A toString method that will allow us
      * to print the Piece that calls this method
+     *
      * @return the Piece in String form
      */
     @Override
     public String toString() {
-    
-      return getPiece().getPieceAllegiance().isBlack() ? getPiece().toString().toLowerCase() :
-             getPiece().toString();
-    
+      return getPiece().getPieceAllegiance().isBlack() ? getPiece().toString().toLowerCase() : getPiece().toString();
     }
   
     /**
      * Returns true, because by default an OccupiedTile
      * is occupied by a Piece
+     *
      * @return true
      */
     @Override
     public boolean isTileOccupied() {
-    
       return true;
-      
     }
   
     /**
      * Returns the piece on the OccupiedTile
+     *
      * @return the piece on the OccupiedTile
      */
     @Override
     public Piece getPiece() {
-    
       return this.pieceOnTile;
-    
     }
-  
   }
-
 }

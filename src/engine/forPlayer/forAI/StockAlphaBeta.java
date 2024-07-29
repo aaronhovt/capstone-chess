@@ -11,6 +11,7 @@ import engine.forPiece.Piece;
 import engine.forPlayer.Player;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.RecursiveTask;
 
@@ -32,23 +33,6 @@ import static engine.forBoard.Move.MoveFactory;
  * final decision, reducing the number of nodes evaluated. The class includes a constructor for initializing
  * the engine with a specified search depth, along with methods for executing the alpha-beta search, calculating
  * quiescence search depth, formatting evaluation scores, and more.
- * <br><br>
- * Iterative Deepening has been implemented to gradually increase the search depth until a maximum depth is reached.
- * <br><br>
- * The engine incorporates the use of a transposition table, a map for storing and retrieving previously evaluated positions to avoid
- * redundant computations. The transposition table is used to store entries with information about the score, depth, and node type,
- * allowing the engine to skip re-evaluating positions it has encountered before.
- * <br><br>
- * Delta pruning is applied in the search algorithm to prune likely unnecessary branches. When the difference between the current
- * highest and lowest values in the search exceeds a specified threshold (DeltaPruningValue), the search can be pruned further,
- * avoiding unnecessary computation.
- * <br><br>
- * Aspiration windows are employed to narrow the search space by considering only moves within a certain range of scores. The window
- * is dynamically adjusted based on the results of previous searches, allowing the algorithm to focus on the most promising moves.
- * <br><br>
- * Late Move Reduction (LMR) is a technique used to reduce the depth of the search for moves that occur later in the move ordering.
- * This reduction in depth helps improve the efficiency of the search, especially in positions where the move order can significantly
- * impact the evaluation.
  * <br><br>
  * A known bug occurs at very low depths (e.g., depth 1), where rapid parallelism may lead to an
  * `ExecutionException` caused by a `StackOverflowError`. This issue minimally impacts engine functionality
@@ -73,23 +57,29 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
   private int quiescenceCount;
 
   /*** A transposition table that tracks the scores of previously evaluated moves. */
-  private final Map<Long, TranspositionTableEntry> transpositionTable = new HashMap<>();
+  private final Map<Long, TranspositionTableEntry> transpositionTable = new ConcurrentHashMap<>(8192);
+
+  /*** An array of previous historically good moves that influences the sorting of moves. */
+  private static final int[][] historyHeuristic = new int[64][64];
 
   /*** The maximum number of quiescence searches allowed. The higher this value is, the longer the search will take,
    * but theoretically will increase the strength of the engine's result. */
-  private static final int MaxQuiescence = 30000;
+  private static final int MaxQuiescence = 100000;
 
   /*** The futility pruning depth used to prune futile moves. */
   private static final int FutilityPruningDepth = 2;
 
   /*** A depth threshold that when crossed initiates a LMR (Late Move Reduction) in depth. */
-  private static final int LMRThreshold = 6;
+  private static final int LMRThreshold = 7;
 
   /*** The reduction scale used in a Late Move Reduction. */
   private static final double LMRScale = 0.9;
 
   /*** The delta pruning value used to prune likely unnecessary branches. */
   private static final double DeltaPruningValue = 5;
+  public double highestSeenValue;
+
+  public double lowestSeenValue;
 
   /*** Enumeration representing different move sorting strategies. */
   private enum MoveSorter {
@@ -98,11 +88,13 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
     STANDARD {
       @Override
       Collection<Move> sort(final Collection<Move> moves, final Board board) {
-        return Ordering.from((Comparator<Move>) (move1, move2) -> ComparisonChain.start()
-                .compareTrueFirst(BoardUtils.kingThreat(move1), BoardUtils.kingThreat(move2))
-                .compareTrueFirst(move1.isCastlingMove(), move2.isCastlingMove())
-                .compare(mvvlva(move2), mvvlva(move1))
-                .result()).immutableSortedCopy(moves);
+        List<Move> sortedMoves = new ArrayList<>(moves);
+        sortedMoves.sort((move1, move2) -> {
+          int score1 = historyHeuristic[move1.getCurrentCoordinate()][move1.getDestinationCoordinate()];
+          int score2 = historyHeuristic[move2.getCurrentCoordinate()][move2.getDestinationCoordinate()];
+          return Integer.compare(score2, score1);
+        });
+        return sortedMoves;
       }
     },
     /*** An enum representing the expensive sorting method. */
@@ -129,6 +121,8 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
     this.maxDepth = maxDepth;
     this.boardsEvaluated = 0;
     this.quiescenceCount = 0;
+    this.lowestSeenValue = Integer.MAX_VALUE;
+    this.highestSeenValue = Integer.MIN_VALUE;
     this.evaluator = determineGameState(board);
   }
 
@@ -154,7 +148,7 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
       int activityMeasure = 0;
       if (toBoard.currentPlayer().isInCheck()) {
         activityMeasure += 1;
-      } for (final Move move: BoardUtils.lastNMoves(toBoard, 2)) {
+      } for (final Move move : BoardUtils.lastNMoves(toBoard, 2)) {
         if (move.isAttack()) {
           activityMeasure += 1;
         }
@@ -162,8 +156,7 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
         this.quiescenceCount++;
         return 1;
       }
-    }
-    return depth - 1;
+    } return depth - 1;
   }
 
   /**
@@ -176,15 +169,11 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
   public Move execute(final Board board) {
     final long startTime = System.currentTimeMillis();
     Move bestMove = MoveFactory.getNullMove();
-    double highestSeenValue = Integer.MIN_VALUE;
-    double lowestSeenValue = Integer.MAX_VALUE;
     ForkJoinPool forkJoinPool = new ForkJoinPool(Runtime.getRuntime().availableProcessors());
     for (int currentDepth = 1; currentDepth <= maxDepth; currentDepth++) {
-      final double aspirationWindow = calculateAspirationWindow(highestSeenValue, lowestSeenValue);
-      RecursiveTask <Move> task = new ParallelSearchTask(board, this, highestSeenValue, lowestSeenValue, currentDepth);
+      RecursiveTask <Move> task = new ParallelSearchTask(board, this, this.highestSeenValue, this.lowestSeenValue, currentDepth);
       bestMove = forkJoinPool.invoke(task);
-      highestSeenValue = Math.max(highestSeenValue - aspirationWindow, Integer.MIN_VALUE);
-      lowestSeenValue = Math.min(lowestSeenValue + aspirationWindow, Integer.MAX_VALUE);
+      updateHistoryHeuristic(bestMove, currentDepth);
       final long executionTime = System.currentTimeMillis() - startTime;
       final String result = bestMove +
               " | depth = " + currentDepth +
@@ -195,17 +184,6 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
       setChanged();
       notifyObservers(result);
     } return bestMove;
-  }
-
-  /**
-   * Calculates the dynamic aspiration window based on the previous search results.
-   *
-   * @param highestSeenValue The highest value seen in the search.
-   * @param lowestSeenValue  The lowest value seen in the search.
-   * @return                 The dynamic aspiration window.
-   */
-  private double calculateAspirationWindow(double highestSeenValue, double lowestSeenValue) {
-    return Math.min(Math.abs(highestSeenValue - lowestSeenValue) * 4, 13);
   }
 
   /**
@@ -307,13 +285,23 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
   /**
    * Stores a move that was made into the transposition table.
    *
-   * @param board    The board to be recorded
-   * @param score    The score to be recorded
-   * @param depth    The depth to be recorded
-   * @param nodeType The NodeType to be recorded
+   * @param board    The board to be recorded.
+   * @param score    The score to be recorded.
+   * @param depth    The depth to be recorded.
+   * @param nodeType The NodeType to be recorded.
    */
   private void storeTranspositionTableEntry(Board board, double score, int depth, TranspositionTableEntry.NodeType nodeType) {
     transpositionTable.put((long) board.hashCode(), new TranspositionTableEntry(score, depth, nodeType));
+  }
+
+  /**
+   * Stores a move that was made into the history heuristic table.
+   *
+   * @param move  The move to be recorded.
+   * @param depth The depth to be recorded.
+   */
+  private void updateHistoryHeuristic(Move move, int depth) {
+    historyHeuristic[move.getCurrentCoordinate()][move.getDestinationCoordinate()] += depth * depth;
   }
 
   private record TranspositionTableEntry(double score, int depth, StockAlphaBeta.TranspositionTableEntry.NodeType nodeType) {
@@ -424,7 +412,7 @@ public class StockAlphaBeta extends Observable implements MoveStrategy {
       boardValue += piece.getPieceValue();
     } for (final Piece piece : board.getBlackPieces()) {
       boardValue += piece.getPieceValue();
-    } if (boardValue < 7170 && boardValue >= 2070) {
+    } if (boardValue < 7700 && boardValue >= 2070) {
       return MiddlegameBoardEvaluator.get();
     } else if (boardValue < 2070) {
       return EndgameBoardEvaluator.get();
