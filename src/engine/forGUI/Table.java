@@ -5,6 +5,7 @@ import engine.forBoard.*;
 import engine.forPiece.Piece;
 import engine.forPlayer.Player;
 import engine.forPlayer.forAI.StockAlphaBeta;
+import org.apache.commons.io.output.ByteArrayOutputStream;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -13,6 +14,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
@@ -31,21 +33,6 @@ import static javax.swing.SwingUtilities.*;
  * initializes and displays the chess board, manages game setup, and controls the overall user experience. It also
  * handles the graphical representation of the chess pieces and their movements during gameplay. The class follows the
  * singleton pattern to ensure only one instance of the Table is created and used throughout the application.
- * <br><br>
- * Known bug:
- * At a very rapid pace of play (1 move in < .1 sec), promoted pawns will incorrectly remain pawns on the back ranks
- * instead of repainting to a queen. Likely due to a bug in the logic in the drawBoard() method, or even in the Pawn class. 
- * There is also a possibility of a runtime error because of the rapid rate of play.
- * <br><br>
- * Known bug:
- * Encountered mysterious bug when attempted to check for three-fold repetition among players. There is no indication as to
- * what is causing the bug, but it is likely a runtime error or a logic error because it is encountered after execution.
- * Most of the code has been deleted, or commented out, as it would likely require an overhaul to implement successfully.
- * <br><br>
- * Known bug:
- * Once a game has started and the computer is thinking, it is possible to make more AI players think in parallel. This
- * Drastically slows down the computation and glitches out the DebugPanel and the StockAlphaBeta class. A lock on selecting
- * the buttons in the "Setup Game" menu might be required to fix this.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -132,13 +119,14 @@ public final class Table extends Observable {
     moveLog = new MoveLog();
     this.addObserver(new TableGameAIWatcher());
     this.gameSetup = new GameSetup(gameFrame, true);
-    gameFrame.add(this.boardPanel);
+    JPanel centeringPanel = new JPanel(new GridBagLayout());
+    centeringPanel.add(this.boardPanel);
+    gameFrame.add(centeringPanel, BorderLayout.CENTER);
     gameFrame.add(this.gameHistoryPanel, BorderLayout.EAST);
     gameFrame.add(debugPanel, BorderLayout.SOUTH);
     setDefaultLookAndFeelDecorated(true);
     gameFrame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-    gameFrame.setSize(OUTER_FRAME_DIMENSION);
-    center(gameFrame);
+    gameFrame.setExtendedState(JFrame.MAXIMIZED_BOTH);
     gameFrame.setVisible(true);
   }
 
@@ -822,15 +810,49 @@ public final class Table extends Observable {
       this.removeAll();
       if (board.getPiece(this.tileId) != null) {
         try {
-          final BufferedImage image = ImageIO.read(new File(pieceIconPath +
+          String svgFilePath = pieceIconPath +
                   board.getPiece(this.tileId).getPieceAllegiance().toString().charAt(0) +
                   board.getPiece(this.tileId).toString() +
-                  ".gif"));
+                  ".svg";
+
+          // Load and render the SVG
+          BufferedImage image = renderSvgToImage(new File(svgFilePath), TILE_PANEL_DIMENSION.width);
           add(new JLabel(new ImageIcon(image)));
-        } catch (final IOException e) {
-          System.out.println("Exception in assignTilePieceIcon in Table.java");
+        } catch (final Exception e) {
+          System.out.println("Exception in assignTilePieceIcon in Table.java: " + e.getMessage());
+          e.printStackTrace();
         }
       }
+    }
+
+    // Add this method to render SVG to a BufferedImage
+    private BufferedImage renderSvgToImage(File svgFile, int size) throws Exception {
+      // Create a transcoder that will convert SVG to an image
+      org.apache.batik.transcoder.image.PNGTranscoder transcoder =
+              new org.apache.batik.transcoder.image.PNGTranscoder();
+
+      // Set up transcoding hints
+      org.apache.batik.transcoder.TranscoderInput input =
+              new org.apache.batik.transcoder.TranscoderInput(svgFile.toURI().toString());
+
+      // Create a BufferedImage to hold the result
+      BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+      ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+      org.apache.batik.transcoder.TranscoderOutput output =
+              new org.apache.batik.transcoder.TranscoderOutput(outputStream);
+
+      // Add hints for size
+      transcoder.addTranscodingHint(org.apache.batik.transcoder.SVGAbstractTranscoder.KEY_WIDTH,
+              (float)size);
+      transcoder.addTranscodingHint(org.apache.batik.transcoder.SVGAbstractTranscoder.KEY_HEIGHT,
+              (float)size);
+
+      // Perform the transcoding
+      transcoder.transcode(input, output);
+
+      // Convert the output stream to an image
+      ByteArrayInputStream bis = new ByteArrayInputStream(outputStream.toByteArray());
+      return ImageIO.read(bis);
     }
 
     /**
