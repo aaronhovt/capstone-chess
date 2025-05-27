@@ -8,34 +8,47 @@ import engine.forPiece.*;
 import java.util.*;
 
 /**
- * GameStateDetector provides precise identification of the current chess game phase
+ * The GameStateDetector class provides precise identification of the current chess game phase
  * and selects the appropriate evaluation function based on comprehensive position analysis.
  * This class replaces the TaperedEvaluator with specialized evaluators for opening,
  * middlegame, and endgame positions, enhancing evaluation accuracy.
+ *
+ * @author Aaron Ho
  */
 public class GameStateDetector {
 
-  /** Singleton instance of the GameStateDetector. */
+  /** The singleton instance of the GameStateDetector. */
   private static final GameStateDetector INSTANCE = new GameStateDetector();
 
-  /** Cache to avoid recalculating game state too frequently */
+  /** Cache to avoid recalculating game state too frequently. */
   private final Map<Long, GamePhase> gameStateCache = new HashMap<>();
+
+  /** Maximum size for the game state cache to prevent excessive memory usage. */
   private static final int CACHE_MAX_SIZE = 10000;
 
-  /** Phases of a chess game */
+  /**
+   * Enumeration representing the three phases of a chess game.
+   */
   public enum GamePhase {
+    /** The opening phase of the game. */
     OPENING,
+
+    /** The middlegame phase of the game. */
     MIDDLEGAME,
+
+    /** The endgame phase of the game. */
     ENDGAME
   }
 
-  /** Private constructor to enforce singleton pattern */
+  /**
+   * Private constructor to enforce the singleton pattern.
+   */
   private GameStateDetector() {}
 
   /**
    * Returns the singleton instance of the GameStateDetector.
    *
-   * @return The instance of GameStateDetector.
+   * @return The singleton instance of GameStateDetector.
    */
   public static GameStateDetector get() {
     return INSTANCE;
@@ -49,17 +62,13 @@ public class GameStateDetector {
    * @return The appropriate BoardEvaluator for the detected game phase.
    */
   public BoardEvaluator determineEvaluator(final Board board) {
-    // Detect the game phase
     GamePhase gamePhase = detectGamePhase(board);
 
-    // Return the specialized evaluator for the detected phase
     return switch (gamePhase) {
       case OPENING -> OpeningGameEvaluator.get();
       case MIDDLEGAME -> MiddlegameBoardEvaluator.get();
       case ENDGAME -> EndgameBoardEvaluator.get();
-      default ->
-        // Should never happen, but included for safety
-              MiddlegameBoardEvaluator.get();
+      default -> MiddlegameBoardEvaluator.get();
     };
   }
 
@@ -71,13 +80,11 @@ public class GameStateDetector {
    * @return The detected game phase.
    */
   public GamePhase detectGamePhase(final Board board) {
-    // Check cache first using Zobrist hash for speed
     long boardHash = board.getZobristHash();
     if (gameStateCache.containsKey(boardHash)) {
       return gameStateCache.get(boardHash);
     }
 
-    // Calculate phase indicators
     int materialScore = calculateMaterialScore(board);
     int developmentScore = calculateDevelopmentScore(board);
     int moveCount = calculateMoveCount(board);
@@ -85,12 +92,10 @@ public class GameStateDetector {
     int pawnStructureScore = evaluatePawnStructure(board);
     int kingActivityScore = evaluateKingActivity(board);
 
-    // Detect game phase
     GamePhase phase = determinePhaseFromIndicators(
             materialScore, developmentScore, moveCount,
             pieceCount, pawnStructureScore, kingActivityScore, board);
 
-    // Cache the result if cache isn't too large
     if (gameStateCache.size() < CACHE_MAX_SIZE) {
       gameStateCache.put(boardHash, phase);
     }
@@ -137,7 +142,7 @@ public class GameStateDetector {
 
   /**
    * Calculates a development score for phase detection.
-   * Higher scores indicate more development (middlegame).
+   * Higher scores indicate more development which suggests middlegame.
    *
    * @param board The current chess board.
    * @return A development score for phase detection.
@@ -146,13 +151,11 @@ public class GameStateDetector {
     int developmentScore = 0;
     int developedMinorPieces = 0;
 
-    // Check minor piece development (knights and bishops)
     for (final Piece piece : board.getAllPieces()) {
       if ((piece.getPieceType() == Piece.PieceType.KNIGHT ||
               piece.getPieceType() == Piece.PieceType.BISHOP) &&
               !piece.isFirstMove()) {
 
-        // Check if piece is off its starting rank
         int rank = piece.getPiecePosition() / 8;
         boolean isOffStartingRank = (piece.getPieceAllegiance().isWhite() && rank != 7) ||
                 (!piece.getPieceAllegiance().isWhite() && rank != 0);
@@ -164,7 +167,6 @@ public class GameStateDetector {
       }
     }
 
-    // Check castling status - important opening/middlegame indicator
     if (board.whitePlayer().isCastled()) {
       developmentScore += 20;
     }
@@ -182,13 +184,10 @@ public class GameStateDetector {
    * @return An approximation of the number of moves made.
    */
   private int calculateMoveCount(final Board board) {
-    // Get move history - limited to reasonable look-back
     List<Move> moveHistory = BoardUtils.lastNMoves(board, 100);
 
-    // Count non-pawn pieces missing from starting position as additional move indicator
     int capturedPieces = 32 - board.getAllPieces().size();
 
-    // Weight: each missing piece roughly represents 1-2 moves
     return moveHistory.size() + (capturedPieces / 2);
   }
 
@@ -202,21 +201,18 @@ public class GameStateDetector {
     int score = 0;
     int totalPawns = 0;
 
-    // Count pawns
     for (final Piece piece : board.getAllPieces()) {
       if (piece.getPieceType() == Piece.PieceType.PAWN) {
         totalPawns++;
 
-        // Check for advanced pawns (endgame indicator)
         int rank = piece.getPiecePosition() / 8;
         if ((piece.getPieceAllegiance().isWhite() && rank <= 2) ||
                 (!piece.getPieceAllegiance().isWhite() && rank >= 5)) {
-          score += 10; // Advanced pawns suggest later phases
+          score += 10;
         }
       }
     }
 
-    // Fewer pawns suggest later game phases
     score += (16 - totalPawns) * 5;
 
     return score;
@@ -235,11 +231,9 @@ public class GameStateDetector {
     King whiteKing = board.whitePlayer().getPlayerKing();
     King blackKing = board.blackPlayer().getPlayerKing();
 
-    // Measure king centralization (higher in endgame)
     score += calculateKingCentralization(whiteKing.getPiecePosition());
     score += calculateKingCentralization(blackKing.getPiecePosition());
 
-    // Kings off the back rank suggest later phases
     if (!isKingOnBackRank(whiteKing)) {
       score += 30;
     }
@@ -253,7 +247,7 @@ public class GameStateDetector {
 
   /**
    * Calculates a king centralization score.
-   * Higher values indicate more central kings (typical in endgame).
+   * Higher values indicate more central kings which is typical in endgame.
    *
    * @param kingPosition The position of the king.
    * @return A centralization score.
@@ -262,7 +256,6 @@ public class GameStateDetector {
     final int file = kingPosition % 8;
     final int rank = kingPosition / 8;
 
-    // Distance from edge (higher for more central positions)
     final int fileDistance = Math.min(file, 7 - file);
     final int rankDistance = Math.min(rank, 7 - rank);
 
@@ -271,6 +264,9 @@ public class GameStateDetector {
 
   /**
    * Checks if a king is on its original back rank.
+   *
+   * @param king The king to check.
+   * @return True if the king is on its back rank, false otherwise.
    */
   private boolean isKingOnBackRank(final King king) {
     final int kingRank = king.getPiecePosition() / 8;
@@ -282,21 +278,20 @@ public class GameStateDetector {
    * Determines the game phase based on all calculated indicators.
    * Uses a sophisticated weighted approach to handle edge cases.
    *
-   * @param materialScore Material-based score
-   * @param developmentScore Development-based score
-   * @param moveCount Approximate number of moves made
-   * @param pieceCount Total pieces remaining
-   * @param pawnStructureScore Pawn structure evaluation
-   * @param kingActivityScore King activity evaluation
-   * @param board The current chess board (for additional checks)
-   * @return The determined game phase
+   * @param materialScore Material-based score.
+   * @param developmentScore Development-based score.
+   * @param moveCount Approximate number of moves made.
+   * @param pieceCount Total pieces remaining.
+   * @param pawnStructureScore Pawn structure evaluation.
+   * @param kingActivityScore King activity evaluation.
+   * @param board The current chess board for additional checks.
+   * @return The determined game phase.
    */
   private GamePhase determinePhaseFromIndicators(
           int materialScore, int developmentScore, int moveCount,
           int pieceCount, int pawnStructureScore, int kingActivityScore,
           Board board) {
 
-    // Calculate weighted scores for each phase
     int openingScore = calculateOpeningScore(
             materialScore, developmentScore, moveCount, pieceCount, board);
 
@@ -307,7 +302,6 @@ public class GameStateDetector {
             materialScore, moveCount, pieceCount,
             pawnStructureScore, kingActivityScore, board);
 
-    // Determine phase based on highest score
     if (endgameScore > middlegameScore && endgameScore > openingScore) {
       return GamePhase.ENDGAME;
     } else if (middlegameScore > openingScore) {
@@ -319,6 +313,13 @@ public class GameStateDetector {
 
   /**
    * Calculates a score indicating how much the position resembles an opening.
+   *
+   * @param materialScore The material score.
+   * @param developmentScore The development score.
+   * @param moveCount The number of moves made.
+   * @param pieceCount The total piece count.
+   * @param board The current chess board.
+   * @return A score indicating opening characteristics.
    */
   private int calculateOpeningScore(
           int materialScore, int developmentScore, int moveCount,
@@ -326,39 +327,33 @@ public class GameStateDetector {
 
     int score = 0;
 
-    // High material count is opening indicator
     if (materialScore > 7000) {
       score += 50;
     } else if (materialScore > 6000) {
       score += 30;
     }
 
-    // Low development is opening indicator
     if (developmentScore < 40) {
       score += 40;
     } else if (developmentScore < 80) {
       score += 20;
     }
 
-    // Few moves made indicates opening
     if (moveCount < 10) {
       score += 50;
     } else if (moveCount < 20) {
       score += 30;
     }
 
-    // Many pieces indicates opening
     if (pieceCount >= 30) {
       score += 40;
     } else if (pieceCount >= 26) {
       score += 20;
     }
 
-    // Undeveloped minor pieces suggests opening
     int undevelopedMinorPieces = countUndevelopedMinorPieces(board);
     score += undevelopedMinorPieces * 5;
 
-    // Kings on back rank suggests opening
     if (isKingOnBackRank(board.whitePlayer().getPlayerKing()) &&
             isKingOnBackRank(board.blackPlayer().getPlayerKing())) {
       score += 30;
@@ -368,7 +363,10 @@ public class GameStateDetector {
   }
 
   /**
-   * Counts undeveloped minor pieces (knights and bishops).
+   * Counts undeveloped minor pieces on the board.
+   *
+   * @param board The current chess board.
+   * @return The number of undeveloped knights and bishops.
    */
   private int countUndevelopedMinorPieces(Board board) {
     int count = 0;
@@ -386,6 +384,13 @@ public class GameStateDetector {
 
   /**
    * Calculates a score indicating how much the position resembles a middlegame.
+   *
+   * @param materialScore The material score.
+   * @param developmentScore The development score.
+   * @param moveCount The number of moves made.
+   * @param pieceCount The total piece count.
+   * @param board The current chess board.
+   * @return A score indicating middlegame characteristics.
    */
   private int calculateMiddlegameScore(
           int materialScore, int developmentScore, int moveCount,
@@ -393,33 +398,28 @@ public class GameStateDetector {
 
     int score = 0;
 
-    // Moderate material count indicates middlegame
     if (materialScore >= 4000 && materialScore <= 7000) {
       score += 40;
     }
 
-    // High development indicates middlegame
     if (developmentScore >= 80 && developmentScore <= 120) {
       score += 40;
     } else if (developmentScore > 40) {
       score += 20;
     }
 
-    // Moderate move count indicates middlegame
     if (moveCount >= 15 && moveCount <= 40) {
       score += 40;
     } else if (moveCount > 10) {
       score += 20;
     }
 
-    // Moderate piece count indicates middlegame
     if (pieceCount >= 20 && pieceCount < 30) {
       score += 40;
     } else if (pieceCount >= 16) {
       score += 20;
     }
 
-    // Queens on board strongly suggests not endgame
     boolean whiteQueenPresent = false;
     boolean blackQueenPresent = false;
 
@@ -434,12 +434,11 @@ public class GameStateDetector {
     }
 
     if (whiteQueenPresent && blackQueenPresent) {
-      score += 40; // Both queens present strongly indicates middlegame
+      score += 40;
     } else if (whiteQueenPresent || blackQueenPresent) {
-      score += 20; // One queen present weakly indicates middlegame
+      score += 20;
     }
 
-    // Castled kings with good pawn structure around them indicates middlegame
     if (board.whitePlayer().isCastled() || board.blackPlayer().isCastled()) {
       score += 20;
     }
@@ -449,6 +448,14 @@ public class GameStateDetector {
 
   /**
    * Calculates a score indicating how much the position resembles an endgame.
+   *
+   * @param materialScore The material score.
+   * @param moveCount The number of moves made.
+   * @param pieceCount The total piece count.
+   * @param pawnStructureScore The pawn structure score.
+   * @param kingActivityScore The king activity score.
+   * @param board The current chess board.
+   * @return A score indicating endgame characteristics.
    */
   private int calculateEndgameScore(
           int materialScore, int moveCount, int pieceCount,
@@ -456,32 +463,27 @@ public class GameStateDetector {
 
     int score = 0;
 
-    // Low material strongly indicates endgame
     if (materialScore < 3000) {
       score += 60;
     } else if (materialScore < 4000) {
       score += 40;
     }
 
-    // Many moves made suggests endgame
     if (moveCount > 40) {
       score += 30;
     } else if (moveCount > 30) {
       score += 15;
     }
 
-    // Few pieces strongly indicates endgame
     if (pieceCount < 16) {
       score += 60;
     } else if (pieceCount < 20) {
       score += 30;
     }
 
-    // Add pawn structure and king activity indicators
     score += pawnStructureScore;
     score += kingActivityScore;
 
-    // No queens strongly suggests endgame
     boolean queensPresent = false;
     for (final Piece piece : board.getAllPieces()) {
       if (piece.getPieceType() == Piece.PieceType.QUEEN) {
@@ -494,12 +496,10 @@ public class GameStateDetector {
       score += 50;
     }
 
-    // Check for pawn promotion potential (endgame characteristic)
     if (hasPawnPromotionPotential(board)) {
       score += 30;
     }
 
-    // Few minor and major pieces suggests endgame
     int nonPawnPieceCount = 0;
     for (final Piece piece : board.getAllPieces()) {
       if (piece.getPieceType() != Piece.PieceType.PAWN &&
@@ -519,6 +519,9 @@ public class GameStateDetector {
 
   /**
    * Checks if there are pawns with promotion potential.
+   *
+   * @param board The current chess board.
+   * @return True if pawns are close to promotion, false otherwise.
    */
   private boolean hasPawnPromotionPotential(final Board board) {
     for (final Piece piece : board.getAllPieces()) {

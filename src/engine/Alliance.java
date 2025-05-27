@@ -7,321 +7,208 @@ import engine.forPlayer.Player;
 import engine.forPlayer.WhitePlayer;
 
 /**
- * The `Alliance` enum represents the two player alliances in a game of chess: White and Black.
+ * The Alliance enum represents the two player alliances in a game of chess: White and Black.
  * Each alliance has its own set of characteristics, such as movement direction, pawn promotion criteria,
  * and positional bonuses for different pieces on the chessboard. This enum encapsulates the behavior and
  * attributes associated with each alliance, providing a structured way to handle alliance-specific logic
- * within a chess engine. The class includes methods for retrieving movement directions, pawn promotion checks,
- * choosing player objects based on the alliance, and calculates positional bonuses for different chess pieces.
- * <br><br>
- * Note: POSITION BONUS IS CURRENTLY UNDER CONSIDERATION (might be completely removed)
+ * within a chess engine.
  *
  * @author Aaron Ho
  */
 public enum Alliance {
 
-  /*** An enumeration representing white in a game of chess. */
-  WHITE() {
-
-    /**
-     * Gets the direction in which the pieces of this alliance move on the board.
-     *
-     * @return The direction: UP_DIRECTION (-1).
-     */
+  /** An enumeration representing white in a game of chess. */
+  WHITE(0) {
     @Override
     public int getDirection() {
       return UP_DIRECTION;
     }
 
-    /**
-     * Gets the opposite direction to the one in which the pieces of this alliance move on the board.
-     *
-     * @return The opposite direction: DOWN_DIRECTION (1).
-     */
     @Override
     public int getOppositeDirection() {
       return DOWN_DIRECTION;
     }
 
-    /**
-     * Checks if a given position on the board is a square where a pawn of this alliance can be promoted.
-     *
-     * @param position The position to check.
-     * @return         True if it is a pawn promotion square, false otherwise.
-     */
     @Override
     public boolean isPawnPromotionSquare(final int position) {
       return BoardUtils.Instance.FirstRow.get(position);
     }
 
-    /**
-     * Chooses the player object that represents this alliance.
-     *
-     * @param whitePlayer The WhitePlayer object.
-     * @param blackPlayer The BlackPlayer object.
-     * @return            The WhitePlayer object.
-     */
     @Override
     public Player choosePlayerByAlliance(final WhitePlayer whitePlayer, final BlackPlayer blackPlayer) {
       return whitePlayer;
     }
 
-    /**
-     * Gets a string representation of this alliance.
-     *
-     * @return "White".
-     */
     @Override
     public String toString() {
       return "White";
     }
 
-    /**
-     * Calculates the bonus for a pawn at a given position on the board.
-     *
-     * @param position The position of the pawn.
-     * @param board    The current chess board.
-     * @return         The pawn bonus.
-     */
-    @Override
-    public int pawnBonus(final int position, final Board board) {
-      return WHITE_PAWN_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a knight at a given position on the board.
-     *
-     * @param position The position of the knight.
-     * @param board    The current chess board.
-     * @return         The knight bonus.
-     */
-    @Override
-    public int knightBonus(final int position, final Board board) {
-      return WHITE_KNIGHT_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a bishop at a given position on the board.
-     *
-     * @param position The position of the bishop.
-     * @param board    The current chess board.
-     * @return         The bishop bonus.
-     */
-    @Override
-    public int bishopBonus(final int position, final Board board) {
-      return WHITE_BISHOP_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a rook at a given position on the board.
-     *
-     * @param position The position of the rook.
-     * @param board    The current chess board.
-     * @return         The rook bonus.
-     */
-    @Override
-    public int rookBonus(final int position, final Board board) {
-      return WHITE_ROOK_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a queen at a given position on the board.
-     *
-     * @param position The position of the queen.
-     * @param board    The current chess board.
-     * @return         The queen bonus.
-     */
-    @Override
-    public int queenBonus(final int position, final Board board) {
-      if (BoardUtils.isOpening(board) && !(board.getPiece(position).isFirstMove())) {
-        return -250;
-      }
-      return 0;
-    }
-
-    /**
-     * Calculates the bonus for a king at a given position on the board.
-     *
-     * @param position The position of the king.
-     * @param board    The current chess board.
-     * @return         The king bonus.
-     */
-    @Override
-    public int kingBonus(final int position, final Board board) {
-      return 0;
-    }
-
-    /**
-     * Checks if the alliance is white.
-     *
-     * @return True if white, false otherwise.
-     */
     @Override
     public boolean isWhite() {
       return true;
     }
 
-    /**
-     * Checks if the alliance is black.
-     *
-     * @return True if black, false otherwise.
-     */
     @Override
     public boolean isBlack() {
       return false;
     }
   },
 
-  /*** An enumeration representing black in a game of chess. */
-  BLACK() {
-
-    /**
-     * Gets the direction in which the pieces of this alliance move on the board.
-     *
-     * @return The direction: DOWN_DIRECTION (1).
-     */
+  /** An enumeration representing black in a game of chess. */
+  BLACK(64) {
     @Override
     public int getDirection() {
       return DOWN_DIRECTION;
     }
 
-    /**
-     * Gets the opposite direction to the one in which the pieces of this alliance move on the board.
-     *
-     * @return The opposite direction: UP_DIRECTION (-1).
-     */
     @Override
     public int getOppositeDirection() {
       return UP_DIRECTION;
     }
 
-    /**
-     * Checks if a given position on the board is a square where a pawn of this alliance can be promoted.
-     *
-     * @param position The position to check.
-     * @return         True if it is a pawn promotion square, false otherwise.
-     */
     @Override
     public boolean isPawnPromotionSquare(final int position) {
       return BoardUtils.Instance.EighthRow.get(position);
     }
 
-    /**
-     * Chooses the player object that represents this alliance.
-     *
-     * @param whitePlayer The WhitePlayer object.
-     * @param blackPlayer The BlackPlayer object.
-     * @return            The BlackPlayer object.
-     */
     @Override
     public Player choosePlayerByAlliance(final WhitePlayer whitePlayer, final BlackPlayer blackPlayer) {
       return blackPlayer;
     }
 
-    /**
-     * Gets a string representation of this alliance.
-     *
-     * @return "Black".
-     */
     @Override
     public String toString() {
       return "Black";
     }
 
-    /**
-     * Calculates the bonus for a pawn at a given position on the board.
-     *
-     * @param position The position of the pawn.
-     * @param board    The current chess board.
-     * @return         The pawn bonus.
-     */
-    @Override
-    public int pawnBonus(final int position, final Board board) {
-      return BLACK_PAWN_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a knight at a given position on the board.
-     *
-     * @param position The position of the knight.
-     * @param board    The current chess board.
-     * @return         The knight bonus.
-     */
-    @Override
-    public int knightBonus(final int position, final Board board) {
-      return BLACK_KNIGHT_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a bishop at a given position on the board.
-     *
-     * @param position The position of the bishop.
-     * @param board    The current chess board.
-     * @return         The bishop bonus.
-     */
-    @Override
-    public int bishopBonus(final int position, final Board board) {
-      return BLACK_BISHOP_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a rook at a given position on the board.
-     *
-     * @param position The position of the rook.
-     * @param board    The current chess board.
-     * @return         The rook bonus.
-     */
-    @Override
-    public int rookBonus(final int position, final Board board) {
-      return BLACK_ROOK_PREFERRED_COORDINATES[position];
-    }
-
-    /**
-     * Calculates the bonus for a queen at a given position on the board.
-     *
-     * @param position The position of the queen.
-     * @param board    The current chess board.
-     * @return         The queen bonus.
-     */
-    @Override
-    public int queenBonus(final int position, final Board board) {
-      if (BoardUtils.isOpening(board) && !(board.getPiece(position).isFirstMove())) {
-        return -250;
-      } else return 0;
-    }
-
-    /**
-     * Calculates the bonus for a king at a given position on the board.
-     *
-     * @param position The position of the king.
-     * @param board    The current chess board.
-     * @return         The king bonus.
-     */
-    @Override
-    public int kingBonus(final int position, final Board board) {
-      return 0;
-    }
-
-    /**
-     * Checks if the alliance is white.
-     *
-     * @return True if white, false otherwise.
-     */
     @Override
     public boolean isWhite() {
       return false;
     }
 
-    /**
-     * Checks if the alliance is black.
-     *
-     * @return True if black, false otherwise.
-     */
     @Override
     public boolean isBlack() {
       return true;
     }
   };
+
+  /** A constant that represents the upward direction. */
+  private static final int UP_DIRECTION = -1;
+
+  /** A constant that represents the downward direction. */
+  private static final int DOWN_DIRECTION = 1;
+
+  /** The offset for accessing piece-square tables for this alliance. */
+  private final int offset;
+
+  /**
+   * Constructs an Alliance with the specified offset for piece-square table access.
+   *
+   * @param offset The offset for accessing alliance-specific piece values.
+   */
+  Alliance(final int offset) {
+    this.offset = offset;
+  }
+
+  /**
+   * Optimized piece-square table using a single array with offsets.
+   * Layout: [WHITE_PAWN, BLACK_PAWN, WHITE_KNIGHT, BLACK_KNIGHT, WHITE_BISHOP, BLACK_BISHOP, WHITE_ROOK, BLACK_ROOK]
+   * Each section is 64 bytes representing the 64 board squares.
+   */
+  private static final byte[] PIECE_SQUARE_TABLE = {
+          // WHITE PAWNS (0-63)
+          0, 0, 0, 0, 0, 0, 0, 0,
+          50, 50, 50, 50, 50, 50, 50, 50,
+          10, 10, 30, 40, 40, 30, 10, 10,
+          5, 5, 15, 35, 35, 15, 5, 5,
+          0, 0, 5, 30, 30, 5, 0, 0,
+          4, 0, -10, -5, -5, -10, 0, 4,
+          10, 10, 10, -20, -20, 10, 10, 10,
+          0, 0, 0, 0, 0, 0, 0, 0,
+
+          // BLACK PAWNS (64-127)
+          0, 0, 0, 0, 0, 0, 0, 0,
+          5, 10, 10, -20, -20, 10, 10, 5,
+          5, 0, -10, -5, -5, -10, 0, 5,
+          0, 0, 5, 30, 30, 5, 0, 0,
+          5, 5, 15, 35, 35, 15, 5, 5,
+          10, 10, 30, 40, 40, 30, 10, 10,
+          50, 50, 50, 50, 50, 50, 50, 50,
+          0, 0, 0, 0, 0, 0, 0, 0,
+
+          // WHITE KNIGHTS (128-191)
+          -20, -20, -20, -20, -20, -20, -20, -20,
+          -20, -20, 0, 5, 5, 0, -20, -20,
+          -20, 5, 10, 15, 15, 10, 5, -20,
+          -15, 0, 15, 20, 20, 15, 0, -15,
+          -15, 5, 15, 20, 20, 15, 5, -15,
+          -20, 0, 5, 15, 15, 10, 0, -20,
+          -20, -20, 0, 10, 7, 0, -20, -20,
+          -20, -15, -20, -20, -20, -20, -15, -20,
+
+          // BLACK KNIGHTS (192-255)
+          -20, -20, -20, -20, -20, -20, -20, -20,
+          -20, -20, 0, 10, 7, 0, -20, -20,
+          -20, 5, 10, 15, 15, 5, 5, -20,
+          -15, 0, 15, 20, 20, 15, 0, -15,
+          -15, 5, 15, 20, 20, 15, 5, -15,
+          -20, 0, 10, 15, 15, 10, 0, -20,
+          -20, -20, 0, 0, 0, 0, -20, -20,
+          -20, -20, -20, -20, -20, -20, -20, -20,
+
+          // WHITE BISHOPS (256-319)
+          -20, -10, -10, -10, -10, -10, -10, -20,
+          -10, 0, 0, 0, 0, 0, 0, -10,
+          -10, 0, 10, 10, 10, 10, 0, -10,
+          -10, 5, 10, 15, 15, 10, 0, -10,
+          -10, 5, 10, 15, 15, 10, 5, -10,
+          -10, 9, 8, 10, 10, 8, 9, -10,
+          -10, 10, 0, 0, 10, 0, 10, -10,
+          -20, -10, -10, -10, -10, -10, -10, -20,
+
+          // BLACK BISHOPS (320-383)
+          -20, -10, -10, -10, -10, -10, -10, -20,
+          -10, 10, 0, 0, 15, 0, 10, -10,
+          -10, 9, 8, 10, 10, 8, 9, -10,
+          -10, 0, 10, 15, 15, 10, 0, -10,
+          -10, 2, 10, 15, 15, 10, 2, -10,
+          -10, 0, 10, 10, 10, 10, 0, -10,
+          -10, 0, 0, 0, 0, 0, 0, -10,
+          -20, -10, -10, -10, -10, -10, -10, -20,
+
+          // WHITE ROOKS (384-447)
+          0, 0, 0, 0, 0, 0, 0, 0,
+          5, 20, 20, 20, 20, 20, 20, 5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          0, 0, 5, 5, 5, 0, 0, 0,
+
+          // BLACK ROOKS (448-511)
+          0, 0, 5, 5, 5, 0, 0, 0,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          -5, 0, 0, 0, 0, 0, 0, -5,
+          5, 20, 20, 20, 20, 20, 20, 5,
+          0, 0, 0, 0, 0, 0, 0, 0
+  };
+
+  /** Pawn offset for accessing the piece-square table. */
+  private static final int PAWN_OFFSET = 0;
+
+  /** Knight offset for accessing the piece-square table. */
+  private static final int KNIGHT_OFFSET = 128;
+
+  /** Bishop offset for accessing the piece-square table. */
+  private static final int BISHOP_OFFSET = 256;
+
+  /** Rook offset for accessing the piece-square table. */
+  private static final int ROOK_OFFSET = 384;
 
   /**
    * Gets the direction in which the pieces of this alliance move on the board.
@@ -336,60 +223,6 @@ public enum Alliance {
    * @return The opposite direction.
    */
   public abstract int getOppositeDirection();
-
-  /**
-   * Calculates the bonus for a pawn at a given position on the board.
-   *
-   * @param position The position of the pawn.
-   * @param board    The current chess board.
-   * @return         The pawn bonus.
-   */
-  public abstract int pawnBonus(final int position, final Board board);
-
-  /**
-   * Calculates the bonus for a knight at a given position on the board.
-   *
-   * @param position The position of the knight.
-   * @param board    The current chess board.
-   * @return         The knight bonus.
-   */
-  public abstract int knightBonus(final int position, final Board board);
-
-  /**
-   * Calculates the bonus for a bishop at a given position on the board.
-   *
-   * @param position The position of the bishop.
-   * @param board    The current chess board.
-   * @return         The bishop bonus.
-   */
-  public abstract int bishopBonus(final int position, final Board board);
-
-  /**
-   * Calculates the bonus for a rook at a given position on the board.
-   *
-   * @param position The position of the rook.
-   * @param board    The current chess board.
-   * @return         The rook bonus.
-   */
-  public abstract int rookBonus(final int position, final Board board);
-
-  /**
-   * Calculates the bonus for a queen at a given position on the board.
-   *
-   * @param position The position of the queen.
-   * @param board    The current chess board.
-   * @return         The queen bonus.
-   */
-  public abstract int queenBonus(final int position, final Board board);
-
-  /**
-   * Calculates the bonus for a king at a given position on the board.
-   *
-   * @param position The position of the king.
-   * @param board    The current chess board.
-   * @return         The king bonus.
-   */
-  public abstract int kingBonus(final int position, final Board board);
 
   /**
    * Checks if the alliance is white.
@@ -409,7 +242,7 @@ public enum Alliance {
    * Checks if a given position on the board is a square where a pawn of this alliance can be promoted.
    *
    * @param position The position to check.
-   * @return         True if it is a pawn promotion square, false otherwise.
+   * @return True if it is a pawn promotion square, false otherwise.
    */
   public abstract boolean isPawnPromotionSquare(final int position);
 
@@ -418,142 +251,76 @@ public enum Alliance {
    *
    * @param whitePlayer The WhitePlayer object.
    * @param blackPlayer The BlackPlayer object.
-   * @return            The chosen player object.
+   * @return The chosen player object.
    */
   public abstract Player choosePlayerByAlliance(final WhitePlayer whitePlayer, final BlackPlayer blackPlayer);
 
-  /*** A constant that represents the upward direction. For example, pawns facing this direction move toward the higher-ranked rows. */
-  private final static int UP_DIRECTION = -1;
-
-  /*** A constant that represents the downward direction. For example, pawns facing this direction move toward the lower-ranked rows. */
-  private final static int DOWN_DIRECTION = 1;
+  /**
+   * Calculates the bonus for a pawn at a given position on the board.
+   *
+   * @param position The position of the pawn.
+   * @param board The current chess board.
+   * @return The pawn bonus.
+   */
+  public final int pawnBonus(final int position, final Board board) {
+    return PIECE_SQUARE_TABLE[PAWN_OFFSET + offset + position];
+  }
 
   /**
-   * Represents the preferred coordinates for white pawns on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for white pawns.
-   * The values are tuned to reflect strategic advantages and disadvantages for white pawns in different positions.
+   * Calculates the bonus for a knight at a given position on the board.
+   *
+   * @param position The position of the knight.
+   * @param board The current chess board.
+   * @return The knight bonus.
    */
-  private final static int[] WHITE_PAWN_PREFERRED_COORDINATES = {
-          0,  0,  0,  0,  0,  0,  0,  0,
-          50, 50, 50, 50, 50, 50, 50, 50,
-          10, 10, 30, 40, 40, 30, 10, 10,
-          5,  5, 15, 35, 35, 15,  5,  5,
-          0,  0,  5, 30, 30,  5,  0,  0,
-          4, 0,-10,  -5,  -5,-10, 0,  4,
-          10, 10, 10,-20,-20, 10, 10, 10,
-          0,  0,  0,  0,  0,  0,  0,  0
-  };
+  public final int knightBonus(final int position, final Board board) {
+    return PIECE_SQUARE_TABLE[KNIGHT_OFFSET + offset + position];
+  }
 
   /**
-   * Represents the preferred coordinates for black pawns on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for black pawns.
-   * The values are tuned to reflect strategic advantages and disadvantages for black pawns in different positions.
+   * Calculates the bonus for a bishop at a given position on the board.
+   *
+   * @param position The position of the bishop.
+   * @param board The current chess board.
+   * @return The bishop bonus.
    */
-  private final static int[] BLACK_PAWN_PREFERRED_COORDINATES = {
-          0,  0,  0,  0,  0,  0,  0,  0,
-          5, 10, 10,-20,-20, 10, 10,  5,
-          5, 0,-10,  -5, -5, -10, 0,  5,
-          0,  0,  5, 30, 30,  5,  0,  0,
-          5,  5, 15, 35, 35, 15,  5,  5,
-          10, 10, 30, 40, 40, 30, 10, 10,
-          50, 50, 50, 50, 50, 50, 50, 50,
-          0,  0,  0,  0,  0,  0,  0,  0
-  };
+  public final int bishopBonus(final int position, final Board board) {
+    return PIECE_SQUARE_TABLE[BISHOP_OFFSET + offset + position];
+  }
 
   /**
-   * Represents the preferred coordinates for white knights on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for white knights.
-   * The values are tuned to reflect strategic advantages and disadvantages for white knights in different positions.
+   * Calculates the bonus for a rook at a given position on the board.
+   *
+   * @param position The position of the rook.
+   * @param board The current chess board.
+   * @return The rook bonus.
    */
-  private final static int[] WHITE_KNIGHT_PREFERRED_COORDINATES = {
-          -20,-20,-20,-20,-20,-20,-20,-20,
-          -20,-20,  0,  5,  5,  0,-20,-20,
-          -20,  5, 10, 15, 15, 10,  5,-20,
-          -15,  0, 15, 20, 20, 15,  0,-15,
-          -15,  5, 15, 20, 20, 15,  5,-15,
-          -20,  0, 5, 15, 15, 10,  0, -20,
-          -20,-20,  0, 10, 7,  0,-20, -20,
-          -20,-15,-20,-20,-20,-20,-15,-20
-  };
+  public final int rookBonus(final int position, final Board board) {
+    return PIECE_SQUARE_TABLE[ROOK_OFFSET + offset + position];
+  }
 
   /**
-   * Represents the preferred coordinates for black knights on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for black knights.
-   * The values are tuned to reflect strategic advantages and disadvantages for black knights in different positions.
+   * Calculates the bonus for a queen at a given position on the board.
+   *
+   * @param position The position of the queen.
+   * @param board The current chess board.
+   * @return The queen bonus.
    */
-  private final static int[] BLACK_KNIGHT_PREFERRED_COORDINATES = {
-          -20,-20,-20,-20,-20,-20,-20,-20,
-          -20,-20,  0, 10, 7,  0, -20,-20,
-          -20,  5, 10, 15, 15, 5,  5, -20,
-          -15,  0, 15, 20, 20, 15, 0, -15,
-          -15,  5, 15, 20, 20, 15, 5, -15,
-          -20,  0, 10, 15, 15, 10, 0, -20,
-          -20,-20,  0,  0,  0,  0,-20,-20,
-          -20,-20,-20,-20,-20,-20,-20,-20
-  };
+  public final int queenBonus(final int position, final Board board) {
+    if (BoardUtils.isOpening(board) && !(board.getPiece(position).isFirstMove())) {
+      return -250;
+    }
+    return 0;
+  }
 
   /**
-   * Represents the preferred coordinates for white bishops on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for white bishops.
-   * The values are tuned to reflect strategic advantages and disadvantages for white bishops in different positions.
+   * Calculates the bonus for a king at a given position on the board.
+   *
+   * @param position The position of the king.
+   * @param board The current chess board.
+   * @return The king bonus.
    */
-  private final static int[] WHITE_BISHOP_PREFERRED_COORDINATES = {
-          -20,-10,-10,-10,-10,-10,-10,-20,
-          -10,  0,  0,  0,  0,  0,  0,-10,
-          -10,  0, 10, 10, 10, 10,  0,-10,
-          -10,  5, 10, 15, 15, 10,  0,-10,
-          -10,  5, 10, 15, 15, 10,  5,-10,
-          -10,  9,  8, 10, 10, 8,   9,-10,
-          -10,  10, 0, 0,  10, 0,  10,-10,
-          -20,-10,-10,-10,-10,-10,-10,-20
-  };
-
-  /**
-   * Represents the preferred coordinates for black bishops on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for black bishops.
-   * The values are tuned to reflect strategic advantages and disadvantages for black bishops in different positions.
-   */
-  private final static int[] BLACK_BISHOP_PREFERRED_COORDINATES = {
-          -20,-10,-10,-10,-10,-10,-10,-20,
-          -10, 10, 0, 0,  15,  0,  10,-10,
-          -10, 9,  8, 10, 10,  8,  9, -10,
-          -10, 0, 10, 15, 15, 10,  0, -10,
-          -10, 2, 10, 15, 15, 10,  2, -10,
-          -10, 0, 10, 10, 10, 10,  0, -10,
-          -10, 0,  0,  0,  0,  0,  0, -10,
-          -20,-10,-10,-10,-10,-10,-10,-20
-  };
-
-  /**
-   * Represents the preferred coordinates for white rooks on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for white rooks.
-   * The values are tuned to reflect strategic advantages and disadvantages for white rooks in different positions.
-   */
-  private final static int[] WHITE_ROOK_PREFERRED_COORDINATES = {
-          0,  0,  0,  0,  0,  0,  0, 0,
-          5, 20, 20, 20, 20, 20, 20, 5,
-          -5, 0,  0,  0,  0,  0,  0,-5,
-          -5, 0,  0,  0,  0,  0,  0,-5,
-          -5, 0,  0,  0,  0,  0,  0,-5,
-          -5, 0,  0,  0,  0,  0,  0,-5,
-          -5, 0,  0,  0,  0,  0,  0,-5,
-          0,  0,  5,  5,  5,  0,  0, 0
-  };
-
-  /**
-   * Represents the preferred coordinates for black rooks on the chessboard.
-   * Each element in the array corresponds to a square on the board, providing positional bonuses for black rooks.
-   * The values are tuned to reflect strategic advantages and disadvantages for black rooks in different positions.
-   */
-  private final static int[] BLACK_ROOK_PREFERRED_COORDINATES = {
-          0,  0,  5,  5,  5,  0,  0,  0,
-          -5,  0,  0,  0,  0,  0,  0,-5,
-          -5,  0,  0,  0,  0,  0,  0,-5,
-          -5,  0,  0,  0,  0,  0,  0,-5,
-          -5,  0,  0,  0,  0,  0,  0,-5,
-          -5,  0,  0,  0,  0,  0,  0,-5,
-          5, 20, 20, 20, 20, 20, 20,  5,
-          0,  0,  0,  0,  0,  0,  0,  0,
-  };
-
+  public final int kingBonus(final int position, final Board board) {
+    return 0;
+  }
 }

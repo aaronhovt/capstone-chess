@@ -10,38 +10,49 @@ import engine.forBoard.MoveUtils;
 import java.util.*;
 
 /**
- * The Queen class represents a queen chess piece. It is capable of moving diagonally, vertically, and horizontally on the chessboard.
- * It provides methods for calculating legal moves, evaluating positional bonuses, and creating new instances after valid moves.
- * This class is designed to encapsulate the behavior and attributes specific to a queen piece in the context of a chess game.
+ * The Queen class represents a queen chess piece, the most powerful piece on the board.
+ * Queens can move diagonally, horizontally, and vertically any number of squares, combining
+ * the movement patterns of rooks and bishops. This class extends the Piece class and provides
+ * methods for calculating legal moves, evaluating positional bonuses, and creating new instances
+ * after moves are executed. The implementation uses precomputed movement lines for efficient
+ * move generation and integrates with the move pooling system for memory optimization.
+ * <p>
+ * The queen's movement is restricted by board boundaries and other pieces, following standard
+ * chess rules where it cannot jump over pieces and captures by moving to a square occupied
+ * by an opponent's piece.
  *
  * @author Aaron Ho
  */
 public final class Queen extends Piece {
 
+  /** Array of coordinate offsets representing all possible queen movement directions. */
   private static final int[] CANDIDATE_MOVE_COORDINATES = { -9, -8, -7, -1, 1, 7, 8, 9 };
 
+  /** Map containing precomputed movement lines for each board position to optimize move calculation. */
   private static final Map<Integer, MoveUtils.Line[]> PRECOMPUTED_CANDIDATES = computeCandidates();
 
+  /** Empty array constant used when no movement lines are available for a position. */
   private static final MoveUtils.Line[] EMPTY_LINES_ARRAY = new MoveUtils.Line[0];
 
   /**
-   * Constructs a queen chess piece with the specified alliance, initial position, and number of moves.
+   * Constructs a queen chess piece with the specified alliance, position, and move count.
+   * This constructor assumes this is the queen's first move.
    *
-   * @param alliance       The alliance (color) of the queen piece.
-   * @param piecePosition  The initial position of the queen on the board.
-   * @param numMoves       The number of moves made by the queen.
+   * @param alliance The alliance (color) of the queen piece.
+   * @param piecePosition The initial position of the queen on the board.
+   * @param numMoves The number of moves made by the queen.
    */
   public Queen(final Alliance alliance, final int piecePosition, final int numMoves) {
     super(PieceType.QUEEN, alliance, piecePosition, true, numMoves);
   }
 
   /**
-   * Constructs a queen chess piece with the specified alliance, initial position, first move status, and number of moves.
+   * Constructs a queen chess piece with the specified alliance, position, first move status, and move count.
    *
-   * @param alliance       The alliance (color) of the queen piece.
-   * @param piecePosition  The initial position of the queen on the board.
-   * @param isFirstMove    True if this is the queen's first move, false otherwise.
-   * @param numMoves       The number of moves made by the queen.
+   * @param alliance The alliance (color) of the queen piece.
+   * @param piecePosition The initial position of the queen on the board.
+   * @param isFirstMove True if this is the queen's first move, false otherwise.
+   * @param numMoves The number of moves made by the queen.
    */
   public Queen(final Alliance alliance,
                final int piecePosition,
@@ -50,6 +61,13 @@ public final class Queen extends Piece {
     super(PieceType.QUEEN, alliance, piecePosition, isFirstMove, numMoves);
   }
 
+  /**
+   * Precomputes and returns all possible movement lines for every position on the board.
+   * This method calculates valid queen movements considering board boundaries and edge case
+   * exclusions to optimize runtime move generation performance.
+   *
+   * @return An unmodifiable map of position indices to arrays of movement lines.
+   */
   private static Map<Integer, MoveUtils.Line[]> computeCandidates() {
     Map<Integer, MoveUtils.Line[]> candidates = new HashMap<>();
     for (int position = 0; position < BoardUtils.NUM_TILES; position++) {
@@ -78,10 +96,12 @@ public final class Queen extends Piece {
   }
 
   /**
-   * Calculates the legal moves that the queen can make on the given chess board.
+   * Calculates and returns all legal moves the queen can make from its current position.
+   * The method iterates through precomputed movement lines, checking for blocking pieces
+   * and generating appropriate move or attack move instances using the move pool.
    *
-   * @param board The current chess board.
-   * @return A collection of legal moves that the queen can make.
+   * @param board The current chess board state.
+   * @return An unmodifiable collection of legal moves for the queen.
    */
   @Override
   public Collection<Move> calculateLegalMoves(final Board board) {
@@ -90,12 +110,10 @@ public final class Queen extends Piece {
       for (final int candidateDestinationCoordinate : line.getLineCoordinates()) {
         final Piece pieceAtDestination = board.getPiece(candidateDestinationCoordinate);
         if (pieceAtDestination == null) {
-          // Use MovePool instead of creating new Move instances
           legalMoves.add(MovePool.INSTANCE.getMajorMove(board, this, candidateDestinationCoordinate));
         } else {
           final Alliance pieceAlliance = pieceAtDestination.getPieceAllegiance();
           if (this.pieceAlliance != pieceAlliance) {
-            // Use MovePool instead of creating new Move instances
             legalMoves.add(MovePool.INSTANCE.getMajorAttackMove(board, this, candidateDestinationCoordinate, pieceAtDestination));
           }
           break;
@@ -106,9 +124,12 @@ public final class Queen extends Piece {
   }
 
   /**
-   * Evaluates the positional bonus of the queen at its current location on the board.
+   * Calculates and returns the positional bonus value for the queen at its current location.
+   * The bonus is determined by the alliance-specific evaluation function which considers
+   * strategic factors such as centralization and development timing.
    *
-   * @return The positional bonus value for the queen's current location.
+   * @param board The current chess board state.
+   * @return The positional bonus value for the queen's current position.
    */
   @Override
   public int locationBonus(final Board board) {
@@ -116,10 +137,11 @@ public final class Queen extends Piece {
   }
 
   /**
-   * Creates a new queen piece after a valid move.
+   * Creates and returns a new queen instance representing the piece after a move is executed.
+   * The new instance is retrieved from the piece utility pool for memory efficiency.
    *
-   * @param move The move to be executed.
-   * @return A new queen piece resulting from the move.
+   * @param move The move being executed.
+   * @return A new queen instance at the move's destination coordinate.
    */
   @Override
   public Queen movePiece(final Move move) {
@@ -127,19 +149,35 @@ public final class Queen extends Piece {
   }
 
   /**
-   * Returns a string representation of the queen.
+   * Returns the string representation of the queen piece type.
    *
-   * @return A string indicating the type of the piece.
+   * @return The string representation of the queen ("Q").
    */
   @Override
   public String toString() {
     return this.pieceType.toString();
   }
 
+  /**
+   * Determines if a queen movement from a position with a given offset should be excluded
+   * due to first column boundary constraints. Prevents illegal wraparound moves.
+   *
+   * @param position The current position on the board.
+   * @param offset The movement offset being considered.
+   * @return True if the move should be excluded, false otherwise.
+   */
   private static boolean isFirstColumnExclusion(final int position, final int offset) {
     return BoardUtils.Instance.FirstColumn.get(position) && ((offset == -9) || (offset == -1) || (offset == 7));
   }
 
+  /**
+   * Determines if a queen movement from a position with a given offset should be excluded
+   * due to eighth column boundary constraints. Prevents illegal wraparound moves.
+   *
+   * @param position The current position on the board.
+   * @param offset The movement offset being considered.
+   * @return True if the move should be excluded, false otherwise.
+   */
   private static boolean isEightColumnExclusion(final int position, final int offset) {
     return BoardUtils.Instance.EighthColumn.get(position) && ((offset == -7) || (offset == 1) || (offset == 9));
   }
