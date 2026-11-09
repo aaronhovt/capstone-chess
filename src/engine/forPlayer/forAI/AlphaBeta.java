@@ -164,6 +164,16 @@ public class AlphaBeta implements MoveStrategy {
      * entries are meaningful only while the node at that ply is searching its moves.
      */
     final long[][] checkSquares = new long[MAX_SEARCH_DEPTH][AttackDetector.CHECK_SQUARES_LENGTH];
+
+    /**
+     * The {@link TranspositionTable#moveCode code} of the move the node at each ply leaves out of
+     * its search, or {@link TranspositionTable#NO_MOVE} where the node searches every move. A ply's
+     * entry is set only while the node at that ply tests whether its table move is singular.
+     */
+    final short[] excludedMoves = new short[MAX_SEARCH_DEPTH];
+
+    /** The depth of the root search the thread is running. */
+    int rootDepth;
   }
 
   /**
@@ -266,6 +276,21 @@ public class AlphaBeta implements MoveStrategy {
    * searched one ply shallower.
    */
   private static final int ZERO_WINDOW_INTERNAL_REDUCTION_DEPTH = 6;
+
+  /** The least remaining depth at which a node tests whether its table move is singular. */
+  private static final int SINGULAR_DEPTH = 8;
+
+  /**
+   * The most plies by which the depth of a transposition table entry may fall short of a node's
+   * remaining depth for the node to test whether the entry's move is singular.
+   */
+  private static final int SINGULAR_TABLE_DEPTH_MARGIN = 3;
+
+  /**
+   * The margin per ply of remaining depth below the table score that every other move must fail
+   * to reach for the table move to be singular.
+   */
+  private static final double SINGULAR_MARGIN = 3;
 
   /**
    * Whether the search counts what it does into the {@link SearchStatistics} of its thread, read
@@ -1292,6 +1317,7 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     final ThreadState state = threadStates.get();
+    state.rootDepth = depth;
     state.staticEvals[0] = board.currentPlayer().isInCheck() ? Double.NaN :
             evaluateForSideToMove(board);
 
@@ -1726,6 +1752,10 @@ public class AlphaBeta implements MoveStrategy {
    * Searches a position with alpha-beta search and the pruning techniques and search extensions
    * of this engine. Scores, bounds and the returned value are all from the point of view of the
    * side to move.
+   * <p>
+   * A node whose ply holds an excluded move in the thread state searches every move but that one.
+   * It neither reads nor writes the transposition table, is not pruned by its static evaluation
+   * or a null move, and returns alpha when the excluded move is its only legal move.
    *
    * @param state The state of the calling thread.
    * @param board The current board position.
@@ -1761,9 +1791,11 @@ public class AlphaBeta implements MoveStrategy {
     // Read before the transposition probe narrows the window. A zero window built by adding
     // ZERO_WINDOW to a score can come out slightly wider than ZERO_WINDOW.
     final boolean openWindow = beta - alpha > 2 * ZERO_WINDOW;
+    final short excludedMove = state.excludedMoves[ply];
+    final boolean excluding = excludedMove != TranspositionTable.NO_MOVE;
 
     long zobristHash = board.getZobristHash();
-    TranspositionTable.Entry entry = transpositionTable.get(zobristHash);
+    TranspositionTable.Entry entry = excluding ? null : transpositionTable.get(zobristHash);
     if (entry != null && entry.depth >= depth) {
       final double entryScore = scoreFromTable(entry.score, ply);
       if (entry.nodeType == TranspositionTable.EXACT) {
@@ -1792,7 +1824,7 @@ public class AlphaBeta implements MoveStrategy {
 
     // No static evaluation reaches a mate score, so razoring against a mate bound would send every
     // such node to quiescence, which cannot find a shorter mate that ends in a quiet move.
-    if (depth == 1 && !inCheckAtNode && alpha < MATE_THRESHOLD) {
+    if (depth == 1 && !inCheckAtNode && !excluding && alpha < MATE_THRESHOLD) {
       if (staticEval + RAZOR_MARGIN < alpha) {
         if (COLLECT_STATISTICS) {
           statistics().razored();
@@ -1802,7 +1834,7 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     // An improving node is pruned with the margin of one ply less.
-    if (depth <= FUTILITY_PRUNING_DEPTH && !openWindow && !inCheckAtNode) {
+    if (depth <= FUTILITY_PRUNING_DEPTH && !openWindow && !inCheckAtNode && !excluding) {
       if (staticEval >= beta + (improving ? depth - 1 : depth) * FUTILITY_MARGIN) {
         if (COLLECT_STATISTICS) {
           statistics().reverseFutility();
@@ -1812,7 +1844,7 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     if (depth >= NULL_MOVE_DEPTH && nullMoveAllowed && !openWindow && !inCheckAtNode
-            && beta < MATE_THRESHOLD && staticEval >= beta
+            && !excluding && beta < MATE_THRESHOLD && staticEval >= beta
             && hasNonPawnMaterial(board, board.currentPlayer().getAlliance())) {
       final int R = 3 + depth / 4;
       double nullMoveScore;
@@ -1843,14 +1875,49 @@ public class AlphaBeta implements MoveStrategy {
 
     // A node with no move to search first is searched one ply shallower.
     final short ttMoveCode = entry != null ? entry.moveCode : TranspositionTable.NO_MOVE;
-    if (COLLECT_STATISTICS) {
+    if (COLLECT_STATISTICS && !excluding) {
       statistics().movesReached(depth, openWindow, ttMoveCode != TranspositionTable.NO_MOVE);
     }
-    if (ttMoveCode == TranspositionTable.NO_MOVE && depth >= (openWindow
+    if (ttMoveCode == TranspositionTable.NO_MOVE && !excluding && depth >= (openWindow
             ? INTERNAL_REDUCTION_DEPTH : ZERO_WINDOW_INTERNAL_REDUCTION_DEPTH)) {
       depth--;
       if (COLLECT_STATISTICS) {
         statistics().internalReduction();
+      }
+    }
+
+    // The table move is singular when a shallower search of every other move fails low against a
+    // bound below the table score, and is then searched one ply deeper. When that search fails
+    // high instead and the bound it fails high against is at or above beta, more than one move
+    // reaches beta and the node fails high without searching its moves. That cutoff is not taken
+    // against a beta that is a mate for the opponent, because a shallow search cannot show that
+    // the side to move escapes the mate.
+    boolean singularMove = false;
+    if (!excluding && depth >= SINGULAR_DEPTH && ply < 2 * state.rootDepth
+            && ttMoveCode != TranspositionTable.NO_MOVE
+            && entry.depth >= depth - SINGULAR_TABLE_DEPTH_MARGIN
+            && entry.nodeType != TranspositionTable.UPPERBOUND) {
+      final double tableScore = scoreFromTable(entry.score, ply);
+      if (Math.abs(tableScore) < MATE_THRESHOLD) {
+        final double singularBeta = tableScore - SINGULAR_MARGIN * depth;
+        final long nodesBefore = stats.boardsEvaluated;
+        final double singularScore;
+        state.excludedMoves[ply] = ttMoveCode;
+        try {
+          singularScore = negamax(state, board, (depth - 1) / 2, singularBeta - ZERO_WINDOW,
+                  singularBeta, ply, false);
+        } finally {
+          state.excludedMoves[ply] = TranspositionTable.NO_MOVE;
+        }
+        singularMove = singularScore < singularBeta;
+        final boolean multiCut = !singularMove && singularBeta >= beta
+                && beta > -MATE_THRESHOLD;
+        if (COLLECT_STATISTICS) {
+          statistics().singularTest(singularMove, multiCut, stats.boardsEvaluated - nodesBefore);
+        }
+        if (multiCut) {
+          return beta;
+        }
       }
     }
 
@@ -1925,6 +1992,9 @@ public class AlphaBeta implements MoveStrategy {
       }
       final long orderKey = orderKeys[moveIndex];
       final int move = generatedMoves[moveIndexOf(orderKey)];
+      if (excluding && MoveCode.tableCode(move) == excludedMove) {
+        continue;
+      }
       final boolean capture = MoveCode.isCapture(move);
       if (capture && depth < 3 && movesSearched > 2 &&
               exchangeScoreOf(orderKey) < SEE_PRUNING_THRESHOLD) {
@@ -1967,9 +2037,10 @@ public class AlphaBeta implements MoveStrategy {
       double currentValue;
       try {
         int newDepth = depth - 1;
-        // A check that evades a check is not extended, so no two consecutive plies are both
-        // extended and a chain of checks by both sides loses depth.
-        if (givesCheck && !inCheckAtNode) {
+        // A move is extended by one ply at most: the singular table move, or a check that does not
+        // evade a check. A chain of checks by both sides therefore loses depth.
+        if ((singularMove && MoveCode.tableCode(move) == ttMoveCode)
+                || (givesCheck && !inCheckAtNode)) {
           newDepth++;
         }
 
@@ -2040,8 +2111,10 @@ public class AlphaBeta implements MoveStrategy {
 
           recordCounterMove(board, move);
 
-          storeIfSearching(zobristHash, scoreToTable(beta, ply), depth,
-                  TranspositionTable.LOWERBOUND, MoveCode.tableCode(bestFoundMove));
+          if (!excluding) {
+            storeIfSearching(zobristHash, scoreToTable(beta, ply), depth,
+                    TranspositionTable.LOWERBOUND, MoveCode.tableCode(bestFoundMove));
+          }
           return beta;
         }
       }
@@ -2056,9 +2129,9 @@ public class AlphaBeta implements MoveStrategy {
 
     // No legal move was searched. Neither the static exchange skip nor late move pruning in the
     // loop can fire until three legal moves have been counted, so this can only mean the
-    // position has no legal move.
+    // position has no legal move, or no legal move but the one this node leaves out.
     if (movesSearched == 0) {
-      return terminalScore(inCheckAtNode, ply);
+      return excluding ? alpha : terminalScore(inCheckAtNode, ply);
     }
 
     byte nodeType = TranspositionTable.EXACT;
@@ -2074,9 +2147,11 @@ public class AlphaBeta implements MoveStrategy {
         statistics().exact();
       }
     }
-    storeIfSearching(zobristHash, scoreToTable(currentAlpha, ply), depth, nodeType,
-            bestFoundMove == MoveCode.NONE ? TranspositionTable.NO_MOVE :
-                    MoveCode.tableCode(bestFoundMove));
+    if (!excluding) {
+      storeIfSearching(zobristHash, scoreToTable(currentAlpha, ply), depth, nodeType,
+              bestFoundMove == MoveCode.NONE ? TranspositionTable.NO_MOVE :
+                      MoveCode.tableCode(bestFoundMove));
+    }
 
     return currentAlpha;
   }
