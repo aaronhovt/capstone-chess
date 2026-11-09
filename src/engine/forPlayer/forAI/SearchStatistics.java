@@ -83,6 +83,10 @@ public final class SearchStatistics {
   private long verifications;
   private long verificationsOverturned;
   private long internalReductions;
+  private long singularTests;
+  private long singularMoves;
+  private long multiCuts;
+  private long singularTestNodes;
   private final long[] zeroWindowAtMoves = new long[DEPTH_BUCKETS];
   private final long[] zeroWindowWithoutTableMove = new long[DEPTH_BUCKETS];
   private final long[] openWindowAtMoves = new long[DEPTH_BUCKETS];
@@ -301,6 +305,24 @@ public final class SearchStatistics {
     this.internalReductions++;
   }
 
+  /**
+   * Counts a test of whether a node's transposition table move is singular.
+   *
+   * @param singular Whether the move was found singular.
+   * @param multiCut Whether the node failed high on the test instead.
+   * @param nodes The nodes the test searched.
+   */
+  void singularTest(final boolean singular, final boolean multiCut, final long nodes) {
+    this.singularTests++;
+    if (singular) {
+      this.singularMoves++;
+    }
+    if (multiCut) {
+      this.multiCuts++;
+    }
+    this.singularTestNodes += nodes;
+  }
+
   /** Counts a capture skipped for losing material in the static exchange. */
   void exchangeSkip() {
     this.exchangeSkips++;
@@ -445,6 +467,10 @@ public final class SearchStatistics {
     total.verifications += this.verifications;
     total.verificationsOverturned += this.verificationsOverturned;
     total.internalReductions += this.internalReductions;
+    total.singularTests += this.singularTests;
+    total.singularMoves += this.singularMoves;
+    total.multiCuts += this.multiCuts;
+    total.singularTestNodes += this.singularTestNodes;
     add(total.zeroWindowAtMoves, this.zeroWindowAtMoves);
     add(total.zeroWindowWithoutTableMove, this.zeroWindowWithoutTableMove);
     add(total.openWindowAtMoves, this.openWindowAtMoves);
@@ -586,6 +612,9 @@ public final class SearchStatistics {
             percent(this.nullMoveCutoffs, this.nullMovesTried), this.verifications,
             percent(this.verificationsOverturned, this.verifications));
     out.printf("internal reductions %d%n", this.internalReductions);
+    out.printf("singular tests %d: singular %s, multi-cut %s; nodes in the tests %s%n",
+            this.singularTests, percent(this.singularMoves, this.singularTests),
+            percent(this.multiCuts, this.singularTests), percent(this.singularTestNodes, nodes));
     out.printf("moves skipped: exchange %d, late move %d, futile %d; illegal moves made %d%n",
             this.exchangeSkips, this.lateMoveSkips, this.futileMoveSkips, this.illegalMoves);
     out.printf("zero-window searches %d, reduced %s; reduced searches searched again at full " +
