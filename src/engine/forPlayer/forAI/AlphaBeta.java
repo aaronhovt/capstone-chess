@@ -1833,8 +1833,11 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
-    // An improving node is pruned with the margin of one ply less.
-    if (depth <= FUTILITY_PRUNING_DEPTH && !openWindow && !inCheckAtNode && !excluding) {
+    // An improving node is pruned with the margin of one ply less. A node whose beta is a mate
+    // against the side to move is not pruned, because every static evaluation clears that beta and
+    // would cut off a shorter mate.
+    if (depth <= FUTILITY_PRUNING_DEPTH && !openWindow && !inCheckAtNode && !excluding
+            && beta > -MATE_THRESHOLD) {
       if (staticEval >= beta + (improving ? depth - 1 : depth) * FUTILITY_MARGIN) {
         if (COLLECT_STATISTICS) {
           statistics().reverseFutility();
