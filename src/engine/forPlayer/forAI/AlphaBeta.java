@@ -172,6 +172,13 @@ public class AlphaBeta implements MoveStrategy {
      */
     final short[] excludedMoves = new short[MAX_SEARCH_DEPTH];
 
+    /**
+     * The number of moves searched two plies deeper on the path to the node at each ply. A node
+     * writes the entry of the next ply before it searches each move or its null move, and the
+     * entry of the first ply is never written, so it stays zero.
+     */
+    final int[] doubleExtensions = new int[MAX_SEARCH_DEPTH];
+
     /** The depth of the root search the thread is running. */
     int rootDepth;
   }
@@ -291,6 +298,15 @@ public class AlphaBeta implements MoveStrategy {
    * to reach for the table move to be singular.
    */
   private static final double SINGULAR_MARGIN = 3;
+
+  /**
+   * The margin below the singular test's bound that every other move must also fail to reach for
+   * a singular table move at a zero-window node to be searched two plies deeper.
+   */
+  private static final double DOUBLE_EXTENSION_MARGIN = 25;
+
+  /** The most moves on one search path that may be searched two plies deeper. */
+  private static final int MAX_DOUBLE_EXTENSIONS = 6;
 
   /**
    * Whether the search counts what it does into the {@link SearchStatistics} of its thread, read
@@ -1854,6 +1870,7 @@ public class AlphaBeta implements MoveStrategy {
       if (COLLECT_STATISTICS) {
         statistics().nullMoveTried();
       }
+      state.doubleExtensions[ply + 1] = state.doubleExtensions[ply];
       board.makeNullMove();
       try {
         nullMoveScore = -negamax(state, board, depth - 1 - R, -beta, -(beta - ZERO_WINDOW),
@@ -1896,8 +1913,12 @@ public class AlphaBeta implements MoveStrategy {
     // against a beta that is a mate for the opponent, because a shallow search cannot show that
     // the side to move escapes the mate. When that search fails high against a bound below beta
     // and the table score is at or above beta, the table move is searched one ply shallower, under
-    // the same guard on beta.
+    // the same guard on beta. A singular table move at a zero-window node is searched two plies
+    // deeper instead when a second search of every other move also fails low against a bound
+    // DOUBLE_EXTENSION_MARGIN lower, while fewer than MAX_DOUBLE_EXTENSIONS moves on the path to
+    // the node were.
     boolean singularMove = false;
+    boolean doubleExtended = false;
     boolean tableMoveShortened = false;
     if (!excluding && depth >= SINGULAR_DEPTH && ply < 2 * state.rootDepth
             && ttMoveCode != TranspositionTable.NO_MOVE
@@ -1923,6 +1944,24 @@ public class AlphaBeta implements MoveStrategy {
         }
         if (multiCut) {
           return beta;
+        }
+        if (singularMove && !openWindow
+                && state.doubleExtensions[ply] < MAX_DOUBLE_EXTENSIONS) {
+          final double doubleBeta = singularBeta - DOUBLE_EXTENSION_MARGIN;
+          final long doubleNodesBefore = stats.boardsEvaluated;
+          final double doubleScore;
+          state.excludedMoves[ply] = ttMoveCode;
+          try {
+            doubleScore = negamax(state, board, (depth - 1) / 2, doubleBeta - ZERO_WINDOW,
+                    doubleBeta, ply, false);
+          } finally {
+            state.excludedMoves[ply] = TranspositionTable.NO_MOVE;
+          }
+          doubleExtended = doubleScore < doubleBeta;
+          if (COLLECT_STATISTICS) {
+            statistics().doubleExtensionTest(doubleExtended,
+                    stats.boardsEvaluated - doubleNodesBefore);
+          }
         }
         tableMoveShortened = !singularMove && tableScore >= beta && beta > -MATE_THRESHOLD;
       }
@@ -2044,18 +2083,23 @@ public class AlphaBeta implements MoveStrategy {
       double currentValue;
       try {
         int newDepth = depth - 1;
-        // A move is extended by one ply at most: the singular table move, or a check that does not
-        // evade a check. A chain of checks by both sides therefore loses depth. A table move that
-        // the singular test shortened is searched one ply shallower unless it is extended.
-        if ((singularMove && MoveCode.tableCode(move) == ttMoveCode)
-                || (givesCheck && !inCheckAtNode)) {
+        // A move is extended by one ply at most, except the table move the singular tests extend
+        // by two: the singular table move, or a check that does not evade a check. A chain of
+        // checks by both sides therefore loses depth. A table move that the singular test
+        // shortened is searched one ply shallower unless it is extended.
+        final boolean tableMove = MoveCode.tableCode(move) == ttMoveCode;
+        final boolean doubled = doubleExtended && tableMove;
+        if (doubled) {
+          newDepth += 2;
+        } else if ((singularMove && tableMove) || (givesCheck && !inCheckAtNode)) {
           newDepth++;
-        } else if (tableMoveShortened && MoveCode.tableCode(move) == ttMoveCode) {
+        } else if (tableMoveShortened && tableMove) {
           newDepth--;
           if (COLLECT_STATISTICS) {
             statistics().negativeExtension();
           }
         }
+        state.doubleExtensions[ply + 1] = state.doubleExtensions[ply] + (doubled ? 1 : 0);
 
         if (firstMove) {
           currentValue = -negamax(state, board, newDepth, -beta, -currentAlpha, ply + 1, true);
