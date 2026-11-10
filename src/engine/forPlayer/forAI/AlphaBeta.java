@@ -1894,8 +1894,11 @@ public class AlphaBeta implements MoveStrategy {
     // high instead and the bound it fails high against is at or above beta, more than one move
     // reaches beta and the node fails high without searching its moves. That cutoff is not taken
     // against a beta that is a mate for the opponent, because a shallow search cannot show that
-    // the side to move escapes the mate.
+    // the side to move escapes the mate. When that search fails high against a bound below beta
+    // and the table score is at or above beta, the table move is searched one ply shallower, under
+    // the same guard on beta.
     boolean singularMove = false;
+    boolean tableMoveShortened = false;
     if (!excluding && depth >= SINGULAR_DEPTH && ply < 2 * state.rootDepth
             && ttMoveCode != TranspositionTable.NO_MOVE
             && entry.depth >= depth - SINGULAR_TABLE_DEPTH_MARGIN
@@ -1921,6 +1924,7 @@ public class AlphaBeta implements MoveStrategy {
         if (multiCut) {
           return beta;
         }
+        tableMoveShortened = !singularMove && tableScore >= beta && beta > -MATE_THRESHOLD;
       }
     }
 
@@ -2041,10 +2045,16 @@ public class AlphaBeta implements MoveStrategy {
       try {
         int newDepth = depth - 1;
         // A move is extended by one ply at most: the singular table move, or a check that does not
-        // evade a check. A chain of checks by both sides therefore loses depth.
+        // evade a check. A chain of checks by both sides therefore loses depth. A table move that
+        // the singular test shortened is searched one ply shallower unless it is extended.
         if ((singularMove && MoveCode.tableCode(move) == ttMoveCode)
                 || (givesCheck && !inCheckAtNode)) {
           newDepth++;
+        } else if (tableMoveShortened && MoveCode.tableCode(move) == ttMoveCode) {
+          newDepth--;
+          if (COLLECT_STATISTICS) {
+            statistics().negativeExtension();
+          }
         }
 
         if (firstMove) {

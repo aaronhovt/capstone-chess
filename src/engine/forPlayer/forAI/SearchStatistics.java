@@ -86,6 +86,7 @@ public final class SearchStatistics {
   private long singularTests;
   private long singularMoves;
   private long multiCuts;
+  private long negativeExtensions;
   private long singularTestNodes;
   private final long[] zeroWindowAtMoves = new long[DEPTH_BUCKETS];
   private final long[] zeroWindowWithoutTableMove = new long[DEPTH_BUCKETS];
@@ -323,6 +324,11 @@ public final class SearchStatistics {
     this.singularTestNodes += nodes;
   }
 
+  /** Counts a table move searched one ply shallower after its singular test. */
+  void negativeExtension() {
+    this.negativeExtensions++;
+  }
+
   /** Counts a capture skipped for losing material in the static exchange. */
   void exchangeSkip() {
     this.exchangeSkips++;
@@ -470,6 +476,7 @@ public final class SearchStatistics {
     total.singularTests += this.singularTests;
     total.singularMoves += this.singularMoves;
     total.multiCuts += this.multiCuts;
+    total.negativeExtensions += this.negativeExtensions;
     total.singularTestNodes += this.singularTestNodes;
     add(total.zeroWindowAtMoves, this.zeroWindowAtMoves);
     add(total.zeroWindowWithoutTableMove, this.zeroWindowWithoutTableMove);
@@ -612,9 +619,12 @@ public final class SearchStatistics {
             percent(this.nullMoveCutoffs, this.nullMovesTried), this.verifications,
             percent(this.verificationsOverturned, this.verifications));
     out.printf("internal reductions %d%n", this.internalReductions);
-    out.printf("singular tests %d: singular %s, multi-cut %s; nodes in the tests %s%n",
+    out.printf("singular tests %d: singular %s, multi-cut %s, table move shortened %s; nodes in the"
+                    + " tests %s%n",
             this.singularTests, percent(this.singularMoves, this.singularTests),
-            percent(this.multiCuts, this.singularTests), percent(this.singularTestNodes, nodes));
+            percent(this.multiCuts, this.singularTests),
+            percent(this.negativeExtensions, this.singularTests),
+            percent(this.singularTestNodes, nodes));
     out.printf("moves skipped: exchange %d, late move %d, futile %d; illegal moves made %d%n",
             this.exchangeSkips, this.lateMoveSkips, this.futileMoveSkips, this.illegalMoves);
     out.printf("zero-window searches %d, reduced %s; reduced searches searched again at full " +
