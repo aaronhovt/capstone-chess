@@ -88,6 +88,9 @@ public final class SearchStatistics {
   private long multiCuts;
   private long negativeExtensions;
   private long singularTestNodes;
+  private long doubleExtensionTests;
+  private long doubleExtensions;
+  private long doubleExtensionTestNodes;
   private final long[] zeroWindowAtMoves = new long[DEPTH_BUCKETS];
   private final long[] zeroWindowWithoutTableMove = new long[DEPTH_BUCKETS];
   private final long[] openWindowAtMoves = new long[DEPTH_BUCKETS];
@@ -324,6 +327,20 @@ public final class SearchStatistics {
     this.singularTestNodes += nodes;
   }
 
+  /**
+   * Counts a test of whether a singular table move is searched two plies deeper.
+   *
+   * @param extended Whether the move is searched two plies deeper.
+   * @param nodes The nodes the test searched.
+   */
+  void doubleExtensionTest(final boolean extended, final long nodes) {
+    this.doubleExtensionTests++;
+    if (extended) {
+      this.doubleExtensions++;
+    }
+    this.doubleExtensionTestNodes += nodes;
+  }
+
   /** Counts a table move searched one ply shallower after its singular test. */
   void negativeExtension() {
     this.negativeExtensions++;
@@ -478,6 +495,9 @@ public final class SearchStatistics {
     total.multiCuts += this.multiCuts;
     total.negativeExtensions += this.negativeExtensions;
     total.singularTestNodes += this.singularTestNodes;
+    total.doubleExtensionTests += this.doubleExtensionTests;
+    total.doubleExtensions += this.doubleExtensions;
+    total.doubleExtensionTestNodes += this.doubleExtensionTestNodes;
     add(total.zeroWindowAtMoves, this.zeroWindowAtMoves);
     add(total.zeroWindowWithoutTableMove, this.zeroWindowWithoutTableMove);
     add(total.openWindowAtMoves, this.openWindowAtMoves);
@@ -625,6 +645,11 @@ public final class SearchStatistics {
             percent(this.multiCuts, this.singularTests),
             percent(this.negativeExtensions, this.singularTests),
             percent(this.singularTestNodes, nodes));
+    out.printf("double-extension tests %d (%s of singular moves): extended %s; nodes in the tests"
+                    + " %s%n",
+            this.doubleExtensionTests, percent(this.doubleExtensionTests, this.singularMoves),
+            percent(this.doubleExtensions, this.doubleExtensionTests),
+            percent(this.doubleExtensionTestNodes, nodes));
     out.printf("moves skipped: exchange %d, late move %d, futile %d; illegal moves made %d%n",
             this.exchangeSkips, this.lateMoveSkips, this.futileMoveSkips, this.illegalMoves);
     out.printf("zero-window searches %d, reduced %s; reduced searches searched again at full " +
