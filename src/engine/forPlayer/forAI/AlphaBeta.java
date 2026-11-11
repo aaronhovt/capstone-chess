@@ -2086,6 +2086,8 @@ public class AlphaBeta implements MoveStrategy {
     final int[] generatedMoves = buffers.generated()[ply];
     final long[] orderKeys = buffers.orderKeys()[ply];
     final int historySide = historySideOf(board);
+    final int previous = earlierMovedPiece(state, ply, 1);
+    final int ownPrevious = earlierMovedPiece(state, ply, 2);
     final long testedOrigins = testedOrigins(board);
     final long evasionTargets = inCheckAtNode ?
             AttackDetector.evasionTargets(board, board.currentPlayer().getAlliance()) : ANY_SQUARE;
@@ -2226,9 +2228,13 @@ public class AlphaBeta implements MoveStrategy {
                 statistics().singularReductionIncreased();
               }
             }
-            // A quiet move with a positive history score is reduced one ply less. The score is read
-            // for the side that played the move, captured before the move was made.
-            if (reduction > 0 && historyOf(move, historySide) > 0) {
+            // A quiet move with a positive quiet score, its history score plus its continuation
+            // history scores after the two moves before this node, is reduced one ply less. The
+            // scores are read for the side that played the move and the piece it moved, both
+            // captured before the move was made.
+            if (reduction > 0 && historyOf(move, historySide) +
+                    continuationOf(previous, movedPiece) +
+                    continuationOf(ownPrevious, movedPiece) > 0) {
               reduction--;
             }
             // A move at an open-window node is reduced one ply less.
@@ -2282,8 +2288,6 @@ public class AlphaBeta implements MoveStrategy {
               killers[0][ply] = code;
             }
             recordHistory(board, move, depth);
-            final int previous = earlierMovedPiece(state, ply, 1);
-            final int ownPrevious = earlierMovedPiece(state, ply, 2);
             addContinuations(previous, ownPrevious, movedPiece, depth * depth);
             penalizeSearchedQuiets(board, quietsSearched, quietCount, depth, previous,
                     ownPrevious);
