@@ -113,6 +113,24 @@ public class AlphaBeta implements MoveStrategy {
   private static final int HISTORY_MAX = 1 << 10;
 
   /**
+   * The number of {@link #pieceDestinationOf piece and destination} indices: one for each colour,
+   * piece type and destination square.
+   */
+  private static final int PIECE_DESTINATIONS = 2 * 6 * 64;
+
+  /** The piece and destination entry of a ply that made a null move. */
+  private static final int NO_PIECE_DESTINATION = -1;
+
+  /**
+   * Continuation history table for move ordering, indexed by the piece and destination of an
+   * earlier move on the search path times {@link #PIECE_DESTINATIONS}, plus the piece and
+   * destination of the move being scored. The opponent move one ply earlier and the side to move's
+   * own move two plies earlier are both looked up in this one table. Every score stays within
+   * HISTORY_MAX of zero.
+   */
+  private final short[] continuationHistory = new short[PIECE_DESTINATIONS * PIECE_DESTINATIONS];
+
+  /**
    * The number of quiet moves searched at one node that are held for penalizing. A node that cuts
    * off after searching more quiet moves than this leaves the ones past the limit unpenalized.
    */
@@ -178,6 +196,13 @@ public class AlphaBeta implements MoveStrategy {
      * entry of the first ply is never written, so it stays zero.
      */
     final int[] doubleExtensions = new int[MAX_SEARCH_DEPTH];
+
+    /**
+     * The {@link #pieceDestinationOf piece and destination} of the move made at each ply of the
+     * current search path, or {@link #NO_PIECE_DESTINATION} where that ply made a null move. A
+     * node writes its ply's entry before it makes each move or its null move.
+     */
+    final int[] movedPieces = new int[MAX_SEARCH_DEPTH];
 
     /** The depth of the root search the thread is running. */
     int rootDepth;
@@ -498,10 +523,11 @@ public class AlphaBeta implements MoveStrategy {
    * Writes the moves of the side to move at the given ply into that ply's row of the generated
    * move buffer, in generation order, and the packed ordering key of each to the same index of the
    * ply's row of the ordering key buffer. Ascending key order is search order: good captures
-   * first, then killer moves, the countermove and the other quiet moves by history score, then
-   * bad captures; captures are ordered by static exchange score. The keys are distinct, and
-   * {@link #moveIndexOf} and {@link #exchangeScoreOf} read a key's move and exchange score. When
-   * the side to move is in check, only the moves that {@link #answersCheck} keeps are written.
+   * first, then killer moves, the countermove and the other quiet moves by {@link #quietScoreOf
+   * quiet score}, then bad captures; captures are ordered by static exchange score. The keys are
+   * distinct, and {@link #moveIndexOf} and {@link #exchangeScoreOf} read a key's move and exchange
+   * score. When the side to move is in check, only the moves that {@link #answersCheck} keeps are
+   * written.
    *
    * @param state The state of the calling thread.
    * @param board The current board position.
@@ -531,14 +557,16 @@ public class AlphaBeta implements MoveStrategy {
     final short[][] killers = state.killers;
     final int counter = counterMoveOf(board);
     final int historySide = historySideOf(board);
+    final int previous = earlierMovedPiece(state, ply, 1);
+    final int ownPrevious = earlierMovedPiece(state, ply, 2);
 
     // Bits 42 through 45 hold the tier. Its upper bits hold the capture rank, so that a good
     // capture outranks a quiet move and a quiet move outranks a bad capture. Its two lowest
     // bits are set on a quiet move that is not a killer move and on one that is not the
     // countermove, so that among quiet moves a killer move sorts first and a countermove
-    // next. Bits 10 through 41 hold the static exchange score of a capture or the history score of a
-    // quiet move, negated against Integer.MAX_VALUE so that higher scores sort first. A
-    // history score never leaves the range negative HISTORY_MAX through HISTORY_MAX, so that
+    // next. Bits 10 through 41 hold the static exchange score of a capture or the quiet score of a
+    // quiet move, negated against Integer.MAX_VALUE so that higher scores sort first. A quiet
+    // score is a sum of three scores that each stay within HISTORY_MAX of zero, so that
     // difference stays within those bits instead of carrying into the tier above them. Bits 0
     // through 9 hold the source index, so equal keys keep move generation order and a list of
     // more than ORDER_INDEX_MASK moves cannot be packed. Every key is non-negative, so sorting
@@ -557,8 +585,8 @@ public class AlphaBeta implements MoveStrategy {
         tier += (code == killers[0][ply] || code == killers[1][ply] ? 0 : KILLER_TIER_BIT) +
                 (code == counter ? 0 : COUNTER_TIER_BIT);
       }
-      final long secondary = (long) Integer.MAX_VALUE -
-              (capture ? (long) exchangeScore : (long) historyOf(move, historySide));
+      final long secondary = (long) Integer.MAX_VALUE - (capture ? (long) exchangeScore :
+              (long) quietScoreOf(board, move, historySide, previous, ownPrevious));
 
       orderKeys[i] = (tier << ORDER_TIER_SHIFT) | (secondary << ORDER_INDEX_BITS) | i;
     }
@@ -685,6 +713,82 @@ public class AlphaBeta implements MoveStrategy {
    */
   private int historyOf(final int move, final int historySide) {
     return historyHeuristic[historySide][MoveCode.origin(move)][MoveCode.destination(move)];
+  }
+
+  /**
+   * Returns the ordering score of a quiet move: its history heuristic score plus its continuation
+   * history scores after the two earlier moves given.
+   *
+   * @param board The position the move is played from.
+   * @param move The packed quiet move to score.
+   * @param historySide The index of the side that plays the move within the history table.
+   * @param previous The piece and destination of the move one ply earlier, or
+   *                 {@link #NO_PIECE_DESTINATION}.
+   * @param ownPrevious The piece and destination of the move two plies earlier, or
+   *                    {@link #NO_PIECE_DESTINATION}.
+   * @return The score, within three times HISTORY_MAX of zero.
+   */
+  private int quietScoreOf(final Board board, final int move, final int historySide,
+                           final int previous, final int ownPrevious) {
+    final int movedPiece = pieceDestinationOf(board, move);
+    return historyOf(move, historySide) + continuationOf(previous, movedPiece) +
+            continuationOf(ownPrevious, movedPiece);
+  }
+
+  /**
+   * Returns the continuation history score of a move after an earlier move.
+   *
+   * @param earlier The piece and destination of the earlier move, or
+   *                {@link #NO_PIECE_DESTINATION}, for which the score is zero.
+   * @param movedPiece The piece and destination of the move scored.
+   * @return The recorded score.
+   */
+  private int continuationOf(final int earlier, final int movedPiece) {
+    return earlier == NO_PIECE_DESTINATION ? 0 :
+            continuationHistory[earlier * PIECE_DESTINATIONS + movedPiece];
+  }
+
+  /**
+   * Returns the continuation history index of a move: its moving piece's colour and type, and the
+   * square it arrives on.
+   *
+   * @param board The position the move is played from, which must hold a piece on the move's
+   *              origin.
+   * @param move The packed move.
+   * @return The index, from 0 to {@link #PIECE_DESTINATIONS} - 1.
+   */
+  private static int pieceDestinationOf(final Board board, final int move) {
+    return pieceDestinationOf(board, MoveCode.origin(move), MoveCode.destination(move));
+  }
+
+  /**
+   * Returns the continuation history index of a move between the given squares: its moving
+   * piece's colour and type, and the square it arrives on.
+   *
+   * @param board The position the move is played from, which must hold a piece on the origin.
+   * @param origin The square the move leaves.
+   * @param destination The square the move arrives on.
+   * @return The index, from 0 to {@link #PIECE_DESTINATIONS} - 1.
+   */
+  private static int pieceDestinationOf(final Board board, final int origin,
+                                        final int destination) {
+    final Piece piece = board.getPiece(origin);
+    final int colourOffset = piece.getPieceAllegiance().isWhite() ? 0 : 6;
+    return (colourOffset + piece.getPieceType().ordinal()) * 64 + destination;
+  }
+
+  /**
+   * Returns the piece and destination of the move made the given number of plies before the node
+   * at the given ply.
+   *
+   * @param state The state of the calling thread.
+   * @param ply The ply of the node.
+   * @param back How many plies earlier the move was made, one for the move that produced the node.
+   * @return The piece and destination, or {@link #NO_PIECE_DESTINATION} if that ply made a null
+   *         move or lies before the root.
+   */
+  private static int earlierMovedPiece(final ThreadState state, final int ply, final int back) {
+    return ply >= back ? state.movedPieces[ply - back] : NO_PIECE_DESTINATION;
   }
 
   /**
@@ -1346,6 +1450,7 @@ public class AlphaBeta implements MoveStrategy {
         break;
       }
 
+      state.movedPieces[0] = pieceDestinationOf(board, move);
       board.makeMove(move);
       if (board.currentPlayer().getOpponent().isInCheck()) {
         board.unmakeMove(move);
@@ -1871,6 +1976,7 @@ public class AlphaBeta implements MoveStrategy {
         statistics().nullMoveTried();
       }
       state.doubleExtensions[ply + 1] = state.doubleExtensions[ply];
+      state.movedPieces[ply] = NO_PIECE_DESTINATION;
       board.makeNullMove();
       try {
         nullMoveScore = -negamax(state, board, depth - 1 - R, -beta, -(beta - ZERO_WINDOW),
@@ -2071,6 +2177,8 @@ public class AlphaBeta implements MoveStrategy {
         continue;
       }
 
+      final int movedPiece = pieceDestinationOf(board, move);
+      state.movedPieces[ply] = movedPiece;
       board.makeMove(move);
       if (moverInCheck(board, move, testedOrigins)) {
         if (COLLECT_STATISTICS) {
@@ -2174,7 +2282,11 @@ public class AlphaBeta implements MoveStrategy {
               killers[0][ply] = code;
             }
             recordHistory(board, move, depth);
-            penalizeSearchedQuiets(board, quietsSearched, quietCount, depth);
+            final int previous = earlierMovedPiece(state, ply, 1);
+            final int ownPrevious = earlierMovedPiece(state, ply, 2);
+            addContinuations(previous, ownPrevious, movedPiece, depth * depth);
+            penalizeSearchedQuiets(board, quietsSearched, quietCount, depth, previous,
+                    ownPrevious);
           }
 
           recordCounterMove(board, move);
@@ -2362,6 +2474,7 @@ public class AlphaBeta implements MoveStrategy {
         continue;
       }
 
+      state.movedPieces[ply] = pieceDestinationOf(board, move);
       board.makeMove(move);
       if (moverInCheck(board, move, testedOrigins)) {
         if (COLLECT_STATISTICS) {
@@ -2461,23 +2574,56 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Penalizes in the history heuristic table each of the given quiet moves, which were searched at
-   * a node that a later quiet move cut off, so that later searches order them after the quiet
-   * moves that have yet to be refuted.
+   * Penalizes in the history heuristic table, and in the continuation history table after each of
+   * the two earlier moves given, each of the given quiet moves, which were searched at a node that
+   * a later quiet move cut off, so that later searches order them after the quiet moves that have
+   * yet to be refuted.
    *
    * @param board The position the moves are played from, whose side to move plays them.
    * @param quiets The {@link TranspositionTable#moveCode codes} of the quiet moves searched at the
    *               node before the move that cut it off.
    * @param count The number of leading entries of quiets that hold such a move.
    * @param depth The depth at which those moves were searched.
+   * @param previous The piece and destination of the move one ply before the node, or
+   *                 {@link #NO_PIECE_DESTINATION}.
+   * @param ownPrevious The piece and destination of the move two plies before the node, or
+   *                    {@link #NO_PIECE_DESTINATION}.
    */
   private void penalizeSearchedQuiets(final Board board, final short[] quiets, final int count,
-                                      final int depth) {
+                                      final int depth, final int previous,
+                                      final int ownPrevious) {
     final int malus = -depth * depth;
     final int historySide = historySideOf(board);
     for (int i = 0; i < count; i++) {
-      addHistory(historySide, TranspositionTable.originOf(quiets[i]),
-              TranspositionTable.destinationOf(quiets[i]), malus);
+      final int origin = TranspositionTable.originOf(quiets[i]);
+      final int destination = TranspositionTable.destinationOf(quiets[i]);
+      addHistory(historySide, origin, destination, malus);
+      addContinuations(previous, ownPrevious, pieceDestinationOf(board, origin, destination),
+              malus);
+    }
+  }
+
+  /**
+   * Adds the given amount to the continuation history scores of a move after each of the two
+   * earlier moves given that is not {@link #NO_PIECE_DESTINATION}, in the way
+   * {@link #addHistory} adds to a history heuristic score.
+   *
+   * @param previous The piece and destination of the move one ply earlier, or
+   *                 {@link #NO_PIECE_DESTINATION}.
+   * @param ownPrevious The piece and destination of the move two plies earlier, or
+   *                    {@link #NO_PIECE_DESTINATION}.
+   * @param movedPiece The piece and destination of the move credited or penalized.
+   * @param bonus The amount to add, negative to penalize the move.
+   */
+  private void addContinuations(final int previous, final int ownPrevious, final int movedPiece,
+                                final int bonus) {
+    if (previous != NO_PIECE_DESTINATION) {
+      final int index = previous * PIECE_DESTINATIONS + movedPiece;
+      continuationHistory[index] = (short) historyAfter(continuationHistory[index], bonus);
+    }
+    if (ownPrevious != NO_PIECE_DESTINATION) {
+      final int index = ownPrevious * PIECE_DESTINATIONS + movedPiece;
+      continuationHistory[index] = (short) historyAfter(continuationHistory[index], bonus);
     }
   }
 
@@ -2497,15 +2643,27 @@ public class AlphaBeta implements MoveStrategy {
   private void addHistory(final int historySide, final int origin, final int destination,
                           final int bonus) {
     final int[] destinations = historyHeuristic[historySide][origin];
-    final int change = Math.max(-HISTORY_MAX, Math.min(bonus, HISTORY_MAX));
-    final int score = destinations[destination];
-    destinations[destination] = score + change - score * Math.abs(change) / HISTORY_MAX;
+    destinations[destination] = historyAfter(destinations[destination], bonus);
   }
 
   /**
-   * Halves every score in the history heuristic table toward zero, which is how evidence gathered
-   * earlier in the game gives way to evidence from the position being searched now. Called at the
-   * start of a search, before any helper thread of that search is started.
+   * Returns a history score after the given amount is added to it in the way {@link #addHistory}
+   * describes.
+   *
+   * @param score The score, within HISTORY_MAX of zero.
+   * @param bonus The amount to add, negative to penalize the move.
+   * @return The new score, within HISTORY_MAX of zero.
+   */
+  private static int historyAfter(final int score, final int bonus) {
+    final int change = Math.max(-HISTORY_MAX, Math.min(bonus, HISTORY_MAX));
+    return score + change - score * Math.abs(change) / HISTORY_MAX;
+  }
+
+  /**
+   * Halves every score in the history heuristic and continuation history tables toward zero,
+   * which is how evidence gathered earlier in the game gives way to evidence from the position
+   * being searched now. Called at the start of a search, before any helper thread of that search
+   * is started.
    */
   private void halveHistoryHeuristic() {
     for (final int[][] origins : historyHeuristic) {
@@ -2514,6 +2672,9 @@ public class AlphaBeta implements MoveStrategy {
           destinations[destination] /= 2;
         }
       }
+    }
+    for (int index = 0; index < continuationHistory.length; index++) {
+      continuationHistory[index] /= 2;
     }
   }
 
