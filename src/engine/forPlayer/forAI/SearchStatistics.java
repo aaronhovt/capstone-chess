@@ -91,6 +91,7 @@ public final class SearchStatistics {
   private long doubleExtensionTests;
   private long doubleExtensions;
   private long doubleExtensionTestNodes;
+  private long singularReductionsIncreased;
   private final long[] zeroWindowAtMoves = new long[DEPTH_BUCKETS];
   private final long[] zeroWindowWithoutTableMove = new long[DEPTH_BUCKETS];
   private final long[] openWindowAtMoves = new long[DEPTH_BUCKETS];
@@ -346,6 +347,11 @@ public final class SearchStatistics {
     this.negativeExtensions++;
   }
 
+  /** Counts a late move reduced one ply more because the node's quiet table move was singular. */
+  void singularReductionIncreased() {
+    this.singularReductionsIncreased++;
+  }
+
   /** Counts a capture skipped for losing material in the static exchange. */
   void exchangeSkip() {
     this.exchangeSkips++;
@@ -498,6 +504,7 @@ public final class SearchStatistics {
     total.doubleExtensionTests += this.doubleExtensionTests;
     total.doubleExtensions += this.doubleExtensions;
     total.doubleExtensionTestNodes += this.doubleExtensionTestNodes;
+    total.singularReductionsIncreased += this.singularReductionsIncreased;
     add(total.zeroWindowAtMoves, this.zeroWindowAtMoves);
     add(total.zeroWindowWithoutTableMove, this.zeroWindowWithoutTableMove);
     add(total.openWindowAtMoves, this.openWindowAtMoves);
@@ -653,10 +660,12 @@ public final class SearchStatistics {
     out.printf("moves skipped: exchange %d, late move %d, futile %d; illegal moves made %d%n",
             this.exchangeSkips, this.lateMoveSkips, this.futileMoveSkips, this.illegalMoves);
     out.printf("zero-window searches %d, reduced %s; reduced searches searched again at full " +
-                    "depth %s; zero-window searches searched again with the full window %s%n%n",
+                    "depth %s; zero-window searches searched again with the full window %s%n",
             this.zeroWindowSearches, percent(this.reducedSearches, this.zeroWindowSearches),
             percent(this.reductionReSearches, this.reducedSearches),
             percent(this.windowReSearches, this.zeroWindowSearches));
+    out.printf("searches reduced one ply more after a singular quiet table move %s%n%n",
+            percent(this.singularReductionsIncreased, this.reducedSearches));
 
     out.println("== Nodes reaching their moves without a table move ==");
     out.println("depth, zero window: reaching moves, without (share); open window: the same");

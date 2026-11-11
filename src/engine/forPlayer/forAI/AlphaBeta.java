@@ -1969,6 +1969,7 @@ public class AlphaBeta implements MoveStrategy {
 
     double currentAlpha = alpha;
     boolean firstMove = true;
+    boolean singularQuietTableMove = false;
     int bestFoundMove = MoveCode.NONE;
     final short[][] killers = state.killers;
     int movesSearched = 0;
@@ -2088,6 +2089,9 @@ public class AlphaBeta implements MoveStrategy {
         // checks by both sides therefore loses depth. A table move that the singular test
         // shortened is searched one ply shallower unless it is extended.
         final boolean tableMove = MoveCode.tableCode(move) == ttMoveCode;
+        if (singularMove && tableMove && !capture) {
+          singularQuietTableMove = true;
+        }
         final boolean doubled = doubleExtended && tableMove;
         if (doubled) {
           newDepth += 2;
@@ -2107,6 +2111,13 @@ public class AlphaBeta implements MoveStrategy {
           int reduction = 0;
           if (depth >= 3 && movesSearched >= 4 && !capture && !inCheckAtNode) {
             reduction = lateMoveReduction(depth, movesSearched + 1);
+            // A move at a node whose quiet table move was singular is reduced one ply more.
+            if (singularQuietTableMove) {
+              reduction++;
+              if (COLLECT_STATISTICS) {
+                statistics().singularReductionIncreased();
+              }
+            }
             // A quiet move with a positive history score is reduced one ply less. The score is read
             // for the side that played the move, captured before the move was made.
             if (reduction > 0 && historyOf(move, historySide) > 0) {
