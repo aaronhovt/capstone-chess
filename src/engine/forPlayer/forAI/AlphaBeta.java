@@ -2014,11 +2014,13 @@ public class AlphaBeta implements MoveStrategy {
         if (COLLECT_STATISTICS && depth >= NULL_MOVE_VERIFICATION_DEPTH) {
           statistics().verification(!verified);
         }
+        // The node fails high with the null move's score, except that a mate score is not
+        // returned, because passing is not a legal move and cannot show a mate.
         if (verified) {
           if (COLLECT_STATISTICS) {
             statistics().nullMoveCutoff();
           }
-          return beta;
+          return nullMoveScore >= MATE_THRESHOLD ? beta : nullMoveScore;
         }
       }
     }
