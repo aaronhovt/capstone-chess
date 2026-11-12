@@ -48,6 +48,31 @@ public final class SearchStatistics {
   /** The number of move numbers the cutoff histogram tells apart; later moves share its last entry. */
   private static final int CUT_MOVE_NUMBERS = 12;
 
+  /** The fail-soft gap kind of a main search node that failed high on a move. */
+  static final int MAIN_FAIL_HIGH = 0;
+
+  /** The fail-soft gap kind of a main search node that searched its moves and failed low. */
+  static final int MAIN_FAIL_LOW = 1;
+
+  /** The fail-soft gap kind of a quiescence node that failed high on stand pat or a capture. */
+  static final int QUIESCENCE_FAIL_HIGH = 2;
+
+  /** The fail-soft gap kind of a quiescence node that failed low. */
+  static final int QUIESCENCE_FAIL_LOW = 3;
+
+  /** The names of the fail-soft gap kinds, in the order of their numbers. */
+  private static final String[] GAP_KIND_NAMES =
+          {"main fail high", "main fail low", "quiescence fail high", "quiescence fail low"};
+
+  /**
+   * The upper ends of the fail-soft gap buckets, exclusive. A larger gap goes in the bucket after
+   * the last, and a gap with a mate score or an unbounded window in the one after that.
+   */
+  private static final double[] GAP_LIMITS = {1, 5, 10, 25, 50, 100, 200};
+
+  /** The number of fail-soft gap buckets. */
+  private static final int GAP_BUCKETS = GAP_LIMITS.length + 2;
+
   /** The counters of the search running on each thread. */
   private static final ThreadLocal<SearchStatistics> CURRENT =
           ThreadLocal.withInitial(SearchStatistics::new);
@@ -116,6 +141,10 @@ public final class SearchStatistics {
   private final long[] firstMoveCutoffsByDepth = new long[DEPTH_BUCKETS];
   private final long[] cutoffsByMoveNumber = new long[CUT_MOVE_NUMBERS];
   private final long[] cutoffsByClass = new long[CUT_CLASS_NAMES.length];
+
+  // Distance of fail-soft scores beyond the bound they failed against.
+  private final long[][] gapCounts = new long[GAP_KIND_NAMES.length][GAP_BUCKETS];
+  private final double[] gapSums = new double[GAP_KIND_NAMES.length];
 
   // Quiescence.
   private long quiescenceTableCutoffs;
@@ -426,6 +455,28 @@ public final class SearchStatistics {
     this.exact++;
   }
 
+  /**
+   * Counts how far the score a node returned lies beyond the bound it failed against.
+   *
+   * @param kind The gap kind, {@link #MAIN_FAIL_HIGH} through {@link #QUIESCENCE_FAIL_LOW}.
+   * @param score The score the node returned.
+   * @param bound The bound it failed against, after the transposition table narrowed it.
+   */
+  void failSoftGap(final int kind, final double score, final double bound) {
+    if (Math.abs(score) >= AlphaBeta.MATE_THRESHOLD
+            || Math.abs(bound) >= AlphaBeta.MATE_THRESHOLD) {
+      this.gapCounts[kind][GAP_BUCKETS - 1]++;
+      return;
+    }
+    final double gap = Math.abs(score - bound);
+    int bucket = 0;
+    while (bucket < GAP_LIMITS.length && gap >= GAP_LIMITS[bucket]) {
+      bucket++;
+    }
+    this.gapCounts[kind][bucket]++;
+    this.gapSums[kind] += gap;
+  }
+
   /** Counts a quiescence node cut off by its transposition table entry. */
   void quiescenceTableCutoff() {
     this.quiescenceTableCutoffs++;
@@ -525,6 +576,10 @@ public final class SearchStatistics {
     add(total.firstMoveCutoffsByDepth, this.firstMoveCutoffsByDepth);
     add(total.cutoffsByMoveNumber, this.cutoffsByMoveNumber);
     add(total.cutoffsByClass, this.cutoffsByClass);
+    for (int kind = 0; kind < GAP_KIND_NAMES.length; kind++) {
+      add(total.gapCounts[kind], this.gapCounts[kind]);
+      total.gapSums[kind] += this.gapSums[kind];
+    }
     total.quiescenceTableCutoffs += this.quiescenceTableCutoffs;
     total.quiescenceInCheck += this.quiescenceInCheck;
     total.standPatCutoffs += this.standPatCutoffs;
@@ -692,5 +747,26 @@ public final class SearchStatistics {
     out.printf("moves made %d: illegal %s, pruned by exchange %s, pruned by delta %s, searched %s%n",
             made, percent(this.capturesIllegal, made), percent(this.capturesExchangePruned, made),
             percent(this.capturesDeltaPruned, made), percent(this.capturesSearched, made));
+    out.println();
+
+    out.println("== Fail-soft scores beyond the bound ==");
+    out.print("kind, count, mean gap without mates, share by gap below");
+    for (final double limit : GAP_LIMITS) {
+      out.printf(" %.0f", limit);
+    }
+    out.printf(", %.0f or more, mate or unbounded%n", GAP_LIMITS[GAP_LIMITS.length - 1]);
+    for (int kind = 0; kind < GAP_KIND_NAMES.length; kind++) {
+      long count = 0;
+      for (final long bucketCount : this.gapCounts[kind]) {
+        count += bucketCount;
+      }
+      final long finite = count - this.gapCounts[kind][GAP_BUCKETS - 1];
+      out.printf("  %-21s %12d %8.1f", GAP_KIND_NAMES[kind], count,
+              finite == 0 ? 0.0 : this.gapSums[kind] / finite);
+      for (final long bucketCount : this.gapCounts[kind]) {
+        out.print(" " + percent(bucketCount, count));
+      }
+      out.println();
+    }
   }
 }

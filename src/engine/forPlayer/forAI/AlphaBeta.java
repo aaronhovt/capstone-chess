@@ -1735,6 +1735,24 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
+   * Returns whether quiet move futility skips the quiet moves that do not give check at a main
+   * search node that is not in check, at this point of its move loop.
+   *
+   * @param depth The remaining search depth at the node.
+   * @param movesSearched The number of legal moves already searched at the node.
+   * @param currentAlpha The best score found so far at the node, or alpha if none is better.
+   * @param staticEval The static evaluation of the node.
+   * @return True if those moves are futile.
+   */
+  private static boolean isFutileNode(final int depth, final int movesSearched,
+                                      final double currentAlpha, final double staticEval) {
+    return depth <= QUIET_FUTILITY_DEPTH
+            && movesSearched > 0
+            && currentAlpha - staticEval >= depth * QUIET_FUTILITY_MARGIN
+            && currentAlpha < MATE_THRESHOLD;
+  }
+
+  /**
    * Returns whether late move pruning skips every quiet move that does not give check at a main
    * search node that is not in check. A quiet move here is one that neither captures nor promotes.
    *
@@ -1872,7 +1890,8 @@ public class AlphaBeta implements MoveStrategy {
   /**
    * Searches a position with alpha-beta search and the pruning techniques and search extensions
    * of this engine. Scores, bounds and the returned value are all from the point of view of the
-   * side to move.
+   * side to move. A returned score at or below alpha is an upper bound on the score of the
+   * position and one at or above beta a lower bound, and either may lie outside the window.
    * <p>
    * A node whose ply holds an excluded move in the thread state searches every move but that one.
    * It neither reads nor writes the transposition table, is not pruned by its static evaluation
@@ -1917,6 +1936,9 @@ public class AlphaBeta implements MoveStrategy {
 
     long zobristHash = board.getZobristHash();
     TranspositionTable.Entry entry = excluding ? null : transpositionTable.get(zobristHash);
+    // The bounds a table entry at this depth proves. A score this node returns is kept within them.
+    double tableLower = -Double.MAX_VALUE;
+    double tableUpper = Double.MAX_VALUE;
     if (entry != null && entry.depth >= depth) {
       final double entryScore = scoreFromTable(entry.score, ply);
       if (entry.nodeType == TranspositionTable.EXACT) {
@@ -1925,8 +1947,10 @@ public class AlphaBeta implements MoveStrategy {
         }
         return entryScore;
       } else if (entry.nodeType == TranspositionTable.LOWERBOUND) {
+        tableLower = entryScore;
         alpha = Math.max(alpha, entryScore);
       } else if (entry.nodeType == TranspositionTable.UPPERBOUND) {
+        tableUpper = entryScore;
         beta = Math.min(beta, entryScore);
       }
       if (alpha >= beta) {
@@ -2074,6 +2098,7 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     double currentAlpha = alpha;
+    double bestScore = -Double.MAX_VALUE;
     boolean firstMove = true;
     boolean singularQuietTableMove = false;
     int bestFoundMove = MoveCode.NONE;
@@ -2125,8 +2150,12 @@ public class AlphaBeta implements MoveStrategy {
       // cannot matter, so their keys are dropped and only the keys left are put in order.
       if (quietPruning && !quietsDropped && quietMovesPrunedFromHere(depth, movesSearched,
               inCheckAtNode, alpha, beta, currentAlpha, staticEval)) {
-        moveCount = dropQuietNonChecks(board, generatedMoves, orderKeys, moveIndex, moveCount,
-                lateMovePruningActive(depth, movesSearched, alpha), checkSquares);
+        final int keptCount = dropQuietNonChecks(board, generatedMoves, orderKeys, moveIndex,
+                moveCount, lateMovePruningActive(depth, movesSearched, alpha), checkSquares);
+        if (keptCount < moveCount && isFutileNode(depth, movesSearched, currentAlpha, staticEval)) {
+          bestScore = Math.max(bestScore, staticEval + depth * QUIET_FUTILITY_MARGIN);
+        }
+        moveCount = keptCount;
         quietsDropped = true;
         if (!keysSorted) {
           Arrays.sort(orderKeys, moveIndex, moveCount);
@@ -2161,16 +2190,19 @@ public class AlphaBeta implements MoveStrategy {
 
       // A quiet move cannot find a shorter mate once a mate is the bound, so futility is not
       // applied against a winning mate bound. A pruned move is skipped before it is made, legal
-      // or not, so whether it gives check is answered without making it.
+      // or not, so whether it gives check is answered without making it. A futile move counts
+      // toward the best score as the static evaluation plus the futility margin.
       final boolean givesCheck = AttackDetector.givesCheck(board, move, checkSquares);
-      if (((isLateMovePrunable(move, depth, movesSearched, inCheckAtNode)
-              && alpha > -MATE_THRESHOLD)
-              || (isFutileQuietMove(move, depth, movesSearched, inCheckAtNode,
-                      currentAlpha - staticEval) && currentAlpha < MATE_THRESHOLD))
-              && !givesCheck) {
+      final boolean lateMoveSkip = isLateMovePrunable(move, depth, movesSearched, inCheckAtNode)
+              && alpha > -MATE_THRESHOLD;
+      final boolean futileSkip = isFutileQuietMove(move, depth, movesSearched, inCheckAtNode,
+              currentAlpha - staticEval) && currentAlpha < MATE_THRESHOLD;
+      if ((lateMoveSkip || futileSkip) && !givesCheck) {
+        if (futileSkip) {
+          bestScore = Math.max(bestScore, staticEval + depth * QUIET_FUTILITY_MARGIN);
+        }
         if (COLLECT_STATISTICS) {
-          if (isLateMovePrunable(move, depth, movesSearched, inCheckAtNode)
-                  && alpha > -MATE_THRESHOLD) {
+          if (lateMoveSkip) {
             statistics().lateMoveSkip();
           } else {
             statistics().futileMoveSkip();
@@ -2272,6 +2304,9 @@ public class AlphaBeta implements MoveStrategy {
         board.unmakeMove(move);
       }
 
+      if (currentValue > bestScore) {
+        bestScore = currentValue;
+      }
       if (currentValue > currentAlpha) {
         currentAlpha = currentValue;
         bestFoundMove = move;
@@ -2295,11 +2330,15 @@ public class AlphaBeta implements MoveStrategy {
 
           recordCounterMove(board, move);
 
+          final double cutScore = Math.min(bestScore, tableUpper);
+          if (COLLECT_STATISTICS) {
+            statistics().failSoftGap(SearchStatistics.MAIN_FAIL_HIGH, cutScore, beta);
+          }
           if (!excluding) {
-            storeIfSearching(zobristHash, scoreToTable(beta, ply), depth,
+            storeIfSearching(zobristHash, scoreToTable(cutScore, ply), depth,
                     TranspositionTable.LOWERBOUND, MoveCode.tableCode(bestFoundMove));
           }
-          return beta;
+          return cutScore;
         }
       }
 
@@ -2318,26 +2357,28 @@ public class AlphaBeta implements MoveStrategy {
       return excluding ? alpha : terminalScore(inCheckAtNode, ply);
     }
 
+    final double score = Math.max(bestScore, tableLower);
     byte nodeType = TranspositionTable.EXACT;
-    if (currentAlpha <= alpha) {
+    if (score <= alpha) {
       nodeType = TranspositionTable.UPPERBOUND;
-    } else if (currentAlpha >= beta) {
+    } else if (score >= beta) {
       nodeType = TranspositionTable.LOWERBOUND;
     }
     if (COLLECT_STATISTICS) {
       if (nodeType == TranspositionTable.UPPERBOUND) {
         statistics().failLow(movesSearched);
+        statistics().failSoftGap(SearchStatistics.MAIN_FAIL_LOW, score, alpha);
       } else {
         statistics().exact();
       }
     }
     if (!excluding) {
-      storeIfSearching(zobristHash, scoreToTable(currentAlpha, ply), depth, nodeType,
+      storeIfSearching(zobristHash, scoreToTable(score, ply), depth, nodeType,
               bestFoundMove == MoveCode.NONE ? TranspositionTable.NO_MOVE :
                       MoveCode.tableCode(bestFoundMove));
     }
 
-    return currentAlpha;
+    return score;
   }
 
   /**
@@ -2349,7 +2390,9 @@ public class AlphaBeta implements MoveStrategy {
    * A checkmate is scored as a mate by the evasion search this node delegates to when the side to
    * move is in check. A stalemate is not detected here and scores as the static evaluation.
    *
-   * Scores, bounds and the returned value are all from the point of view of the side to move.
+   * Scores, bounds and the returned value are all from the point of view of the side to move. A
+   * returned score at or below alpha is an upper bound on the quiescence score and one at or above
+   * beta a lower bound, and either may lie outside the window.
    *
    * @param state The state of the calling thread.
    * @param board The current board position.
@@ -2379,6 +2422,9 @@ public class AlphaBeta implements MoveStrategy {
 
     long zobristHash = board.getZobristHash();
     TranspositionTable.Entry entry = transpositionTable.get(zobristHash);
+    // The bounds the table entry proves. A score this node returns is kept within them.
+    double tableLower = -Double.MAX_VALUE;
+    double tableUpper = Double.MAX_VALUE;
     if (entry != null) {
       final double entryScore = scoreFromTable(entry.score, ply);
       if (entry.nodeType == TranspositionTable.EXACT) {
@@ -2387,8 +2433,10 @@ public class AlphaBeta implements MoveStrategy {
         }
         return entryScore;
       } else if (entry.nodeType == TranspositionTable.LOWERBOUND) {
+        tableLower = entryScore;
         alpha = Math.max(alpha, entryScore);
       } else if (entry.nodeType == TranspositionTable.UPPERBOUND) {
+        tableUpper = entryScore;
         beta = Math.min(beta, entryScore);
       }
       if (alpha >= beta) {
@@ -2415,13 +2463,16 @@ public class AlphaBeta implements MoveStrategy {
     double standPat = evaluateForSideToMove(board);
 
     if (standPat >= beta) {
+      final double cutScore = Math.min(standPat, tableUpper);
       if (COLLECT_STATISTICS) {
         statistics().standPatCutoff();
+        statistics().failSoftGap(SearchStatistics.QUIESCENCE_FAIL_HIGH, cutScore, beta);
       }
-      transpositionTable.store(zobristHash, scoreToTable(beta, ply), 0,
+      transpositionTable.store(zobristHash, scoreToTable(cutScore, ply), 0,
               TranspositionTable.LOWERBOUND, TranspositionTable.NO_MOVE);
-      return beta;
+      return cutScore;
     }
+    double bestScore = standPat;
     if (standPat > alpha) alpha = standPat;
 
     final QuiescenceBuffers buffers = state.quiescenceBuffers;
@@ -2463,11 +2514,17 @@ public class AlphaBeta implements MoveStrategy {
               board.getPiece(MoveCode.destination(move)).getPieceType());
 
       // A capture that gives check is never pruned. A pruned capture is skipped before it is made,
-      // legal or not, so whether it gives check is answered without making it.
+      // legal or not, so whether it gives check is answered without making it. A capture pruned
+      // by delta counts toward the best score as the stand-pat score plus its exchange score and
+      // delta margin.
       final boolean prunedByExchange = seeScore < SEE_PRUNING_THRESHOLD;
-      final boolean prunedByDelta = !promotion && standPat + seeScore + deltaMargin <= alpha;
+      final double deltaScore = standPat + seeScore + deltaMargin;
+      final boolean prunedByDelta = !promotion && deltaScore <= alpha;
       final boolean givesCheck = AttackDetector.givesCheck(board, move, checkSquares);
       if ((prunedByExchange || prunedByDelta) && !givesCheck) {
+        if (prunedByDelta) {
+          bestScore = Math.max(bestScore, deltaScore);
+        }
         if (COLLECT_STATISTICS) {
           if (prunedByExchange) {
             statistics().captureExchangePruned();
@@ -2499,22 +2556,28 @@ public class AlphaBeta implements MoveStrategy {
         board.unmakeMove(move);
       }
 
+      if (score > bestScore) bestScore = score;
       if (score > alpha) alpha = score;
 
       if (alpha >= beta) {
+        final double cutScore = Math.min(bestScore, tableUpper);
         if (COLLECT_STATISTICS) {
           statistics().captureCutoff();
+          statistics().failSoftGap(SearchStatistics.QUIESCENCE_FAIL_HIGH, cutScore, beta);
         }
-        storeIfSearching(zobristHash, scoreToTable(beta, ply), 0,
+        storeIfSearching(zobristHash, scoreToTable(cutScore, ply), 0,
                 TranspositionTable.LOWERBOUND, TranspositionTable.NO_MOVE);
-        return beta;
+        return cutScore;
       }
     }
 
-    double finalScore = alpha;
+    final double finalScore = Math.max(bestScore, tableLower);
     byte nodeType = TranspositionTable.EXACT;
     if (finalScore <= originalAlpha) {
       nodeType = TranspositionTable.UPPERBOUND;
+      if (COLLECT_STATISTICS) {
+        statistics().failSoftGap(SearchStatistics.QUIESCENCE_FAIL_LOW, finalScore, originalAlpha);
+      }
     } else if (finalScore >= originalBeta) {
       nodeType = TranspositionTable.LOWERBOUND;
     }
