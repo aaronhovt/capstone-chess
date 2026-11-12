@@ -2041,14 +2041,15 @@ public class AlphaBeta implements MoveStrategy {
     // The table move is singular when a shallower search of every other move fails low against a
     // bound below the table score, and is then searched one ply deeper. When that search fails
     // high instead and the bound it fails high against is at or above beta, more than one move
-    // reaches beta and the node fails high without searching its moves. That cutoff is not taken
-    // against a beta that is a mate for the opponent, because a shallow search cannot show that
-    // the side to move escapes the mate. When that search fails high against a bound below beta
-    // and the table score is at or above beta, the table move is searched one ply shallower, under
-    // the same guard on beta. A singular table move at a zero-window node is searched two plies
-    // deeper instead when a second search of every other move also fails low against a bound
-    // DOUBLE_EXTENSION_MARGIN lower, while fewer than MAX_DOUBLE_EXTENSIONS moves on the path to
-    // the node were.
+    // reaches beta and the node returns that search's score without searching its moves, or the
+    // bound when that score is a mate, which a shallow search without the table move cannot show.
+    // That cutoff is not taken against a beta that is a mate for the opponent, because a shallow
+    // search cannot show that the side to move escapes the mate. When that search fails high
+    // against a bound below beta and the table score is at or above beta, the table move is
+    // searched one ply shallower, under the same guard on beta. A singular table move at a
+    // zero-window node is searched two plies deeper instead when a second search of every other
+    // move also fails low against a bound DOUBLE_EXTENSION_MARGIN lower, while fewer than
+    // MAX_DOUBLE_EXTENSIONS moves on the path to the node were.
     boolean singularMove = false;
     boolean doubleExtended = false;
     boolean tableMoveShortened = false;
@@ -2075,7 +2076,7 @@ public class AlphaBeta implements MoveStrategy {
           statistics().singularTest(singularMove, multiCut, stats.boardsEvaluated - nodesBefore);
         }
         if (multiCut) {
-          return beta;
+          return singularScore >= MATE_THRESHOLD ? singularBeta : singularScore;
         }
         if (singularMove && !openWindow
                 && state.doubleExtensions[ply] < MAX_DOUBLE_EXTENSIONS) {
