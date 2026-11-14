@@ -206,6 +206,15 @@ public class AlphaBeta implements MoveStrategy {
 
     /** The depth of the root search the thread is running. */
     int rootDepth;
+
+    /**
+     * The nodes searched under each root move since the table was last cleared, indexed by the
+     * move's {@link MoveCode#tableCode table code}. Only the main search clears it, at its start.
+     */
+    final long[] rootMoveNodes = new long[ROOT_MOVE_SLOTS];
+
+    /** The nodes searched under all root moves since {@link #rootMoveNodes} was last cleared. */
+    long rootNodes;
   }
 
   /**
@@ -266,6 +275,18 @@ public class AlphaBeta implements MoveStrategy {
    * for any longer run.
    */
   private static final double[] SOFT_TIME_SCALES = {1.5, 1.2, 1.0, 0.85, 0.75};
+
+  /**
+   * The value the share of root nodes spent on the best move is subtracted from to give the factor
+   * a soft time limit is multiplied by, before {@link #NODE_SHARE_FACTOR}.
+   */
+  private static final double NODE_SHARE_BASE = 1.5;
+
+  /** The multiplier of the soft time limit factor computed from the best move's share of nodes. */
+  private static final double NODE_SHARE_FACTOR = 1.0;
+
+  /** The number of distinct move table codes, the size of a root move node table. */
+  private static final int ROOT_MOVE_SLOTS = 1 << 15;
 
   /** Maximum search depth supported by data structures. */
   private static final int MAX_SEARCH_DEPTH = 100;
@@ -915,9 +936,11 @@ public class AlphaBeta implements MoveStrategy {
    * otherwise they are those of the deepest iteration that finished. The first iteration is held
    * to neither limit, so a finished iteration always exists. When the soft time limit is shorter
    * than the time limit, no further iteration is started once the soft time limit, multiplied by a
-   * factor from {@link #SOFT_TIME_SCALES}, has passed. The factor shrinks as more finished
-   * iterations in a row return the same best move, so the search starts fewer iterations when the
-   * move is settled and more when it has just changed.
+   * factor from {@link #SOFT_TIME_SCALES} and by {@link #NODE_SHARE_BASE} less the best move's
+   * share of the root nodes searched so far, times {@link #NODE_SHARE_FACTOR}, has passed. The
+   * first factor shrinks as more finished iterations in a row return the same best move, and the
+   * second as more of the search is spent on that move, so the search starts fewer iterations when
+   * the move is settled and more when it has just changed or other moves needed long searches.
    * <p>
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
@@ -957,7 +980,10 @@ public class AlphaBeta implements MoveStrategy {
     final List<Future<?>> helpers = startHelperSearches(board, searchDepth);
 
     final SearchStats stats = new SearchStats();
-    this.threadStates.get().stats = stats;
+    final ThreadState mainState = this.threadStates.get();
+    mainState.stats = stats;
+    Arrays.fill(mainState.rootMoveNodes, 0L);
+    mainState.rootNodes = 0;
 
     try {
       for (int currentDepth = 1; currentDepth <= searchDepth && !searchStopped; currentDepth++) {
@@ -1007,8 +1033,12 @@ public class AlphaBeta implements MoveStrategy {
         this.reportListener.accept(report);
 
         if (softLimited) {
+          final double bestMoveShare =
+                  (double) mainState.rootMoveNodes[MoveCode.tableCode(bestMove)] /
+                  Math.max(1, mainState.rootNodes);
           final double scale =
-                  SOFT_TIME_SCALES[Math.min(stableIterations, SOFT_TIME_SCALES.length - 1)];
+                  SOFT_TIME_SCALES[Math.min(stableIterations, SOFT_TIME_SCALES.length - 1)] *
+                  (NODE_SHARE_BASE - bestMoveShare) * NODE_SHARE_FACTOR;
           final long softLimitNanos = (long) (softTimeLimitMillis * 1_000_000L * scale);
           if (System.nanoTime() - searchStart >= softLimitNanos) {
             break;
@@ -1457,6 +1487,7 @@ public class AlphaBeta implements MoveStrategy {
         continue;
       }
 
+      final long nodesBefore = state.stats.boardsEvaluated;
       double score;
       try {
         if (firstMove) {
@@ -1471,6 +1502,9 @@ public class AlphaBeta implements MoveStrategy {
       } finally {
         board.unmakeMove(move);
       }
+      final long moveNodes = state.stats.boardsEvaluated - nodesBefore;
+      state.rootMoveNodes[MoveCode.tableCode(move)] += moveNodes;
+      state.rootNodes += moveNodes;
       firstMove = false;
 
       if (searchStopped) {
