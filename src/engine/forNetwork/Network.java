@@ -10,14 +10,19 @@ import java.util.Arrays;
 
 /**
  * The Network class holds the weights of the evaluation network and computes its output from a
- * pair of accumulators. The network has 768 inputs, an accumulator of {@link #hidden()} values for
- * each side computed from one shared weight matrix, a squared clipped ReLU, and one output. The
- * output weights and bias come in {@link #buckets()} sets, and the number of pieces on the board
- * chooses the set an evaluation uses.
+ * pair of accumulators. The network has {@link #INPUTS} inputs for each of {@link #kingBuckets()}
+ * king buckets, an accumulator of {@link #hidden()} values for each side computed from one shared
+ * weight matrix, a squared clipped ReLU, and one output. The output weights and bias come in
+ * {@link #buckets()} sets, and the number of pieces on the board chooses the set an evaluation
+ * uses.
  * <p>
- * Each piece sets one input in each side's accumulator, given by {@link #featureIndex}. An
- * accumulator is the feature bias plus the feature weight rows of the pieces on the board, and is
- * kept by {@link engine.forBoard.Board} as moves are made and unmade.
+ * Each piece sets one input in each side's accumulator, given by {@link #featureIndex}. Which
+ * inputs a side's pieces set depends on that side's king square through its king key,
+ * {@link #kingKey}: the key names the king bucket whose inputs are used and whether the board is
+ * mirrored left to right for that side. An accumulator is the feature bias plus the feature weight
+ * rows of the pieces on the board, and is kept by {@link engine.forBoard.Board} as moves are made
+ * and unmade; a move that changes a side's king key changes every input of that side's
+ * accumulator.
  * <p>
  * The weights are read from the quantised file the trainer writes (trainer/nnue.py describes the
  * format), and the evaluation is integer arithmetic that reproduces trainer/nnue.py's
@@ -38,7 +43,7 @@ public final class Network {
   /** The path of the default network, as a classpath resource and relative to the working directory. */
   public static final String DEFAULT_NETWORK = "nets/default.nnue";
 
-  /** The number of inputs: six piece types of two colours on 64 squares. */
+  /** The number of inputs of one king bucket: six piece types of two colours on 64 squares. */
   public static final int INPUTS = 768;
 
   /** The quantisation factor of the feature weights and biases, and the accumulator's clip ceiling. */
@@ -59,11 +64,29 @@ public final class Network {
   /** The network file format that gives the number of output buckets. */
   private static final int BUCKETED_VERSION = 2;
 
+  /** The network file format that also gives the king buckets and the king bucket layout. */
+  private static final int KING_BUCKETED_VERSION = 3;
+
   /** The number of bytes before the weights in a single bucket file: the magic and six int32 fields. */
   private static final int SINGLE_BUCKET_HEADER_BYTES = 28;
 
   /** The number of bytes before the weights in a bucketed file: the magic and seven int32 fields. */
   private static final int BUCKETED_HEADER_BYTES = 32;
+
+  /** The number of squares in the king bucket layout of a king bucketed file. */
+  private static final int LAYOUT_SQUARES = 64;
+
+  /**
+   * The number of bytes before the weights in a king bucketed file: the magic, nine int32 fields,
+   * and the layout's {@value #LAYOUT_SQUARES} bytes.
+   */
+  private static final int KING_BUCKETED_HEADER_BYTES = 40 + LAYOUT_SQUARES;
+
+  /** The value that turns a square into the square of the same rank on the mirrored file. */
+  private static final int HORIZONTAL_FLIP = 7;
+
+  /** The first file, numbered from the a-file as 0, that a mirrored network mirrors. */
+  private static final int FIRST_MIRRORED_FILE = 4;
 
   /** The most pieces a board holds; the bucket count must divide it. */
   private static final int MAX_PIECES = 32;
@@ -86,7 +109,16 @@ public final class Network {
   /** The size of each side's accumulator. */
   private final int hidden;
 
-  /** The feature weights, {@link #INPUTS} rows of {@link #hidden} values, indexed by feature. */
+  /** The number of king buckets. */
+  private final int kingBuckets;
+
+  /** The king key of each engine square for White's accumulator, then for Black's. */
+  private final int[][] kingKeys;
+
+  /**
+   * The feature weights, {@link #kingBuckets} times {@link #INPUTS} rows of {@link #hidden}
+   * values, indexed by feature.
+   */
   private final short[][] featureWeights;
 
   /** The feature biases, {@link #hidden} values. */
@@ -142,21 +174,46 @@ public final class Network {
     final int qb = buffer.getInt();
     final int scale = buffer.getInt();
     final int headerBytes;
+    final boolean mirrored;
+    final byte[] layout = new byte[LAYOUT_SQUARES];
     if (version == SINGLE_BUCKET_VERSION) {
       headerBytes = SINGLE_BUCKET_HEADER_BYTES;
       this.buckets = 1;
+      this.kingBuckets = 1;
+      mirrored = false;
     } else if (version == BUCKETED_VERSION && data.length >= BUCKETED_HEADER_BYTES) {
       headerBytes = BUCKETED_HEADER_BYTES;
       this.buckets = buffer.getInt();
+      this.kingBuckets = 1;
+      mirrored = false;
+    } else if (version == KING_BUCKETED_VERSION && data.length >= KING_BUCKETED_HEADER_BYTES) {
+      headerBytes = KING_BUCKETED_HEADER_BYTES;
+      this.buckets = buffer.getInt();
+      this.kingBuckets = buffer.getInt();
+      final int mirrorFlag = buffer.getInt();
+      if (mirrorFlag != 0 && mirrorFlag != 1) {
+        throw new IllegalArgumentException("Unsupported network mirror flag " + mirrorFlag + ".");
+      }
+      mirrored = mirrorFlag == 1;
+      buffer.get(layout);
     } else {
       throw new IllegalArgumentException("Unsupported network file version " + version + ".");
     }
     if (inputs != INPUTS || qa != QA || qb != QB || scale != SCALE || this.hidden <= 0 ||
-            this.buckets <= 0 || MAX_PIECES % this.buckets != 0) {
+            this.buckets <= 0 || MAX_PIECES % this.buckets != 0 || this.kingBuckets <= 0 ||
+            this.kingBuckets > LAYOUT_SQUARES) {
       throw new IllegalArgumentException("Unsupported network: version " + version + ", inputs " +
               inputs + ", hidden " + this.hidden + ", QA " + qa + ", QB " + qb + ", scale " + scale +
-              ", buckets " + this.buckets + ".");
+              ", buckets " + this.buckets + ", king buckets " + this.kingBuckets + ".");
     }
+    for (final byte bucket : layout) {
+      if (bucket < 0 || bucket >= this.kingBuckets) {
+        throw new IllegalArgumentException("The king bucket layout names bucket " + bucket +
+                " of a network with " + this.kingBuckets + " king buckets.");
+      }
+    }
+    this.kingKeys = kingKeys(layout, mirrored);
+    final int featureRows = this.kingBuckets * INPUTS;
     if (this.hidden % VectorArithmetic.LANES != 0) {
       throw new IllegalArgumentException("A hidden size of " + this.hidden + " is not a multiple " +
               "of the " + VectorArithmetic.LANES + " values the arithmetic handles at once.");
@@ -167,14 +224,15 @@ public final class Network {
       this.bucketOfPieceCount[pieceCount] =
               Math.min(Math.max(pieceCount - MIN_PIECES, 0) / piecesPerBucket, this.buckets - 1);
     }
-    final long expected = headerBytes + 2L * (INPUTS * (long) this.hidden + this.hidden +
+    final long expected = headerBytes + 2L * (featureRows * (long) this.hidden + this.hidden +
             2L * this.buckets * this.hidden) + 4L * this.buckets;
     if (data.length != expected) {
-      throw new IllegalArgumentException("A network of hidden size " + this.hidden + " and " +
-              this.buckets + " buckets is " + expected + " bytes, found " + data.length + ".");
+      throw new IllegalArgumentException("A network of hidden size " + this.hidden + ", " +
+              this.buckets + " buckets and " + this.kingBuckets + " king buckets is " + expected +
+              " bytes, found " + data.length + ".");
     }
-    this.featureWeights = new short[INPUTS][];
-    for (int feature = 0; feature < INPUTS; feature++) {
+    this.featureWeights = new short[featureRows][];
+    for (int feature = 0; feature < featureRows; feature++) {
       this.featureWeights[feature] = readShorts(buffer, this.hidden);
     }
     this.featureBias = readShorts(buffer, this.hidden);
@@ -203,25 +261,51 @@ public final class Network {
   }
 
   /**
-   * Returns a bound on the magnitude of every accumulator value: the largest, over the hidden
-   * units, of the unit's bias magnitude plus the {@value #MAX_PIECES} largest magnitudes of its
-   * feature weights.
+   * Returns the king key of every engine square for each side: the king bucket the layout gives
+   * the square, seen from that side and mirrored onto the a- to d-files when the network is
+   * mirrored, shifted left one bit, with the low bit set when the square is mirrored.
+   *
+   * @param layout The king bucket of each square numbered from a1 as seen from the side, read
+   *               after the mirroring.
+   * @param mirrored Whether a king on the e- to h-files mirrors the board for its side.
+   * @return The keys, White's squares first.
+   */
+  private static int[][] kingKeys(final byte[] layout, final boolean mirrored) {
+    final int[][] keys = new int[2][LAYOUT_SQUARES];
+    for (int side = 0; side < 2; side++) {
+      for (int square = 0; square < LAYOUT_SQUARES; square++) {
+        final int relative = side == 0 ? square ^ VERTICAL_FLIP : square;
+        final boolean flip = mirrored && (relative & HORIZONTAL_FLIP) >= FIRST_MIRRORED_FILE;
+        final int seen = flip ? relative ^ HORIZONTAL_FLIP : relative;
+        keys[side][square] = layout[seen] << 1 | (flip ? 1 : 0);
+      }
+    }
+    return keys;
+  }
+
+  /**
+   * Returns a bound on the magnitude of every accumulator value: the largest, over the king
+   * buckets and the hidden units, of the unit's bias magnitude plus the {@value #MAX_PIECES}
+   * largest magnitudes of its feature weights in that king bucket.
    *
    * @return The bound.
    */
   private int largestAccumulatorMagnitude() {
     final int[] magnitudes = new int[INPUTS];
     int largest = 0;
-    for (int unit = 0; unit < this.hidden; unit++) {
-      for (int feature = 0; feature < INPUTS; feature++) {
-        magnitudes[feature] = Math.abs(this.featureWeights[feature][unit]);
+    for (int kingBucket = 0; kingBucket < this.kingBuckets; kingBucket++) {
+      final int first = kingBucket * INPUTS;
+      for (int unit = 0; unit < this.hidden; unit++) {
+        for (int feature = 0; feature < INPUTS; feature++) {
+          magnitudes[feature] = Math.abs(this.featureWeights[first + feature][unit]);
+        }
+        Arrays.sort(magnitudes);
+        int bound = Math.abs(this.featureBias[unit]);
+        for (int rank = 0; rank < MAX_PIECES; rank++) {
+          bound += magnitudes[INPUTS - 1 - rank];
+        }
+        largest = Math.max(largest, bound);
       }
-      Arrays.sort(magnitudes);
-      int bound = Math.abs(this.featureBias[unit]);
-      for (int rank = 0; rank < MAX_PIECES; rank++) {
-        bound += magnitudes[INPUTS - 1 - rank];
-      }
-      largest = Math.max(largest, bound);
     }
     return largest;
   }
@@ -327,18 +411,42 @@ public final class Network {
   }
 
   /**
+   * Returns the number of king buckets.
+   *
+   * @return The number of king buckets, 1 for a network without them.
+   */
+  public int kingBuckets() {
+    return this.kingBuckets;
+  }
+
+  /**
+   * Returns the king key of one side's accumulator, which {@link #featureIndex} takes. Two king
+   * squares with the same key give the side's pieces the same inputs.
+   *
+   * @param perspectiveWhite True for White's accumulator, false for Black's.
+   * @param kingSquare The square of that side's king, numbered from a8 as the engine numbers
+   *                   squares.
+   * @return The king key, 0 for every square of a network without king buckets or mirroring.
+   */
+  public int kingKey(final boolean perspectiveWhite, final int kingSquare) {
+    return this.kingKeys[perspectiveWhite ? 0 : 1][kingSquare];
+  }
+
+  /**
    * Returns the input a piece sets in one side's accumulator.
    *
    * @param perspectiveWhite True for White's accumulator, false for Black's.
    * @param pieceWhite True if the piece is White's.
    * @param pieceType The piece type's ordinal: pawn, knight, bishop, rook, queen, king.
    * @param square The piece's square, numbered from a8 as the engine numbers squares.
-   * @return The feature index, from 0 to {@link #INPUTS} - 1.
+   * @param kingKey The king key of the accumulator's side, from {@link #kingKey}.
+   * @return The feature index, from 0 to {@link #kingBuckets()} * {@link #INPUTS} - 1.
    */
   public static int featureIndex(final boolean perspectiveWhite, final boolean pieceWhite,
-                                 final int pieceType, final int square) {
-    return (perspectiveWhite == pieceWhite ? 0 : COLOUR_INPUTS) + pieceType * TYPE_INPUTS +
-            (perspectiveWhite ? square ^ VERTICAL_FLIP : square);
+                                 final int pieceType, final int square, final int kingKey) {
+    return (kingKey >>> 1) * INPUTS + (perspectiveWhite == pieceWhite ? 0 : COLOUR_INPUTS) +
+            pieceType * TYPE_INPUTS +
+            ((perspectiveWhite ? square ^ VERTICAL_FLIP : square) ^ (kingKey & 1) * HORIZONTAL_FLIP);
   }
 
   /**

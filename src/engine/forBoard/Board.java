@@ -22,8 +22,9 @@ import java.util.*;
  * change exactly.
  * <p>
  * The board also keeps the accumulators of the evaluation {@link Network}, one pair for each move
- * applied and not yet unmade, updated from the pieces each move moves. A null move leaves them as
- * they are.
+ * applied and not yet unmade, updated from the pieces each move moves, except that a king move
+ * that changes its side's {@link Network#kingKey} computes that side's accumulator again from
+ * every piece. A null move leaves them as they are.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -264,6 +265,25 @@ public final class Board {
   /** The piece captured by each move in {@link #networkMoves}, or null. */
   private Piece[] networkCapturedPieces = new Piece[NETWORK_SLOT_CAPACITY];
 
+  /**
+   * White's king key in the position of each accumulator slot, indexed as
+   * {@link #whiteAccumulators} is.
+   */
+  private int[] whiteKingKeys = new int[NETWORK_SLOT_CAPACITY];
+
+  /**
+   * Black's king key in the position of each accumulator slot, indexed as
+   * {@link #whiteAccumulators} is.
+   */
+  private int[] blackKingKeys = new int[NETWORK_SLOT_CAPACITY];
+
+  /**
+   * Whether the move of each slot in {@link #networkMoves} changed its side's king key, so that
+   * the slot's accumulator of that side was computed from every piece when the move was made and
+   * is not updated from the slot below.
+   */
+  private boolean[] networkKingRefreshed = new boolean[NETWORK_SLOT_CAPACITY];
+
   /** The number of moves applied to this board and not yet unmade, not counting null moves. */
   private int networkDepth;
 
@@ -315,7 +335,7 @@ public final class Board {
     this.positionHistory = new long[POSITION_HISTORY_CAPACITY];
     this.positionHistory[0] = this.zobristHash;
     this.positionHistorySize = 1;
-    computeNetworkAccumulators(this.whiteAccumulators[0], this.blackAccumulators[0]);
+    startNetworkAccumulators();
   }
 
   /**
@@ -366,7 +386,7 @@ public final class Board {
     this.positionHistory = source.positionHistory.clone();
     this.positionHistorySize = source.positionHistorySize;
     refreshPlayers(source.currentPlayer.getAlliance());
-    computeNetworkAccumulators(this.whiteAccumulators[0], this.blackAccumulators[0]);
+    startNetworkAccumulators();
   }
 
   /**
@@ -833,6 +853,9 @@ public final class Board {
     }
     recordNetworkMove(move, moved, this.capturedPieces[depth]);
     movePieces(move, moved, this.capturedPieces[depth]);
+    if (this.networkKingRefreshed[this.networkDepth]) {
+      refreshKingMoverAccumulator(mover.isWhite());
+    }
 
     this.enPassantPawn = MoveCode.isPawnJump(move) ? (Pawn) this.boardConfig[destination] : null;
     this.zobristHash = hash;
@@ -1154,22 +1177,56 @@ public final class Board {
    * @param black Black's accumulator, written.
    */
   private void computeNetworkAccumulators(final short[] white, final short[] black) {
-    NETWORK.reset(white);
-    NETWORK.reset(black);
+    computeNetworkAccumulator(true, white, currentKingKey(true));
+    computeNetworkAccumulator(false, black, currentKingKey(false));
+  }
+
+  /**
+   * Writes one side's network accumulator of the current position, computed from its pieces with
+   * the given king key, into the given accumulator.
+   *
+   * @param perspectiveWhite True for White's accumulator, false for Black's.
+   * @param accumulator The accumulator, written.
+   * @param kingKey The side's king key in the current position.
+   */
+  private void computeNetworkAccumulator(final boolean perspectiveWhite, final short[] accumulator,
+                                         final int kingKey) {
+    NETWORK.reset(accumulator);
     for (final Piece piece : this.boardConfig) {
       if (piece != null) {
-        final boolean pieceWhite = piece.getPieceAllegiance().isWhite();
-        final int type = piece.getPieceType().ordinal();
-        final int square = piece.getPiecePosition();
-        NETWORK.add(white, Network.featureIndex(true, pieceWhite, type, square));
-        NETWORK.add(black, Network.featureIndex(false, pieceWhite, type, square));
+        NETWORK.add(accumulator, Network.featureIndex(perspectiveWhite,
+                piece.getPieceAllegiance().isWhite(), piece.getPieceType().ordinal(),
+                piece.getPiecePosition(), kingKey));
       }
     }
   }
 
   /**
+   * Returns one side's king key in the current position.
+   *
+   * @param white True for White's key, false for Black's.
+   * @return The key, or 0 if the side has no king on the board.
+   */
+  private int currentKingKey(final boolean white) {
+    final King king = white ? this.whiteKing : this.blackKing;
+    return king == null ? 0 : NETWORK.kingKey(white, king.getPiecePosition());
+  }
+
+  /**
+   * Sets the king keys and computes the accumulators of slot 0 from the current position, which
+   * the board must hold with no move applied.
+   */
+  private void startNetworkAccumulators() {
+    this.whiteKingKeys[0] = currentKingKey(true);
+    this.blackKingKeys[0] = currentKingKey(false);
+    computeNetworkAccumulators(this.whiteAccumulators[0], this.blackAccumulators[0]);
+  }
+
+  /**
    * Records the given move in the next accumulator slot and advances {@link #networkDepth} to it,
-   * leaving the slot's accumulators to be computed when they are read.
+   * leaving the slot's accumulators to be computed when they are read, except that a king move
+   * that changes its side's king key marks that side's accumulator to be computed from every
+   * piece once the move is made.
    *
    * @param move The move being applied.
    * @param moved The piece on the move's origin square.
@@ -1183,7 +1240,39 @@ public final class Board {
     this.networkMoves[slot] = move;
     this.networkMovedPieces[slot] = moved;
     this.networkCapturedPieces[slot] = captured;
+    int whiteKey = this.whiteKingKeys[slot - 1];
+    int blackKey = this.blackKingKeys[slot - 1];
+    boolean refreshed = false;
+    if (moved.getPieceType() == Piece.PieceType.KING) {
+      final boolean white = moved.getPieceAllegiance().isWhite();
+      final int key = NETWORK.kingKey(white, MoveCode.destination(move));
+      if (white) {
+        refreshed = key != whiteKey;
+        whiteKey = key;
+      } else {
+        refreshed = key != blackKey;
+        blackKey = key;
+      }
+    }
+    this.whiteKingKeys[slot] = whiteKey;
+    this.blackKingKeys[slot] = blackKey;
+    this.networkKingRefreshed[slot] = refreshed;
     this.networkDepth = slot;
+  }
+
+  /**
+   * Computes from every piece the current slot's accumulator of the side whose king move changed
+   * its king key, once the move's pieces stand where the move puts them.
+   *
+   * @param white True if the king moved was White's.
+   */
+  private void refreshKingMoverAccumulator(final boolean white) {
+    final int slot = this.networkDepth;
+    if (white) {
+      computeNetworkAccumulator(true, this.whiteAccumulators[slot], this.whiteKingKeys[slot]);
+    } else {
+      computeNetworkAccumulator(false, this.blackAccumulators[slot], this.blackKingKeys[slot]);
+    }
   }
 
   /**
@@ -1200,7 +1289,8 @@ public final class Board {
 
   /**
    * Writes the network accumulators of the given slot from those of the slot below it and the
-   * move recorded for the slot.
+   * move recorded for the slot, leaving alone an accumulator already computed from every piece
+   * when the move was made.
    *
    * @param to The slot to write, greater than zero.
    */
@@ -1217,23 +1307,28 @@ public final class Board {
     final int placedType = promotionType != null ? promotionType.ordinal() : movedType;
     for (int side = 0; side < 2; side++) {
       final boolean perspectiveWhite = side == 0;
+      if (perspectiveWhite == white && this.networkKingRefreshed[to]) {
+        continue;
+      }
       final short[][] accumulators = perspectiveWhite ? this.whiteAccumulators :
               this.blackAccumulators;
+      final int key = perspectiveWhite ? this.whiteKingKeys[to] : this.blackKingKeys[to];
       final short[] source = accumulators[from];
       final short[] target = accumulators[to];
-      final int removed = Network.featureIndex(perspectiveWhite, white, movedType, origin);
-      final int added = Network.featureIndex(perspectiveWhite, white, placedType, destination);
+      final int removed = Network.featureIndex(perspectiveWhite, white, movedType, origin, key);
+      final int added = Network.featureIndex(perspectiveWhite, white, placedType, destination,
+              key);
       if (MoveCode.isCastle(move)) {
         final int rookType = Piece.PieceType.ROOK.ordinal();
         NETWORK.castle(source, target, removed,
                 Network.featureIndex(perspectiveWhite, white, rookType,
-                        castleRookOrigin(origin, destination)), added,
+                        castleRookOrigin(origin, destination), key), added,
                 Network.featureIndex(perspectiveWhite, white, rookType,
-                        castleRookDestination(origin, destination)));
+                        castleRookDestination(origin, destination), key));
       } else if (captured != null) {
         NETWORK.capture(source, target, removed,
                 Network.featureIndex(perspectiveWhite, !white, captured.getPieceType().ordinal(),
-                        captured.getPiecePosition()), added);
+                        captured.getPiecePosition(), key), added);
       } else {
         NETWORK.move(source, target, removed, added);
       }
@@ -1248,6 +1343,9 @@ public final class Board {
     this.networkMoves = Arrays.copyOf(this.networkMoves, length);
     this.networkMovedPieces = Arrays.copyOf(this.networkMovedPieces, length);
     this.networkCapturedPieces = Arrays.copyOf(this.networkCapturedPieces, length);
+    this.whiteKingKeys = Arrays.copyOf(this.whiteKingKeys, length);
+    this.blackKingKeys = Arrays.copyOf(this.blackKingKeys, length);
+    this.networkKingRefreshed = Arrays.copyOf(this.networkKingRefreshed, length);
   }
 
   /**
