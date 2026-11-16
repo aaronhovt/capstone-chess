@@ -285,6 +285,12 @@ public class AlphaBeta implements MoveStrategy {
   /** The multiplier of the soft time limit factor computed from the best move's share of nodes. */
   private static final double NODE_SHARE_FACTOR = 1.0;
 
+  /**
+   * The factor a soft time limit is multiplied by, in place of every other factor, when the side
+   * to move has only one legal move.
+   */
+  private static final double SINGLE_MOVE_SOFT_SCALE = 0.1;
+
   /** The number of distinct move table codes, the size of a root move node table. */
   private static final int ROOT_MOVE_SLOTS = 1 << 15;
 
@@ -941,6 +947,8 @@ public class AlphaBeta implements MoveStrategy {
    * first factor shrinks as more finished iterations in a row return the same best move, and the
    * second as more of the search is spent on that move, so the search starts fewer iterations when
    * the move is settled and more when it has just changed or other moves needed long searches.
+   * When the side to move has only one legal move, the soft time limit is multiplied by
+   * {@link #SINGLE_MOVE_SOFT_SCALE} alone.
    * <p>
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
@@ -963,6 +971,7 @@ public class AlphaBeta implements MoveStrategy {
     final long searchStart = System.nanoTime();
     final long deadline = deadlineOf(timeLimitMillis);
     final boolean softLimited = softTimeLimitMillis < timeLimitMillis;
+    final boolean singleMove = softLimited && legalMoveCount(board) == 1;
     int bestMove = MoveCode.NONE;
     double bestScore = 0;
     int bestDepth = 0;
@@ -1036,7 +1045,7 @@ public class AlphaBeta implements MoveStrategy {
           final double bestMoveShare =
                   (double) mainState.rootMoveNodes[MoveCode.tableCode(bestMove)] /
                   Math.max(1, mainState.rootNodes);
-          final double scale =
+          final double scale = singleMove ? SINGLE_MOVE_SOFT_SCALE :
                   SOFT_TIME_SCALES[Math.min(stableIterations, SOFT_TIME_SCALES.length - 1)] *
                   (NODE_SHARE_BASE - bestMoveShare) * NODE_SHARE_FACTOR;
           final long softLimitNanos = (long) (softTimeLimitMillis * 1_000_000L * scale);
@@ -1063,6 +1072,24 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     return toMove(board, bestMove);
+  }
+
+  /**
+   * Returns the number of legal moves the side to move has.
+   *
+   * @param board The position to count the moves of. It is left unchanged.
+   * @return The number of legal moves.
+   */
+  private static int legalMoveCount(final Board board) {
+    final int[] moves = new int[MoveGenerator.MAX_MOVES];
+    final int count = MoveGenerator.generate(board, board.currentPlayer().getAlliance(), moves);
+    int legal = 0;
+    for (int i = 0; i < count; i++) {
+      if (board.isLegal(moves[i])) {
+        legal++;
+      }
+    }
+    return legal;
   }
 
   /**
