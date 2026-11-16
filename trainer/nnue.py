@@ -220,15 +220,26 @@ class Network(torch.nn.Module):
                 self.factor_weights.weight[PAD].zero_()
             self.feature_weights.weight[rows].zero_()
 
-    def accumulator(self, plain):
-        """Returns one perspective's accumulators for a batch of its plain indices."""
+    def lookup_weights(self):
+        """Returns the rows the bucketed indices select, the no piece row last, with a factorised
+        network's shared rows added to each bucket's. Gradients reach both sets of rows."""
+        weights = self.feature_weights.weight
+        if self.factor_weights is None:
+            return weights
+        rows = self.king_buckets * INPUTS
+        factor = self.factor_weights.weight[:INPUTS]
+        merged = weights[:rows].view(self.king_buckets, INPUTS, self.hidden) + factor
+        return torch.cat([merged.view(rows, self.hidden), weights[rows:]])
+
+    def accumulator(self, plain, weights):
+        """Returns one perspective's accumulators for a batch of its plain indices, given the rows
+        lookup_weights returns."""
         if self.king_buckets == 1 and not self.mirrored:
             return self.feature_weights(plain) + self.feature_bias
-        seen, bucketed = king_features(plain, self.mirrored, self.layout, self.king_buckets)
-        accumulator = self.feature_weights(bucketed) + self.feature_bias
-        if self.factor_weights is not None:
-            accumulator = accumulator + self.factor_weights(seen)
-        return accumulator
+        _, bucketed = king_features(plain, self.mirrored, self.layout, self.king_buckets)
+        accumulator = torch.nn.functional.embedding_bag(bucketed, weights, mode="sum",
+                                                        padding_idx=self.king_buckets * INPUTS)
+        return accumulator + self.feature_bias
 
     def forward(self, white, white_to_move):
         """Returns the output for a batch, one value per position, from the side to move's view.
@@ -236,8 +247,9 @@ class Network(torch.nn.Module):
         white is a long tensor of White perspective plain indices, one row per position padded
         with PAD; white_to_move is a bool tensor, one value per position.
         """
-        white_accumulator = self.accumulator(white)
-        black_accumulator = self.accumulator(black_features(white))
+        weights = self.lookup_weights()
+        white_accumulator = self.accumulator(white, weights)
+        black_accumulator = self.accumulator(black_features(white), weights)
         mover = torch.where(white_to_move[:, None], white_accumulator, black_accumulator)
         other = torch.where(white_to_move[:, None], black_accumulator, white_accumulator)
         hidden = torch.clamp(torch.cat([mover, other], dim=1), 0.0, 1.0) ** 2
