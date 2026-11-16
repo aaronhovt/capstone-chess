@@ -21,9 +21,9 @@ import java.util.Arrays;
  * the position they describe, and answers a search command with the move the search returns. It
  * carries no chess logic beyond resolving notation into a move and back.
  * <p>
- * Only the commands a self play match needs are implemented: uci, isready, setoption for the Hash
- * and Threads options, ucinewgame, position, go with a node, move time, depth or clock limit, and
- * quit.
+ * Only the commands a self play match needs are implemented: uci, isready, setoption for the Hash,
+ * Threads and Move Overhead options, ucinewgame, position, go with a node, move time, depth or
+ * clock limit, and quit.
  * Anything else is ignored, as the protocol requires. There is no stop command and no infinite
  * search, since the command loop is never reading while a search is running.
  * <p>
@@ -69,8 +69,14 @@ public class UciEngine {
   /** The moves a clock is divided over when the go command names no movestogo. */
   private static final int DEFAULT_MOVES_TO_GO = 30;
 
-  /** The milliseconds of the remaining clock a search never plans to spend. */
-  private static final long CLOCK_SAFETY_MARGIN_MILLIS = 50;
+  /**
+   * The milliseconds of the remaining clock a search never plans to spend, used until the Move
+   * Overhead option sets another.
+   */
+  private static final int DEFAULT_MOVE_OVERHEAD_MILLIS = 50;
+
+  /** The largest value in milliseconds the Move Overhead option accepts. */
+  private static final int MAXIMUM_MOVE_OVERHEAD_MILLIS = 5000;
 
   /** The multiple of a move's clock allocation a search under a clock may run for at most. */
   private static final long CLOCK_MAXIMUM_FACTOR = 3;
@@ -95,6 +101,9 @@ public class UciEngine {
 
   /** The search thread count the next engine is constructed with. */
   private int threadCount = DEFAULT_THREAD_COUNT;
+
+  /** The milliseconds of the remaining clock a search never plans to spend. */
+  private int moveOverheadMillis = DEFAULT_MOVE_OVERHEAD_MILLIS;
 
   /**
    * Constructs an adapter writing its protocol lines to the given channel.
@@ -184,12 +193,16 @@ public class UciEngine {
             " min 1 max " + MAXIMUM_TABLE_SIZE_MB);
     this.protocol.println("option name Threads type spin default " + DEFAULT_THREAD_COUNT +
             " min 1 max " + MAXIMUM_THREAD_COUNT);
+    this.protocol.println("option name Move Overhead type spin default " +
+            DEFAULT_MOVE_OVERHEAD_MILLIS + " min 0 max " + MAXIMUM_MOVE_OVERHEAD_MILLIS);
     this.protocol.println("uciok");
   }
 
   /**
-   * Records an option value. The value is applied to the engine constructed by the next new game,
-   * not to an engine already constructed. Unrecognised options are ignored.
+   * Records an option value. A Hash or Threads value is applied to the engine constructed by the
+   * next new game, not to an engine already constructed. A Move Overhead value applies from the
+   * next search. Values outside an option's range are clamped to it. Unrecognised options are
+   * ignored.
    *
    * @param tokens The whitespace separated tokens of the command.
    */
@@ -206,6 +219,8 @@ public class UciEngine {
       this.tableSizeMB = clamp(value, 1, MAXIMUM_TABLE_SIZE_MB);
     } else if ("Threads".equalsIgnoreCase(name)) {
       this.threadCount = clamp(value, 1, MAXIMUM_THREAD_COUNT);
+    } else if ("Move Overhead".equalsIgnoreCase(name)) {
+      this.moveOverheadMillis = clamp(value, 0, MAXIMUM_MOVE_OVERHEAD_MILLIS);
     }
   }
 
@@ -256,10 +271,11 @@ public class UciEngine {
    * nodes bounds the positions evaluated, movetime bounds the milliseconds spent, and depth bounds
    * the iterations. The clock of the side to move, wtime or btime, gives the search two limits,
    * using that side's increment, winc or binc, and movestogo when the command names them: no
-   * iteration is started once the share {@link #clockAllocation(long, long, int)} gives, scaled by
-   * how settled the best move is and by the share of the search spent on it, or cut to a tenth
-   * when the side to move has only one legal move, has passed, and the search is stopped where it
-   * stands at {@link #clockMaximum(long, long)}. The other side's clock is ignored. A command
+   * iteration is started once the share {@link #clockAllocation(long, long, int, long)} gives,
+   * scaled by how settled the best move is and by the share of the search spent on it, or cut to a
+   * tenth when the side to move has only one legal move, has passed, and the search is stopped
+   * where it stands at {@link #clockMaximum(long, long, long)}. Both hold back the Move Overhead
+   * option's milliseconds of the remaining clock. The other side's clock is ignored. A command
    * naming no limit searches under the default node limit. A search that
    * returns no move is reported as the null move with no depth or score, which is what a terminal
    * position produces. A score holding a checkmate is reported as a distance to mate rather than in
@@ -303,10 +319,11 @@ public class UciEngine {
       if (movesToGoIndex >= 0 && movesToGoIndex + 1 < tokens.length) {
         movesToGo = Math.max(1, parseNumber(tokens[movesToGoIndex + 1], "movestogo"));
       }
-      final long allocationMillis = clockAllocation(remainingMillis, incrementMillis, movesToGo);
+      final long allocationMillis = clockAllocation(remainingMillis, incrementMillis, movesToGo,
+              this.moveOverheadMillis);
       softTimeLimitMillis = Math.min(softTimeLimitMillis, allocationMillis);
       timeLimitMillis = Math.min(timeLimitMillis,
-              clockMaximum(remainingMillis, allocationMillis));
+              clockMaximum(remainingMillis, allocationMillis, this.moveOverheadMillis));
       limited = true;
     }
     if (!limited) {
@@ -328,33 +345,36 @@ public class UciEngine {
   /**
    * Returns the milliseconds a search under a game clock plans to spend on this move: an even share
    * of the remaining time over the moves left to play, plus three quarters of the increment. The
-   * result never exceeds the remaining time less {@link #CLOCK_SAFETY_MARGIN_MILLIS}, and is at
-   * least one millisecond even when the clock is empty or negative.
+   * result never exceeds the remaining time less the move overhead, and is at least one
+   * millisecond even when the clock is empty or negative.
    *
    * @param remainingMillis The milliseconds left on the clock of the side to move.
    * @param incrementMillis The milliseconds added to that clock after each move.
    * @param movesToGo The moves left to play before the clock is next replenished, at least one.
+   * @param overheadMillis The milliseconds of the remaining clock the search never plans to spend.
    * @return The time limit for this move in milliseconds.
    */
   private static long clockAllocation(final long remainingMillis, final long incrementMillis,
-                                      final int movesToGo) {
+                                      final int movesToGo, final long overheadMillis) {
     final long share = remainingMillis / movesToGo + incrementMillis * 3 / 4;
-    return Math.max(1, Math.min(share, remainingMillis - CLOCK_SAFETY_MARGIN_MILLIS));
+    return Math.max(1, Math.min(share, remainingMillis - overheadMillis));
   }
 
   /**
    * Returns the most milliseconds a search under a game clock may spend on this move:
    * {@link #CLOCK_MAXIMUM_FACTOR} times its allocation. The result never exceeds the remaining
-   * time less {@link #CLOCK_SAFETY_MARGIN_MILLIS}, and is at least one millisecond.
+   * time less the move overhead, and is at least one millisecond.
    *
    * @param remainingMillis The milliseconds left on the clock of the side to move.
-   * @param allocationMillis The milliseconds {@link #clockAllocation(long, long, int)} gave the
-   *                         move.
+   * @param allocationMillis The milliseconds {@link #clockAllocation(long, long, int, long)} gave
+   *                         the move.
+   * @param overheadMillis The milliseconds of the remaining clock the search never plans to spend.
    * @return The time limit at which the search is stopped, in milliseconds.
    */
-  private static long clockMaximum(final long remainingMillis, final long allocationMillis) {
+  private static long clockMaximum(final long remainingMillis, final long allocationMillis,
+                                   final long overheadMillis) {
     return Math.max(1, Math.min(allocationMillis * CLOCK_MAXIMUM_FACTOR,
-            remainingMillis - CLOCK_SAFETY_MARGIN_MILLIS));
+            remainingMillis - overheadMillis));
   }
 
   /**
