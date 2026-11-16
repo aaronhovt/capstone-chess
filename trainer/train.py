@@ -25,6 +25,8 @@ which --resume continues), and epoch-<n>.nnue (the quantised network, see nnue.p
 
 Usage: python trainer/train.py data/training data/nets/first [options]
        python trainer/train.py data/packed data/nets/fourth --validation-data data/packed-validation
+       python trainer/train.py data/packed data/nets/seventh --validation-data data/packed-validation
+           --hidden 512 --buckets 8 --king-layout eight
 """
 
 import argparse
@@ -234,6 +236,9 @@ def main():
     parser.add_argument("--buckets", type=int, default=nnue.BUCKETS,
                         help=f"output buckets chosen by piece count, a divisor of "
                              f"{nnue.MAX_PIECES}, default {nnue.BUCKETS}")
+    parser.add_argument("--king-layout", default="none",
+                        help=f"king bucket layout, one of {', '.join(nnue.KING_LAYOUTS)}, "
+                             f"default none")
     parser.add_argument("--validation", type=float, default=0.01,
                         help="share of the arrays held out without --validation-data, default 0.01")
     parser.add_argument("--validation-data",
@@ -246,6 +251,7 @@ def main():
 
     try:
         nnue.check_buckets(arguments.buckets)
+        nnue.check_king_layout(arguments.king_layout)
     except ValueError as error:
         parser.error(str(error))
     torch.manual_seed(arguments.seed)
@@ -271,7 +277,7 @@ def main():
     steps_per_epoch = training.steps(arguments.batch)
     total_steps = steps_per_epoch * arguments.epochs
 
-    network = nnue.Network(arguments.hidden, arguments.buckets).to(compute)
+    network = nnue.Network(arguments.hidden, arguments.buckets, arguments.king_layout).to(compute)
     optimizer = torch.optim.Adam(network.parameters(), lr=arguments.lr)
     first_epoch = 1
     step_number = 0
@@ -285,6 +291,7 @@ def main():
 
     print(f"{training.count:,} training positions {source}, {held_out_count:,} held out, "
           f"training on {compute}, hidden {arguments.hidden}, buckets {arguments.buckets}, "
+          f"king layout {arguments.king_layout} ({network.king_buckets} king buckets), "
           f"batch {arguments.batch}, "
           f"{steps_per_epoch} steps per epoch, wdl {arguments.wdl}, "
           f"lr {arguments.lr} to {arguments.lr * arguments.final_lr}", flush=True)
@@ -319,7 +326,7 @@ def main():
             log.flush()
             torch.save({"network": network.state_dict(), "optimizer": optimizer.state_dict(),
                         "epoch": epoch, "step": step_number, "hidden": arguments.hidden,
-                        "buckets": arguments.buckets},
+                        "buckets": arguments.buckets, "king_layout": arguments.king_layout},
                        checkpoint_path)
             if epoch % arguments.save_every == 0 or epoch == arguments.epochs:
                 path = os.path.join(arguments.out, f"epoch-{epoch}.nnue")
