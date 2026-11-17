@@ -10,7 +10,9 @@ of the training arrays, fixed by the seed.
 Training uses Adam with a learning rate that falls along a cosine from --lr to --lr * --final-lr
 over the whole run, and clips the weights to their quantised range after every step. The rate is
 computed from the step number and --epochs, so a run resumed with more epochs follows the longer
-schedule from where it stands.
+schedule from where it stands. With --bucket-decay, every step also multiplies a king-bucketed
+network's own bucket rows, not its shared rows, by 1 - rate * --bucket-decay before clipping, where
+rate is that step's learning rate.
 
 The data directory holds either the arrays prepare.py writes or the shards pack.py writes. Arrays
 are loaded whole, onto the GPU when they and the training index arrays fit in the GPU's free memory
@@ -239,6 +241,9 @@ def main():
     parser.add_argument("--king-layout", default="none",
                         help=f"king bucket layout, one of {', '.join(nnue.KING_LAYOUTS)}, "
                              f"default none")
+    parser.add_argument("--bucket-decay", type=float, default=0.0,
+                        help="decay of the own bucket rows of a king-bucketed network per unit of "
+                             "learning rate, default 0")
     parser.add_argument("--validation", type=float, default=0.01,
                         help="share of the arrays held out without --validation-data, default 0.01")
     parser.add_argument("--validation-data",
@@ -254,6 +259,10 @@ def main():
         nnue.check_king_layout(arguments.king_layout)
     except ValueError as error:
         parser.error(str(error))
+    if arguments.bucket_decay < 0:
+        parser.error("--bucket-decay must not be negative")
+    if arguments.bucket_decay > 0 and max(nnue.KING_LAYOUTS[arguments.king_layout][1]) == 0:
+        parser.error("--bucket-decay needs a king layout with more than one bucket")
     torch.manual_seed(arguments.seed)
     os.makedirs(arguments.out, exist_ok=True)
     compute = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -292,7 +301,7 @@ def main():
     print(f"{training.count:,} training positions {source}, {held_out_count:,} held out, "
           f"training on {compute}, hidden {arguments.hidden}, buckets {arguments.buckets}, "
           f"king layout {arguments.king_layout} ({network.king_buckets} king buckets), "
-          f"batch {arguments.batch}, "
+          f"bucket decay {arguments.bucket_decay}, batch {arguments.batch}, "
           f"{steps_per_epoch} steps per epoch, wdl {arguments.wdl}, "
           f"lr {arguments.lr} to {arguments.lr * arguments.final_lr}", flush=True)
 
@@ -310,6 +319,8 @@ def main():
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 optimizer.step()
+                if arguments.bucket_decay > 0:
+                    network.decay_bucket_weights(rate * arguments.bucket_decay)
                 network.clip_weights()
                 step_number += 1
                 total += loss.detach()
@@ -326,7 +337,8 @@ def main():
             log.flush()
             torch.save({"network": network.state_dict(), "optimizer": optimizer.state_dict(),
                         "epoch": epoch, "step": step_number, "hidden": arguments.hidden,
-                        "buckets": arguments.buckets, "king_layout": arguments.king_layout},
+                        "buckets": arguments.buckets, "king_layout": arguments.king_layout,
+                        "bucket_decay": arguments.bucket_decay},
                        checkpoint_path)
             if epoch % arguments.save_every == 0 or epoch == arguments.epochs:
                 path = os.path.join(arguments.out, f"epoch-{epoch}.nnue")

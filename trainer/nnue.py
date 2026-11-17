@@ -271,6 +271,14 @@ class Network(torch.nn.Module):
                 rows.clamp_(-WEIGHT_CLIP - factor, WEIGHT_CLIP - factor)
             self.output.weight.clamp_(-WEIGHT_CLIP, WEIGHT_CLIP)
 
+    def decay_bucket_weights(self, amount):
+        """Multiplies a factorised network's own bucket rows by 1 - amount, leaving its shared rows
+        as they are. Does nothing to a network without shared rows."""
+        if self.factor_weights is None:
+            return
+        with torch.no_grad():
+            self.feature_weights.weight[:self.king_buckets * INPUTS].mul_(1 - amount)
+
     def merged_feature_weights(self):
         """Returns the feature weights as the file holds them, king_buckets * INPUTS rows, with a
         factorised network's shared rows added to each bucket's, as a float64 numpy array."""
