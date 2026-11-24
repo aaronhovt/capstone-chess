@@ -397,19 +397,19 @@ public class AlphaBeta implements MoveStrategy {
    * The margin added to the static exchange score of a pawn capture when testing whether the
    * capture can raise the score of a quiescence node past its bound.
    */
-  private static final double PAWN_CAPTURE_DELTA_MARGIN = 105;
+  private static final double PAWN_CAPTURE_DELTA_MARGIN = 35;
 
   /**
    * The margin added to the static exchange score of a knight or bishop capture when testing
    * whether the capture can raise the score of a quiescence node past its bound.
    */
-  private static final double MINOR_CAPTURE_DELTA_MARGIN = 165;
+  private static final double MINOR_CAPTURE_DELTA_MARGIN = -25;
 
   /**
    * The margin added to the static exchange score of a rook capture when testing whether the
    * capture can raise the score of a quiescence node past its bound.
    */
-  private static final double ROOK_CAPTURE_DELTA_MARGIN = 285;
+  private static final double ROOK_CAPTURE_DELTA_MARGIN = -40;
 
   /** The evaluation margin for razoring pruning technique. */
   private static final double RAZOR_MARGIN = 150;
@@ -418,7 +418,7 @@ public class AlphaBeta implements MoveStrategy {
   private static final double ASPIRATION_WINDOW = 40;
 
   /** The static exchange evaluation threshold for pruning bad captures. */
-  private static final int SEE_PRUNING_THRESHOLD = -20;
+  private static final int SEE_PRUNING_THRESHOLD = -90;
 
   /** The low bits of a packed quiescence ordering key that hold the source index of a capture. */
   private static final long INDEX_MASK = (1L << 30) - 1;

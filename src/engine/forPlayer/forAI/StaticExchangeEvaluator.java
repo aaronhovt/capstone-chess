@@ -14,8 +14,8 @@ import engine.forPiece.Piece;
  * in search algorithms. This evaluation helps distinguish between profitable and unprofitable exchanges.
  * <p>
  * The class follows the singleton pattern to ensure consistent evaluation across the chess engine.
- * It uses simplified piece values optimized for exchange calculations and considers factors such as
- * piece defense and attack sequences to determine the material outcome of captures.
+ * It uses the evaluation network's piece values and considers factors such as piece defense and
+ * attack sequences to determine the material outcome of captures.
  * <p>
  * The attackers are read from the board's bitboards through {@link AttackDetector}, which
  * disregards whatever occupies the target square, so pieces defending it are found as well as
@@ -29,15 +29,16 @@ public class StaticExchangeEvaluator {
   private static final StaticExchangeEvaluator INSTANCE = new StaticExchangeEvaluator();
 
   /**
-   * Simplified piece values used for SEE calculations, indexed by piece type ordinal.
-   * Values are optimized for exchange evaluation rather than full position assessment.
+   * The piece values used for SEE calculations, indexed by piece type ordinal. Each is the
+   * evaluation network's average value of the piece, in its centipawns. The king's value exceeds
+   * any exchange.
    */
   private static final int[] SEE_PIECE_VALUES = {
-          100,
-          320,
-          330,
-          500,
-          900,
+          230,
+          780,
+          860,
+          1185,
+          1925,
           20000
   };
 
@@ -298,8 +299,7 @@ public class StaticExchangeEvaluator {
   }
 
   /**
-   * Returns the SEE-specific value for a given piece type.
-   * These values are optimized for exchange evaluation calculations.
+   * Returns the SEE value for a given piece type.
    *
    * @param pieceType The type of piece to evaluate.
    * @return The SEE value for the piece type.
