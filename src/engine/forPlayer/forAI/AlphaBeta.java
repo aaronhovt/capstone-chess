@@ -333,6 +333,24 @@ public class AlphaBeta implements MoveStrategy {
   /** The least remaining depth at which a null move cutoff is verified before it is taken. */
   private static final int NULL_MOVE_VERIFICATION_DEPTH = 6;
 
+  /** The least remaining depth at which a zero-window node tries ProbCut. */
+  private static final int PROBCUT_DEPTH = 5;
+
+  /**
+   * The margin above beta that a capture's reduced search must reach for ProbCut to cut the node
+   * off, in the evaluation network's centipawns.
+   */
+  private static final double PROBCUT_MARGIN = 200;
+
+  /** The plies by which ProbCut's search of a capture is shallower than the node's own search. */
+  private static final int PROBCUT_REDUCTION = 4;
+
+  /**
+   * The most plies by which the depth of a transposition table entry may fall short of a node's
+   * remaining depth for a table score below ProbCut's bound to stop the node from trying ProbCut.
+   */
+  private static final int PROBCUT_TABLE_DEPTH_MARGIN = 3;
+
   /**
    * The least remaining depth at which an open-window node with no transposition table move is
    * searched one ply shallower.
@@ -2095,6 +2113,22 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
+    // A capture or promotion whose reduced search reaches PROBCUT_MARGIN above beta cuts the node
+    // off with that search's score. A table entry deep enough whose score is below that bound
+    // keeps the node from trying.
+    if (depth >= PROBCUT_DEPTH && !openWindow && !inCheckAtNode && !excluding
+            && Math.abs(beta) < MATE_THRESHOLD) {
+      final double probCutBeta = beta + PROBCUT_MARGIN;
+      if (entry == null || entry.depth < depth - PROBCUT_TABLE_DEPTH_MARGIN
+              || scoreFromTable(entry.score, ply) >= probCutBeta) {
+        final double probCutScore = probCut(state, board, depth, probCutBeta, ply, staticEval,
+                tableUpper);
+        if (!Double.isNaN(probCutScore)) {
+          return probCutScore;
+        }
+      }
+    }
+
     // A node with no move to search first is searched one ply shallower.
     final short ttMoveCode = entry != null ? entry.moveCode : TranspositionTable.NO_MOVE;
     if (COLLECT_STATISTICS && !excluding) {
@@ -2464,6 +2498,91 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     return score;
+  }
+
+  /**
+   * Searches the captures and queen promotions of a zero-window node whose static exchange score
+   * reaches the margin by which a bound lies above the static evaluation, in descending order of
+   * that score, against a zero window at the bound. Each move is searched first by quiescence and,
+   * when that reaches the bound, again {@link #PROBCUT_REDUCTION} plies shallower than the node.
+   * The score of the first move whose second search reaches the bound, kept at or below the upper
+   * bound the node's table entry proves, is stored in the transposition table as a lower bound at
+   * that shallower depth and returned.
+   * <p>
+   * The search uses this ply's quiescence buffers, which hold nothing while a main search node
+   * at the same ply is running.
+   *
+   * @param state The state of the calling thread.
+   * @param board The current board position, side to move not in check.
+   * @param depth The remaining depth of the node.
+   * @param probCutBeta The bound the searches must reach.
+   * @param ply The ply of the node.
+   * @param staticEval The static evaluation of the node.
+   * @param tableUpper The upper bound the node's table entry proves.
+   * @return The score of the first move that reaches the bound, or NaN when none does.
+   */
+  private double probCut(final ThreadState state, final Board board, final int depth,
+                         final double probCutBeta, final int ply, final double staticEval,
+                         final double tableUpper) {
+    final QuiescenceBuffers buffers = state.quiescenceBuffers;
+    final int[] captures = buffers.moves()[ply];
+    final long[] orderKeys = buffers.orderKeys()[ply];
+    final int captureCount = MoveGenerator.generateQuiescence(board,
+            board.currentPlayer().getAlliance(), captures);
+    final double exchangeFloor = probCutBeta - staticEval;
+    int candidateCount = 0;
+    for (int i = 0; i < captureCount; i++) {
+      final int seeScore = seeEvaluator.evaluate(board, captures[i]);
+      if (seeScore >= exchangeFloor) {
+        final long descendingSee = (long) Integer.MAX_VALUE - (long) seeScore;
+        orderKeys[candidateCount++] = (descendingSee << 30) | i;
+      }
+    }
+    if (candidateCount == 0) {
+      return Double.NaN;
+    }
+    Arrays.sort(orderKeys, 0, candidateCount);
+
+    final long testedOrigins = testedOrigins(board);
+    final long[] checkSquares = state.checkSquares[ply];
+    AttackDetector.writeCheckSquares(board, checkSquares);
+    final long zobristHash = board.getZobristHash();
+    final double probCutAlpha = probCutBeta - ZERO_WINDOW;
+    for (int order = 0; order < candidateCount; order++) {
+      final int move = captures[(int) (orderKeys[order] & INDEX_MASK)];
+      final boolean givesCheck = AttackDetector.givesCheck(board, move, checkSquares);
+      state.movedPieces[ply] = pieceDestinationOf(board, move);
+      board.makeMove(move);
+      if (moverInCheck(board, move, testedOrigins)) {
+        board.unmakeMove(move);
+        continue;
+      }
+      board.currentPlayer().recordInCheck(givesCheck);
+      state.doubleExtensions[ply + 1] = state.doubleExtensions[ply];
+      if (COLLECT_STATISTICS) {
+        statistics().probCutTried();
+      }
+      double score;
+      try {
+        score = -quiescenceSearch(state, board, -probCutBeta, -probCutAlpha, ply + 1);
+        if (score >= probCutBeta) {
+          score = -negamax(state, board, depth - 1 - PROBCUT_REDUCTION, -probCutBeta,
+                  -probCutAlpha, ply + 1, true);
+        }
+      } finally {
+        board.unmakeMove(move);
+      }
+      if (score >= probCutBeta) {
+        final double cutScore = Math.min(score, tableUpper);
+        if (COLLECT_STATISTICS) {
+          statistics().probCutCutoff();
+        }
+        storeIfSearching(zobristHash, scoreToTable(cutScore, ply), depth - PROBCUT_REDUCTION,
+                TranspositionTable.LOWERBOUND, MoveCode.tableCode(move));
+        return cutScore;
+      }
+    }
+    return Double.NaN;
   }
 
   /**

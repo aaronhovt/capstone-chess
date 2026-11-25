@@ -107,6 +107,8 @@ public final class SearchStatistics {
   private long nullMoveCutoffs;
   private long verifications;
   private long verificationsOverturned;
+  private long probCutsTried;
+  private long probCutCutoffs;
   private long internalReductions;
   private long singularTests;
   private long singularMoves;
@@ -299,6 +301,16 @@ public final class SearchStatistics {
   /** Counts a node cut off by its null move. */
   void nullMoveCutoff() {
     this.nullMoveCutoffs++;
+  }
+
+  /** Counts a legal move searched by ProbCut. */
+  void probCutTried() {
+    this.probCutsTried++;
+  }
+
+  /** Counts a node cut off by ProbCut. */
+  void probCutCutoff() {
+    this.probCutCutoffs++;
   }
 
   /**
@@ -552,6 +564,8 @@ public final class SearchStatistics {
     total.nullMoveCutoffs += this.nullMoveCutoffs;
     total.verifications += this.verifications;
     total.verificationsOverturned += this.verificationsOverturned;
+    total.probCutsTried += this.probCutsTried;
+    total.probCutCutoffs += this.probCutCutoffs;
     total.internalReductions += this.internalReductions;
     total.singularTests += this.singularTests;
     total.singularMoves += this.singularMoves;
@@ -707,6 +721,8 @@ public final class SearchStatistics {
     out.printf("null moves tried %d, cut %s; verified %d, overturned %s%n", this.nullMovesTried,
             percent(this.nullMoveCutoffs, this.nullMovesTried), this.verifications,
             percent(this.verificationsOverturned, this.verifications));
+    out.printf("probcut moves searched %d, nodes cut %d%n", this.probCutsTried,
+            this.probCutCutoffs);
     out.printf("internal reductions %d%n", this.internalReductions);
     out.printf("singular tests %d: singular %s, multi-cut %s, table move shortened %s; nodes in the"
                     + " tests %s%n",
