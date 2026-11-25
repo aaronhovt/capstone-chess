@@ -125,6 +125,28 @@ public class StaticExchangeEvaluator {
   }
 
   /**
+   * Evaluates the material a packed quiet move loses to the exchange on its destination square,
+   * using static exchange evaluation. The opponent may open the exchange by capturing the moved
+   * piece, and each side stops when continuing would lose material. A capture, a promotion and a
+   * castling move return zero.
+   *
+   * @param board The current chess board state.
+   * @param move The packed move to evaluate, for the side to move.
+   * @return The material outcome of the exchange for the side making the move, zero or negative.
+   */
+  public int evaluateQuiet(final Board board, final int move) {
+    if (MoveCode.isCapture(move) || MoveCode.promotionType(move) != null
+            || MoveCode.isCastle(move)) {
+      return 0;
+    }
+
+    final int origin = MoveCode.origin(move);
+    final int movedValue = getPieceValue(board.getPiece(origin).getPieceType());
+    return swapOffValue(board, MoveCode.destination(move), 0, movedValue, origin,
+            board.currentPlayer().getOpponent().getAlliance());
+  }
+
+  /**
    * Computes the material a capture sequence leaves the side making the first capture with,
    * from that side's perspective. Each side captures with its least valuable remaining attacker,
    * and a side that would lose material by continuing the sequence stops instead. A slider

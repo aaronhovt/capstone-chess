@@ -122,6 +122,7 @@ public final class SearchStatistics {
   private final long[] openWindowAtMoves = new long[DEPTH_BUCKETS];
   private final long[] openWindowWithoutTableMove = new long[DEPTH_BUCKETS];
   private long exchangeSkips;
+  private long quietExchangeSkips;
   private long lateMoveSkips;
   private long futileMoveSkips;
   private long illegalMoves;
@@ -386,6 +387,11 @@ public final class SearchStatistics {
     this.exchangeSkips++;
   }
 
+  /** Counts a quiet move skipped for losing material in the static exchange on its square. */
+  void quietExchangeSkip() {
+    this.quietExchangeSkips++;
+  }
+
   /** Counts a quiet move skipped by late move pruning. */
   void lateMoveSkip() {
     this.lateMoveSkips++;
@@ -561,6 +567,7 @@ public final class SearchStatistics {
     add(total.openWindowAtMoves, this.openWindowAtMoves);
     add(total.openWindowWithoutTableMove, this.openWindowWithoutTableMove);
     total.exchangeSkips += this.exchangeSkips;
+    total.quietExchangeSkips += this.quietExchangeSkips;
     total.lateMoveSkips += this.lateMoveSkips;
     total.futileMoveSkips += this.futileMoveSkips;
     total.illegalMoves += this.illegalMoves;
@@ -712,8 +719,10 @@ public final class SearchStatistics {
             this.doubleExtensionTests, percent(this.doubleExtensionTests, this.singularMoves),
             percent(this.doubleExtensions, this.doubleExtensionTests),
             percent(this.doubleExtensionTestNodes, nodes));
-    out.printf("moves skipped: exchange %d, late move %d, futile %d; illegal moves made %d%n",
-            this.exchangeSkips, this.lateMoveSkips, this.futileMoveSkips, this.illegalMoves);
+    out.printf("moves skipped: exchange %d, quiet exchange %d, late move %d, futile %d; illegal "
+                    + "moves made %d%n",
+            this.exchangeSkips, this.quietExchangeSkips, this.lateMoveSkips, this.futileMoveSkips,
+            this.illegalMoves);
     out.printf("zero-window searches %d, reduced %s; reduced searches searched again at full " +
                     "depth %s; zero-window searches searched again with the full window %s%n",
             this.zeroWindowSearches, percent(this.reducedSearches, this.zeroWindowSearches),

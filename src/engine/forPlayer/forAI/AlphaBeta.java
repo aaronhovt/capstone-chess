@@ -318,6 +318,15 @@ public class AlphaBeta implements MoveStrategy {
   /** The quiet move futility pruning margin per ply of remaining depth. */
   private static final int QUIET_FUTILITY_MARGIN = 75;
 
+  /** The greatest remaining depth at which quiet moves are pruned by static exchange score. */
+  private static final int QUIET_EXCHANGE_PRUNING_DEPTH = 8;
+
+  /**
+   * The material a quiet move may lose to the exchange on its destination square per ply of
+   * remaining depth before it is pruned, in the evaluation network's centipawns.
+   */
+  private static final int QUIET_EXCHANGE_MARGIN = 150;
+
   /** The least remaining depth at which a null move is searched. */
   private static final int NULL_MOVE_DEPTH = 3;
 
@@ -2271,6 +2280,18 @@ public class AlphaBeta implements MoveStrategy {
           } else {
             statistics().futileMoveSkip();
           }
+        }
+        continue;
+      }
+
+      // A quiet move that does not give check is skipped before it is made, legal or not, when the
+      // exchange on its destination square loses more than the quiet exchange margin for the
+      // remaining depth. A promotion scores zero and is never skipped here.
+      if (depth <= QUIET_EXCHANGE_PRUNING_DEPTH && movesSearched > 0 && !inCheckAtNode
+              && !capture && !givesCheck && alpha > -MATE_THRESHOLD
+              && seeEvaluator.evaluateQuiet(board, move) < -depth * QUIET_EXCHANGE_MARGIN) {
+        if (COLLECT_STATISTICS) {
+          statistics().quietExchangeSkip();
         }
         continue;
       }
