@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.AttackDetector;
 import engine.forBoard.Board;
 
 /**
@@ -41,18 +40,6 @@ public final class Rook extends Piece {
               final boolean isFirstMove,
               final int numMoves) {
     super(PieceType.ROOK, alliance, piecePosition, isFirstMove, numMoves);
-  }
-
-  /**
-   * Returns the squares this rook attacks on the given board, being every square along each
-   * rank and file direction up to and including the first occupied one.
-   *
-   * @param board The current chess board.
-   * @return The attacked squares, as one bit per square.
-   */
-  @Override
-  long attackedSquares(final Board board) {
-    return AttackDetector.rookAttacks(this.piecePosition, board.getOccupancy());
   }
 
   /**

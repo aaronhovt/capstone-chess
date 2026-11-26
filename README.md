@@ -67,8 +67,6 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | `gui` | Compiles the interface and packages `CapstoneChess.jar` with the evaluation network inside it and a manifest pointing at `lib/`. |
 | `perft` | Compiles `PerftSuite`. |
 | `tactical` | Compiles `TacticalSuite`. |
-| `eval` | Compiles `EvaluationSuite`. |
-| `bench` | Compiles `EvaluationBench`. |
 | `book` | Compiles `OpeningBook`. |
 | `match` | Compiles `SelfPlayMatch`. |
 | `stats` | Compiles `SearchStatisticsRun`. |
@@ -131,22 +129,6 @@ defaults to one, which is the configuration to use when comparing runs, since ea
 own transposition table. `--category` restricts the run and `--verbose` prints the detail of every
 position. A depth argument overrides every recorded depth, and overriding downward is expected to
 fail positions. This is the gate for any search or evaluation change.
-
-**EvaluationSuite** reports four quantities over eight positions for the hand-tuned middlegame,
-endgame, and tapered evaluators, which the search no longer uses. Balance prints the score each
-evaluator gives. Agreement prints the spread between the highest and lowest score the evaluators give
-a position. Mirror symmetry prints the residual left when a position is added to its colour-mirrored
-twin, which is zero for an evaluation that treats both colours alike. Side to move prints the
-difference between evaluating one placement with each side to move. Only the mirror check carries a
-verdict, and it is the one that can fail the run.
-
-**EvaluationBench** runs the hand-tuned middlegame, endgame, and tapered evaluators over 150
-positions, fifty per phase, with no search. It reports the bytes one evaluation allocates as measured
-after a warmup, the fastest and median batch times, the resulting rate, and a checksum folding the
-raw bits of every score. Nothing here can fail, so it always exits zero. The checksum is what makes a
-behaviour-preserving evaluation refactor checkable. Each position's legal moves are generated once
-during the warmup and reused, so the bench measures the evaluators' own work but not the move
-generation they trigger inside a search, which is a large part of what evaluation costs there.
 
 **OpeningBook** verifies the 33,398-line book at `book/openings.txt`, or a book at a given path. A line
 holds the moves of one opening in long algebraic notation, its ECO code, and its name, separated by
@@ -216,15 +198,15 @@ into a virtual environment at the repository root.
 
 | Package | Lines | Responsibility |
 | --- | --- | --- |
-| `engine` | 295 | The alliance type and the entry point that opens the interface. |
-| `engine.forBoard` | 3,365 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
-| `engine.forPiece` | 1,045 | The piece types and the squares each one attacks and moves to. |
-| `engine.forPlayer` | 346 | Per-colour move lists and check, mate, and castling state. |
-| `engine.forPlayer.forAI` | 7,512 | Search, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics, along with the hand-tuned middlegame, endgame, and tapered evaluators, their weights, and their pawn structure caches, which only the testing tools still use. |
-| `engine.forNetwork` | 627 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
-| `engine.forGUI` | 953 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
-| `engine.forTesting` | 7,990 | Perft, tactical, evaluation, and bench suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the Texel tuner. |
-| `engine.forUCI` | 465 | The UCI adapter. |
+| `engine` | 302 | The alliance type and the entry point that opens the interface. |
+| `engine.forBoard` | 3,441 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
+| `engine.forPiece` | 856 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
+| `engine.forPlayer` | 344 | Per-colour move lists and check, mate, and castling state. |
+| `engine.forPlayer.forAI` | 4,171 | Search, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
+| `engine.forNetwork` | 718 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
+| `engine.forGUI` | 951 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
+| `engine.forTesting` | 6,284 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, and the search statistics and training data runs. |
+| `engine.forUCI` | 484 | The UCI adapter. |
 
 Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `lib/` holds
 the Batik jars the interface renders the artwork with, `nets/` holds the evaluation network the jars

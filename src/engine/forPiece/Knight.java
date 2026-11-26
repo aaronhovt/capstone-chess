@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.AttackDetector;
 import engine.forBoard.Board;
 
 /**
@@ -43,17 +42,6 @@ public final class Knight extends Piece {
                 final boolean isFirstMove,
                 final int numMoves) {
     super(PieceType.KNIGHT, alliance, piecePosition, isFirstMove, numMoves);
-  }
-
-  /**
-   * Returns the squares this knight attacks, being every square a knight's jump away.
-   *
-   * @param board The current chess board.
-   * @return The attacked squares, as one bit per square.
-   */
-  @Override
-  long attackedSquares(final Board board) {
-    return AttackDetector.knightAttacks(this.piecePosition);
   }
 
   /**
