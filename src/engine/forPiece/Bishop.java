@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.Board;
 
 /**
  * The Bishop class represents a bishop chess piece that moves diagonally across the board.
@@ -40,19 +39,6 @@ public final class Bishop extends Piece {
                 final boolean isFirstMove,
                 final int numMoves) {
     super(PieceType.BISHOP, alliance, piecePosition, isFirstMove, numMoves);
-  }
-
-  /**
-   * Calculates the positional bonus for this bishop based on its current location.
-   * The bonus value is determined by alliance-specific position tables that favor
-   * certain squares for optimal bishop placement.
-   *
-   * @param board The current chess board state.
-   * @return The location bonus value for this bishop's position.
-   */
-  @Override
-  public int locationBonus(final Board board) {
-    return this.pieceAlliance.bishopBonus(this.piecePosition, board);
   }
 
   /**

@@ -198,9 +198,9 @@ into a virtual environment at the repository root.
 
 | Package | Lines | Responsibility |
 | --- | --- | --- |
-| `engine` | 302 | The alliance type and the entry point that opens the interface. |
-| `engine.forBoard` | 3,441 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
-| `engine.forPiece` | 856 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
+| `engine` | 140 | The alliance type and the entry point that opens the interface. |
+| `engine.forBoard` | 3,430 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
+| `engine.forPiece` | 765 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
 | `engine.forPlayer` | 344 | Per-colour move lists and check, mate, and castling state. |
 | `engine.forPlayer.forAI` | 4,171 | Search, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
 | `engine.forNetwork` | 718 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
