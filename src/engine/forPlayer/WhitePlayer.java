@@ -2,9 +2,6 @@ package engine.forPlayer;
 
 import engine.Alliance;
 import engine.forBoard.Board;
-import engine.forPiece.Piece;
-
-import java.util.Collection;
 
 /**
  * The WhitePlayer class represents a player controlling the white pieces in a chess game.
@@ -40,18 +37,6 @@ public final class WhitePlayer extends Player {
   @Override
   public BlackPlayer getOpponent() {
     return this.board.blackPlayer();
-  }
-
-  /**
-   * Gets a collection of active white pieces on the current chess board.
-   * Active pieces are those that remain on the board and have not been captured.
-   * This collection is used for move generation and board evaluation.
-   *
-   * @return A collection of Piece objects representing the active white pieces.
-   */
-  @Override
-  public Collection<Piece> getActivePieces() {
-    return this.board.getWhitePieces();
   }
 
   /**

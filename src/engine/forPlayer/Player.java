@@ -6,7 +6,6 @@ import engine.forBoard.Board;
 import engine.forBoard.Move;
 import engine.forBoard.MoveGenerator;
 import engine.forPiece.King;
-import engine.forPiece.Piece;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -207,14 +206,6 @@ public abstract class Player {
     }
     return this.legalMoves;
   }
-
-  /**
-   * Retrieves the collection of active pieces belonging to this player.
-   * Must be implemented by concrete subclasses to return alliance-specific pieces.
-   *
-   * @return The collection of active pieces for this player.
-   */
-  public abstract Collection<Piece> getActivePieces();
 
   /**
    * Retrieves the alliance (color) of this player.
