@@ -7,7 +7,7 @@ package engine.forPlayer.forAI;
  * indexes, and a lookup that finds another position in that slot reports a miss.
  * <p>
  * Each cache belongs to the engine that constructed it, so two engines running at the same time do not share entries.
- * Cache statistics are maintained to monitor hit rates and performance characteristics.
+ * The cache counts nothing itself: callers count their own hits and misses, and {@link #describe} formats the counts.
  * <p>
  * Reads and writes take no locks. Each slot records its score twice, once as raw bits and once combined with the
  * position's hash by exclusive or, and a lookup accepts a slot only when the two agree. A lookup that runs while
@@ -39,12 +39,6 @@ public class EvaluationCache {
   /** The words of every slot, all zero for a slot never written. */
   private final long[] words;
 
-  /** The number of successful cache lookups (hits). */
-  private long hits = 0;
-
-  /** The number of unsuccessful cache lookups (misses). */
-  private long misses = 0;
-
   /**
    * Constructs a new empty EvaluationCache. The table is allocated at its full size and never grows.
    */
@@ -69,7 +63,6 @@ public class EvaluationCache {
 
   /**
    * Retrieves a cached evaluation score for the specified position.
-   * Updates cache statistics based on whether the lookup was successful.
    *
    * @param zobristHash The Zobrist hash of the position to look up.
    * @return The cached evaluation score, or NaN if the position is not in the table.
@@ -80,34 +73,25 @@ public class EvaluationCache {
     final long score = this.words[base + SCORE];
 
     if ((key ^ score) == zobristHash) {
-      this.hits++;
       return Double.longBitsToDouble(score);
     }
-
-    this.misses++;
     return MISS;
   }
 
   /**
-   * Returns a formatted string containing cache performance statistics including slot count,
-   * hit rate percentage, and total hits and misses.
+   * Returns a line describing the given lookup counts: the slot count, the hit rate, and the hits
+   * and misses.
    *
-   * @return A string representation of cache statistics.
+   * @param hits The number of lookups that found their position.
+   * @param misses The number of lookups that did not.
+   * @return The description, or a line saying there were no lookups if both counts are zero.
    */
-  public String getStats() {
-    long total = hits + misses;
+  public static String describe(final long hits, final long misses) {
+    final long total = hits + misses;
     if (total == 0) return "No cache lookups yet";
 
-    double hitRate = (double) hits / total * 100.0;
+    final double hitRate = (double) hits / total * 100.0;
     return String.format("Cache: %d slots, %.2f%% hit rate (%d hits, %d misses)",
             CAPACITY, hitRate, hits, misses);
-  }
-
-  /**
-   * Resets hit and miss statistics to zero, leaving cached entries in place.
-   */
-  public void resetStatistics() {
-    this.hits = 0;
-    this.misses = 0;
   }
 }

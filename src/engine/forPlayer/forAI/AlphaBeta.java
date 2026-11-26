@@ -63,6 +63,18 @@ public class AlphaBeta implements MoveStrategy {
   private final AtomicLong boardsEvaluated = new AtomicLong(0);
 
   /**
+   * The evaluation cache hits of the finished main search and helper iterations of the current
+   * search.
+   */
+  private final AtomicLong cacheHits = new AtomicLong(0);
+
+  /**
+   * The evaluation cache misses of the finished main search and helper iterations of the current
+   * search.
+   */
+  private final AtomicLong cacheMisses = new AtomicLong(0);
+
+  /**
    * The receiver of the report line printed after each completed iteration of the main search.
    * It is called on the thread running {@link #execute}.
    */
@@ -92,7 +104,7 @@ public class AlphaBeta implements MoveStrategy {
   /** Thread-safe transposition table for storing previously evaluated positions. */
   private final LocklessTranspositionTable transpositionTable;
 
-  /** Cache of board evaluations belonging to this engine, cleared at the start of each search. */
+  /** Cache of board evaluations belonging to this engine, kept from one search to the next. */
   private final EvaluationCache evaluationCache = new EvaluationCache();
 
   /**
@@ -1008,7 +1020,8 @@ public class AlphaBeta implements MoveStrategy {
     this.boardsEvaluated.set(0);
     this.transpositionTable.incrementAge();
 
-    this.evaluationCache.resetStatistics();
+    this.cacheHits.set(0);
+    this.cacheMisses.set(0);
     halveHistoryHeuristic();
 
     final Board mainBoard = board.copy();
@@ -1063,7 +1076,8 @@ public class AlphaBeta implements MoveStrategy {
                 toMove(mainBoard, bestMove), currentDepth, evaluatedPositions,
                 executionTime / 1000.0,
                 evaluatedPositions / (executionTime / 1000.0),
-                this.evaluationCache.getStats());
+                EvaluationCache.describe(this.cacheHits.get() + stats.cacheHits,
+                        this.cacheMisses.get() + stats.cacheMisses));
 
         System.out.println(report);
         this.reportListener.accept(report);
@@ -1083,7 +1097,7 @@ public class AlphaBeta implements MoveStrategy {
       }
     } finally {
       stopHelperSearches(helpers);
-      this.boardsEvaluated.addAndGet(stats.boardsEvaluated);
+      addCounts(stats);
     }
 
     assert mainBoard.getZobristHash() == rootHash :
@@ -1227,7 +1241,7 @@ public class AlphaBeta implements MoveStrategy {
       try {
         bestMove = searchRoot(board, depth, -Double.MAX_VALUE, Double.MAX_VALUE, bestMove).move();
       } finally {
-        this.boardsEvaluated.addAndGet(stats.boardsEvaluated);
+        addCounts(stats);
       }
     }
 
@@ -1287,19 +1301,34 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
+   * Adds the node count and evaluation cache counts of a finished search or helper iteration to
+   * the counts of the current search.
+   *
+   * @param stats The statistics of the finished search or iteration.
+   */
+  private void addCounts(final SearchStats stats) {
+    this.boardsEvaluated.addAndGet(stats.boardsEvaluated);
+    this.cacheHits.addAndGet(stats.cacheHits);
+    this.cacheMisses.addAndGet(stats.cacheMisses);
+  }
+
+  /**
    * Retrieves a cached board evaluation or computes a new evaluation if not found in cache. A
    * position {@link #isDrawnByMaterial} is scored zero; any other is scored by the evaluation
-   * network.
+   * network. The lookup is counted as a hit or a miss in the given statistics.
    *
+   * @param stats The statistics of the calling thread's search.
    * @param board The board position to evaluate.
    * @return The evaluation score for the board position, from White's point of view.
    */
-  private double getCachedEvaluation(Board board) {
+  private double getCachedEvaluation(final SearchStats stats, final Board board) {
     final long zobristHash = board.getZobristHash();
     final double cachedScore = this.evaluationCache.probe(zobristHash);
     if (!Double.isNaN(cachedScore)) {
+      stats.cacheHits++;
       return cachedScore;
     }
+    stats.cacheMisses++;
 
     double score = 0;
     if (!isDrawnByMaterial(board)) {
@@ -1523,7 +1552,7 @@ public class AlphaBeta implements MoveStrategy {
     final ThreadState state = threadStates.get();
     state.rootDepth = depth;
     state.staticEvals[0] = board.currentPlayer().isInCheck() ? Double.NaN :
-            evaluateForSideToMove(board);
+            evaluateForSideToMove(state.stats, board);
 
     int bestMove = MoveCode.NONE;
     double bestScore = alpha;
@@ -1967,11 +1996,12 @@ public class AlphaBeta implements MoveStrategy {
   /**
    * Returns the static evaluation of a position from the point of view of the side to move.
    *
+   * @param stats The statistics of the calling thread's search.
    * @param board The board position to evaluate.
    * @return The evaluation score, positive when the side to move stands better.
    */
-  private double evaluateForSideToMove(final Board board) {
-    final double score = getCachedEvaluation(board);
+  private double evaluateForSideToMove(final SearchStats stats, final Board board) {
+    final double score = getCachedEvaluation(stats, board);
     return board.currentPlayer().getAlliance().isWhite() ? score : -score;
   }
 
@@ -2009,11 +2039,11 @@ public class AlphaBeta implements MoveStrategy {
       return 0;
     } if (searchStopped) {
       return depth <= 0 ? quiescenceSearch(state, board, alpha, beta, ply) :
-              evaluateForSideToMove(board);
+              evaluateForSideToMove(stats, board);
     } if (depth <= 0) {
       return quiescenceSearch(state, board, alpha, beta, ply);
     } if (ply >= MAX_PLY) {
-      return evaluateForSideToMove(board);
+      return evaluateForSideToMove(stats, board);
     }
 
     // Read before the transposition probe narrows the window. A zero window built by adding
@@ -2050,7 +2080,7 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     final boolean inCheckAtNode = board.currentPlayer().isInCheck();
-    final double staticEval = inCheckAtNode ? Double.NaN : evaluateForSideToMove(board);
+    final double staticEval = inCheckAtNode ? Double.NaN : evaluateForSideToMove(stats, board);
     final double[] evals = state.staticEvals;
     evals[ply] = staticEval;
     final boolean improving = !inCheckAtNode && isImproving(evals, ply, staticEval);
@@ -2617,11 +2647,11 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     if (searchStopped) {
-      return evaluateForSideToMove(board);
+      return evaluateForSideToMove(stats, board);
     }
 
     if (ply >= MAX_PLY) {
-      return evaluateForSideToMove(board);
+      return evaluateForSideToMove(stats, board);
     }
 
     long zobristHash = board.getZobristHash();
@@ -2664,7 +2694,7 @@ public class AlphaBeta implements MoveStrategy {
     final double originalAlpha = alpha;
     final double originalBeta = beta;
 
-    double standPat = evaluateForSideToMove(board);
+    double standPat = evaluateForSideToMove(stats, board);
 
     if (standPat >= beta) {
       final double cutScore = Math.min(standPat, tableUpper);
@@ -2956,6 +2986,10 @@ public class AlphaBeta implements MoveStrategy {
   private static class SearchStats {
     /** The number of board positions evaluated by this thread. */
     long boardsEvaluated;
+    /** The number of evaluation cache lookups by this thread that found the position. */
+    long cacheHits;
+    /** The number of evaluation cache lookups by this thread that did not find the position. */
+    long cacheMisses;
     /** The node count at which this thread stops the search. */
     long nodeLimit = UNLIMITED_NODES;
     /** The reading of {@link System#nanoTime()} at which this thread stops the search. */
