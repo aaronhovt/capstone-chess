@@ -42,14 +42,23 @@ public final class MoveGenerator {
   /** The squares a king reaches from each square, in generation order. */
   private static final int[][] KING_TARGETS = computeSteps(QUEEN_STEPS);
 
-  /** The rays a bishop slides along from each square, in generation order. */
-  private static final int[][][] BISHOP_RAYS = computeRays(BISHOP_STEPS);
+  /** The squares of each ray a bishop slides along from each square, in generation order. */
+  private static final long[][] BISHOP_RAYS = computeRays(BISHOP_STEPS);
 
-  /** The rays a rook slides along from each square, in generation order. */
-  private static final int[][][] ROOK_RAYS = computeRays(ROOK_STEPS);
+  /** The squares of each ray a rook slides along from each square, in generation order. */
+  private static final long[][] ROOK_RAYS = computeRays(ROOK_STEPS);
 
-  /** The rays a queen slides along from each square, in generation order. */
-  private static final int[][][] QUEEN_RAYS = computeRays(QUEEN_STEPS);
+  /** The squares of each ray a queen slides along from each square, in generation order. */
+  private static final long[][] QUEEN_RAYS = computeRays(QUEEN_STEPS);
+
+  /** Whether each of the bishop's rays runs toward higher squares, in generation order. */
+  private static final boolean[] BISHOP_ASCENDING = computeAscending(BISHOP_STEPS);
+
+  /** Whether each of the rook's rays runs toward higher squares, in generation order. */
+  private static final boolean[] ROOK_ASCENDING = computeAscending(ROOK_STEPS);
+
+  /** Whether each of the queen's rays runs toward higher squares, in generation order. */
+  private static final boolean[] QUEEN_ASCENDING = computeAscending(QUEEN_STEPS);
 
   /** The promotion piece types, in the order a promotion is generated. */
   private static final Piece.PieceType[] PROMOTION_TYPES = {
@@ -169,11 +178,16 @@ public final class MoveGenerator {
       case PAWN -> addPawnMoves(board, (Pawn) piece, own, occupied, quiescence, moves, count);
       case KNIGHT -> addSteps(KNIGHT_TARGETS[square], square, own, occupied, quiescence, moves,
               count);
-      case BISHOP -> addSlides(BISHOP_RAYS[square], square, own, occupied, quiescence, moves,
-              count);
-      case ROOK -> addSlides(ROOK_RAYS[square], square, own, occupied, quiescence, moves, count);
-      case QUEEN -> addSlides(QUEEN_RAYS[square], square, own, occupied, quiescence, moves,
-              count);
+      case BISHOP -> addSlides(BISHOP_RAYS[square], BISHOP_ASCENDING,
+              AttackDetector.bishopAttacks(square, occupied), square, own, occupied, quiescence,
+              moves, count);
+      case ROOK -> addSlides(ROOK_RAYS[square], ROOK_ASCENDING,
+              AttackDetector.rookAttacks(square, occupied), square, own, occupied, quiescence,
+              moves, count);
+      case QUEEN -> addSlides(QUEEN_RAYS[square], QUEEN_ASCENDING,
+              AttackDetector.bishopAttacks(square, occupied)
+                      | AttackDetector.rookAttacks(square, occupied), square, own, occupied,
+              quiescence, moves, count);
       case KING -> addSteps(KING_TARGETS[square], square, own, occupied, quiescence, moves,
               count);
     };
@@ -208,9 +222,12 @@ public final class MoveGenerator {
   }
 
   /**
-   * Appends the moves of a bishop, a rook or a queen on the given square.
+   * Appends the moves of a bishop, a rook or a queen on the given square, ray by ray in generation
+   * order and along each ray outward from the piece.
    *
-   * @param rays The rays the piece slides along, in generation order.
+   * @param rays The squares of each ray the piece slides along, in generation order.
+   * @param ascending Whether each ray runs toward higher squares, in the order of the rays.
+   * @param attacks The squares the piece attacks.
    * @param origin The square the piece stands on.
    * @param own The squares of the moving side's pieces.
    * @param occupied The occupied squares.
@@ -219,22 +236,28 @@ public final class MoveGenerator {
    * @param count The number of moves already in the array.
    * @return The number of moves in the array afterwards.
    */
-  private static int addSlides(final int[][] rays, final int origin, final long own,
-                               final long occupied, final boolean capturesOnly, final int[] moves,
-                               int count) {
-    for (final int[] ray : rays) {
-      for (final int target : ray) {
-        final long bit = 1L << target;
-        if ((occupied & bit) == 0L) {
-          if (!capturesOnly) {
-            moves[count++] = MoveCode.of(origin, target, null, 0);
-          }
-          continue;
+  private static int addSlides(final long[] rays, final boolean[] ascending, final long attacks,
+                               final int origin, final long own, final long occupied,
+                               final boolean capturesOnly, final int[] moves, int count) {
+    final long targets = attacks & ~own & (capturesOnly ? occupied : -1L);
+    if (targets == 0L) {
+      return count;
+    }
+    for (int direction = 0; direction < rays.length; direction++) {
+      long reached = targets & rays[direction];
+      if (ascending[direction]) {
+        for (; reached != 0L; reached &= reached - 1) {
+          final int target = Long.numberOfTrailingZeros(reached);
+          moves[count++] = MoveCode.of(origin, target, null,
+                  (occupied & (1L << target)) != 0L ? MoveCode.CAPTURE : 0);
         }
-        if ((own & bit) == 0L) {
-          moves[count++] = MoveCode.of(origin, target, null, MoveCode.CAPTURE);
+      } else {
+        while (reached != 0L) {
+          final int target = 63 - Long.numberOfLeadingZeros(reached);
+          reached ^= 1L << target;
+          moves[count++] = MoveCode.of(origin, target, null,
+                  (occupied & (1L << target)) != 0L ? MoveCode.CAPTURE : 0);
         }
-        break;
       }
     }
     return count;
@@ -428,28 +451,39 @@ public final class MoveGenerator {
   }
 
   /**
-   * Computes, for every square, the rays a sliding piece follows with the given steps, each ray
-   * running outward to the edge of the board.
+   * Computes, for every square, the squares of each ray a sliding piece follows with the given
+   * steps, each ray running outward to the edge of the board.
    *
    * @param steps The rank and file steps, in generation order.
-   * @return The rays, indexed by square and then by step, each listing its squares outward.
+   * @return The rays, indexed by square and then by step, each as one bit per tile.
    */
-  private static int[][][] computeRays(final int[][] steps) {
-    final int[][][] rays = new int[BoardUtils.NUM_TILES][steps.length][];
+  private static long[][] computeRays(final int[][] steps) {
+    final long[][] rays = new long[BoardUtils.NUM_TILES][steps.length];
     for (int square = 0; square < BoardUtils.NUM_TILES; square++) {
       for (int index = 0; index < steps.length; index++) {
-        final int[] ray = new int[7];
-        int length = 0;
         int rank = square / 8 + steps[index][0];
         int file = square % 8 + steps[index][1];
         while (rank >= 0 && rank < 8 && file >= 0 && file < 8) {
-          ray[length++] = rank * 8 + file;
+          rays[square][index] |= 1L << (rank * 8 + file);
           rank += steps[index][0];
           file += steps[index][1];
         }
-        rays[square][index] = Arrays.copyOf(ray, length);
       }
     }
     return rays;
+  }
+
+  /**
+   * Computes whether each of the given steps leads toward higher squares.
+   *
+   * @param steps The rank and file steps, in generation order.
+   * @return Whether each step raises the square index, in the order of the steps.
+   */
+  private static boolean[] computeAscending(final int[][] steps) {
+    final boolean[] ascending = new boolean[steps.length];
+    for (int index = 0; index < steps.length; index++) {
+      ascending[index] = steps[index][0] * 8 + steps[index][1] > 0;
+    }
+    return ascending;
   }
 }
