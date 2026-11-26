@@ -2397,8 +2397,8 @@ public class AlphaBeta implements MoveStrategy {
           if (COLLECT_STATISTICS) {
             statistics().zeroWindowSearch(reduction > 0);
           }
-          currentValue = -negamax(state, board, newDepth - reduction, -(currentAlpha + 0.1),
-                  -currentAlpha, ply + 1, true);
+          currentValue = -negamax(state, board, newDepth - reduction,
+                  -(currentAlpha + ZERO_WINDOW), -currentAlpha, ply + 1, true);
 
           // A reduced search that raises alpha is not evidence at this node's depth, so the move
           // is searched again against the same window at its unreduced depth before its score is
@@ -2408,8 +2408,8 @@ public class AlphaBeta implements MoveStrategy {
             if (COLLECT_STATISTICS) {
               statistics().reductionReSearch();
             }
-            currentValue = -negamax(state, board, newDepth, -(currentAlpha + 0.1), -currentAlpha,
-                    ply + 1, true);
+            currentValue = -negamax(state, board, newDepth, -(currentAlpha + ZERO_WINDOW),
+                    -currentAlpha, ply + 1, true);
           }
 
           if (currentValue > currentAlpha && currentValue < beta) {
@@ -2672,7 +2672,7 @@ public class AlphaBeta implements MoveStrategy {
         statistics().standPatCutoff();
         statistics().failSoftGap(SearchStatistics.QUIESCENCE_FAIL_HIGH, cutScore, beta);
       }
-      transpositionTable.store(zobristHash, scoreToTable(cutScore, ply), 0,
+      storeIfSearching(zobristHash, scoreToTable(cutScore, ply), 0,
               TranspositionTable.LOWERBOUND, TranspositionTable.NO_MOVE);
       return cutScore;
     }
@@ -3003,7 +3003,7 @@ public class AlphaBeta implements MoveStrategy {
       currentAge = 0;
 
       System.out.println("Transposition Table created with " + size +
-              " entries (" + (size * 24 / (1024 * 1024)) + " MB)");
+              " entries (" + ((long) size * 24 / (1024 * 1024)) + " MB)");
     }
 
     /**
