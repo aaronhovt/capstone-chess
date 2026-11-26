@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.AttackDetector;
 import engine.forBoard.Board;
 
 /**
@@ -44,19 +43,6 @@ public final class Queen extends Piece {
                final boolean isFirstMove,
                final int numMoves) {
     super(PieceType.QUEEN, alliance, piecePosition, isFirstMove, numMoves);
-  }
-
-  /**
-   * Returns the squares this queen attacks on the given board, being every square along each
-   * line up to and including the first occupied one.
-   *
-   * @param board The current chess board.
-   * @return The attacked squares, as one bit per square.
-   */
-  @Override
-  long attackedSquares(final Board board) {
-    return AttackDetector.bishopAttacks(this.piecePosition, board.getOccupancy()) |
-            AttackDetector.rookAttacks(this.piecePosition, board.getOccupancy());
   }
 
   /**

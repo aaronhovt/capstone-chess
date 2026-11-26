@@ -2,7 +2,6 @@ package engine.forPiece;
 
 import engine.Alliance;
 import engine.forBoard.Board;
-import engine.forBoard.Move;
 
 import java.util.Objects;
 
@@ -12,13 +11,11 @@ import java.util.Objects;
  * Each chess piece is characterized by its type (e.g., Pawn, Knight), alliance (color, e.g., WHITE, BLACK), current position
  * on the chessboard, first move status, and the number of moves made. This class encapsulates the common attributes and behaviors
  * of all chess pieces, providing a foundation for specific piece implementations. The class includes methods to retrieve the
- * piece type, alliance, position, first move status, number of moves, and the piece's value based on its type. Additionally,
- * abstract methods are defined for calculating location-based bonuses and for the squares the piece bears on a
- * given chessboard, from which the squares it moves to and defends are derived. The `equals` and `hashCode` methods are overridden to facilitate
+ * piece type, alliance, position, and first move status. Additionally, an abstract method is defined for calculating
+ * location-based bonuses. The `equals` and `hashCode` methods are overridden to facilitate
  * comparisons between piece instances based on their properties, ensuring accurate equality checks. The class also
  * incorporates the `PieceType` enum, which defines the various types of chess pieces (Pawn, Knight, Bishop, Rook,
- * Queen, King) along with their associated values. The enum includes methods to retrieve the piece value and determine
- * whether the piece is a minor piece. This class serves as the primary building block for each piece on the board.
+ * Queen, King) along with their one-letter names. This class serves as the primary building block for each piece on the board.
  * 
  * @author Aaron Ho
  */
@@ -98,15 +95,6 @@ public abstract class Piece {
   }
 
   /**
-   * Gets the value of the chess piece in terms of its type.
-   *
-   * @return The value of the chess piece.
-   */
-  public int getPieceValue() {
-    return this.pieceType.getPieceValue();
-  }
-
-  /**
    * Abstract method for calculating a location bonus for the piece. The bonus affects the piece's tactical strength based on its position.
    *
    * @param board The current board.
@@ -135,62 +123,6 @@ public abstract class Piece {
       case QUEEN -> PieceUtils.Instance.getMovedQueen(alliance, destination);
       case KING -> PieceUtils.Instance.getMovedKing(alliance, destination, castling);
     };
-  }
-
-  /**
-   * Returns the destination squares of this piece's pseudo-legal moves on the given board, castling
-   * excluded, without allocating any {@link Move} objects. A pawn move onto the promotion rank
-   * appears once here, although there is one move per promotion piece. No other square is the
-   * destination of more than one of this piece's moves.
-   *
-   * @param board The current board.
-   * @return The destination squares, as one bit per square.
-   */
-  public long legalDestinations(final Board board) {
-    return attackedSquares(board) & ~board.getOccupancy(this.pieceAlliance);
-  }
-
-  /**
-   * Returns the squares this piece attacks on the given board, being the squares for which
-   * {@link #defendsSquare(int, Board)} returns true.
-   *
-   * @param board The current board.
-   * @return The squares this piece bears on, as one bit per square.
-   */
-  abstract long attackedSquares(final Board board);
-
-  /**
-   * Determines whether this piece bears on the given square on the given board, without
-   * allocating any {@link Move} objects. Whatever occupies the target square is disregarded, so
-   * a square held by a piece of this piece's own alliance is still defended. A sliding piece is
-   * blocked by any piece standing strictly between it and the target square.
-   *
-   * @param targetSquare The square to test.
-   * @param board The current board.
-   * @return True if this piece defends targetSquare, false otherwise.
-   */
-  public boolean defendsSquare(final int targetSquare, final Board board) {
-    return ((attackedSquares(board) >>> targetSquare) & 1L) != 0L;
-  }
-
-  /**
-   * Increments the entry of the given array for every one of the given squares this piece defends
-   * on the given board, being those for which {@link #defendsSquare(int, Board)} returns true. The
-   * array holds one entry per tile and is indexed by square. Entries for squares outside the given
-   * ones are left alone, and so is this piece's own entry, since a piece never defends its own
-   * square.
-   *
-   * @param board The current board.
-   * @param squares The squares to count, as one bit per tile.
-   * @param defenderCounts The per square counts to increment, of length {@link
-   *                       BoardUtils#NUM_TILES}.
-   */
-  public void addDefendedSquares(final Board board, final long squares,
-                                 final int[] defenderCounts) {
-    for (long remaining = attackedSquares(board) & squares; remaining != 0L;
-         remaining &= remaining - 1) {
-      defenderCounts[Long.numberOfTrailingZeros(remaining)]++;
-    }
   }
 
   /**
@@ -233,41 +165,29 @@ public abstract class Piece {
     return Objects.hash(pieceType, pieceAlliance, piecePosition, isFirstMove, numMoves);
   }
 
-  /*** The PieceType enum defines the types of chess pieces and their associated values. */
+  /*** The PieceType enum defines the types of chess pieces and their one-letter names. */
   public enum PieceType {
 
-    /*** Represents a pawn with a value of 1. */
-    PAWN(100, "P"),
-    
-    /*** Represents a knight with a value of 3.1 pawns */
-    KNIGHT(310, "N"),
-    
-    /*** Represents a bishop with a value of 3.3 pawns. */
-    BISHOP(330, "B"),
-    
-    /*** Represents a rook with a value of five pawns. */
-    ROOK(500, "R"),
-    
-    /*** Represents a queen with a value of nine pawns. */
-    QUEEN(900, "Q"),
-    
-    /*** Represents a king with a value of 100 pawns. In reality, it is of infinite worth, but 10,000 is high enough. */
-    KING(10000, "K");
+    /*** Represents a pawn. */
+    PAWN("P"),
 
-    /*** The value of the piece. */
-    private final int value;
+    /*** Represents a knight. */
+    KNIGHT("N"),
+
+    /*** Represents a bishop. */
+    BISHOP("B"),
+
+    /*** Represents a rook. */
+    ROOK("R"),
+
+    /*** Represents a queen. */
+    QUEEN("Q"),
+
+    /*** Represents a king. */
+    KING("K");
 
     /*** The name of the piece (e.g., R for rook). */
     private final String pieceName;
-
-    /**
-     * Gets the value associated with the piece type.
-     *
-     * @return The value of the piece type.
-     */
-    public int getPieceValue() {
-      return this.value;
-    }
 
     /**
      * Overrides the `toString` method to provide a human-readable string representation of the piece type.
@@ -280,14 +200,11 @@ public abstract class Piece {
     }
 
     /**
-     * Constructs a new `PieceType` enum value with the specified value and name.
+     * Constructs a new `PieceType` enum value with the specified name.
      *
-     * @param val       The value associated with the piece type.
      * @param pieceName The short name of the piece type.
      */
-    PieceType(final int val,
-              final String pieceName) {
-      this.value = val;
+    PieceType(final String pieceName) {
       this.pieceName = pieceName;
     }
   }

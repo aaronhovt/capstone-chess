@@ -98,19 +98,6 @@ public final class MoveGenerator {
   }
 
   /**
-   * Writes the given side's castling moves into the given array, from index zero, as
-   * {@link #generate} writes them.
-   *
-   * @param board The board to generate on.
-   * @param side The side whose castling moves are generated.
-   * @param moves The array to write into, of length at least two.
-   * @return The number of moves written.
-   */
-  public static int generateCastles(final Board board, final Alliance side, final int[] moves) {
-    return addCastles(board, side, moves, 0);
-  }
-
-  /**
    * Writes the given side's pseudo-legal moves, or only those {@link #generateQuiescence}
    * describes, into the given array, from index zero.
    *

@@ -457,38 +457,6 @@ public final class AttackDetector {
   }
 
   /**
-   * Returns the squares a knight on the given square attacks.
-   *
-   * @param square The knight's square.
-   * @return The attacked squares, as one bit per tile.
-   */
-  public static long knightAttacks(final int square) {
-    return KNIGHT_ATTACKERS[square];
-  }
-
-  /**
-   * Returns the squares a king on the given square attacks, castling aside.
-   *
-   * @param square The king's square.
-   * @return The attacked squares, as one bit per tile.
-   */
-  public static long kingAttacks(final int square) {
-    return KING_ATTACKERS[square];
-  }
-
-  /**
-   * Returns the squares a pawn of the given alliance on the given square attacks, being the two
-   * squares one rank ahead of it and one file to either side.
-   *
-   * @param alliance The pawn's alliance.
-   * @param square The pawn's square.
-   * @return The attacked squares, as one bit per tile.
-   */
-  public static long pawnAttacks(final Alliance alliance, final int square) {
-    return alliance.isWhite() ? BLACK_PAWN_ATTACKERS[square] : WHITE_PAWN_ATTACKERS[square];
-  }
-
-  /**
    * Returns the squares a bishop on the given square attacks, being every square along each
    * diagonal up to and including the first occupied one.
    *

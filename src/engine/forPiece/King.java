@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.AttackDetector;
 import engine.forBoard.Board;
 
 /**
@@ -109,18 +108,6 @@ public final class King extends Piece {
    */
   public boolean isQueenSideCastleCapable() {
     return this.queenSideCastleCapable;
-  }
-
-  /**
-   * Returns the squares this king attacks, being every adjacent square. Castling is not
-   * included.
-   *
-   * @param board The current chess board.
-   * @return The attacked squares, as one bit per square.
-   */
-  @Override
-  long attackedSquares(final Board board) {
-    return AttackDetector.kingAttacks(this.piecePosition);
   }
 
   /**
