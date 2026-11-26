@@ -115,7 +115,7 @@ final class VectorArithmetic {
    * Returns the sum over an accumulator pair of each value clipped to [0, ceiling], squared, and
    * multiplied by its output weight.
    * <p>
-   * Products are summed in int lanes and moved into long lanes after every
+   * Products are summed in int lanes and added to a long total after every
    * {@code productsPerLane} steps, so the caller must choose it so that that many products of
    * the largest magnitude fit in an int.
    *
@@ -130,60 +130,46 @@ final class VectorArithmetic {
   static long squaredClippedProducts(final short[] mover, final short[] other,
                                      final int[] moverWeights, final int[] otherWeights,
                                      final short ceiling, final int productsPerLane) {
-    final LongVector total = clippedProducts(mover, moverWeights, ceiling, productsPerLane,
-            LongVector.zero(LONGS));
-    return clippedProducts(other, otherWeights, ceiling, productsPerLane, total)
-            .reduceLanes(VectorOperators.ADD);
+    return clippedProducts(mover, moverWeights, ceiling, productsPerLane)
+            + clippedProducts(other, otherWeights, ceiling, productsPerLane);
   }
 
   /**
-   * Adds one accumulator's squared clipped products to long lanes.
+   * Returns the sum over one accumulator of each value clipped to [0, ceiling], squared, and
+   * multiplied by its output weight.
    *
    * @param accumulator The accumulator.
    * @param weights The accumulator's output weights.
    * @param ceiling The clip ceiling.
-   * @param productsPerLane The number of steps whose products an int lane may hold.
-   * @param total The long lanes added to.
-   * @return The long lanes with the products added.
+   * @param productsPerLane The number of steps whose products an int lane may hold, at least 1.
+   * @return The sum.
    */
-  private static LongVector clippedProducts(final short[] accumulator, final int[] weights,
-                                            final short ceiling, final int productsPerLane,
-                                            LongVector total) {
+  private static long clippedProducts(final short[] accumulator, final int[] weights,
+                                      final short ceiling, final int productsPerLane) {
     final ShortVector zero = ShortVector.zero(SHORTS);
     final ShortVector top = ShortVector.broadcast(SHORTS, ceiling);
-    IntVector low = IntVector.zero(INTS);
-    IntVector high = IntVector.zero(INTS);
-    int pending = 0;
-    for (int i = 0; i < accumulator.length; i += LANES) {
-      final ShortVector clipped = ShortVector.fromArray(SHORTS, accumulator, i).max(zero).min(top);
-      final IntVector lowValues = (IntVector) clipped.convertShape(VectorOperators.S2I, INTS, 0);
-      final IntVector highValues = (IntVector) clipped.convertShape(VectorOperators.S2I, INTS, 1);
-      low = low.add(lowValues.mul(lowValues).mul(IntVector.fromArray(INTS, weights, i)));
-      high = high.add(highValues.mul(highValues)
-              .mul(IntVector.fromArray(INTS, weights, i + HALF)));
-      if (++pending == productsPerLane) {
-        total = widenedSum(total, low, high);
-        low = IntVector.zero(INTS);
-        high = IntVector.zero(INTS);
-        pending = 0;
+    final int blockLength = Math.min(productsPerLane, accumulator.length / LANES) * LANES;
+    long total = 0;
+    for (int start = 0; start < accumulator.length; start += blockLength) {
+      final int end = Math.min(accumulator.length, start + blockLength);
+      IntVector low = IntVector.zero(INTS);
+      IntVector high = IntVector.zero(INTS);
+      for (int i = start; i < end; i += LANES) {
+        final ShortVector clipped =
+                ShortVector.fromArray(SHORTS, accumulator, i).max(zero).min(top);
+        final IntVector lowValues = (IntVector) clipped.convertShape(VectorOperators.S2I, INTS, 0);
+        final IntVector highValues =
+                (IntVector) clipped.convertShape(VectorOperators.S2I, INTS, 1);
+        low = low.add(lowValues.mul(lowValues).mul(IntVector.fromArray(INTS, weights, i)));
+        high = high.add(highValues.mul(highValues)
+                .mul(IntVector.fromArray(INTS, weights, i + HALF)));
       }
+      total += ((LongVector) low.convertShape(VectorOperators.I2L, LONGS, 0))
+              .add(low.convertShape(VectorOperators.I2L, LONGS, 1))
+              .add(high.convertShape(VectorOperators.I2L, LONGS, 0))
+              .add(high.convertShape(VectorOperators.I2L, LONGS, 1))
+              .reduceLanes(VectorOperators.ADD);
     }
-    return pending == 0 ? total : widenedSum(total, low, high);
-  }
-
-  /**
-   * Returns long lanes with two int vectors' values added.
-   *
-   * @param total The long lanes.
-   * @param low The first int vector.
-   * @param high The second int vector.
-   * @return The sum, in long lanes.
-   */
-  private static LongVector widenedSum(final LongVector total, final IntVector low,
-                                       final IntVector high) {
-    return total.add(low.convertShape(VectorOperators.I2L, LONGS, 0))
-            .add(low.convertShape(VectorOperators.I2L, LONGS, 1))
-            .add(high.convertShape(VectorOperators.I2L, LONGS, 0))
-            .add(high.convertShape(VectorOperators.I2L, LONGS, 1));
+    return total;
   }
 }
