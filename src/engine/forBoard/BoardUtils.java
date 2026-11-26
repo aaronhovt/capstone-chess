@@ -106,16 +106,4 @@ public final class BoardUtils {
     return board.currentPlayer().isInCheckMate() ||
             board.currentPlayer().isInStaleMate();
   }
-
-  /**
-   * Checks if the current game is in the opening stage.
-   * This is determined by the number of plies played so far, with fewer than 12 plies
-   * indicating the opening phase.
-   *
-   * @param board The current state of the board.
-   * @return True if the game is in the opening phase, false otherwise.
-   */
-  public static boolean isOpening(final Board board) {
-    return board.getPlyCount() < 12;
-  }
 }

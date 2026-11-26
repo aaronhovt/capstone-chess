@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.Board;
 
 /**
  * The Pawn class represents a pawn chess piece with its unique movement and capture rules.
@@ -40,19 +39,6 @@ public final class Pawn extends Piece {
               final boolean isFirstMove,
               final int numMoves) {
     super(PieceType.PAWN, alliance, piecePosition, isFirstMove, numMoves);
-  }
-
-  /**
-   * Calculates the positional bonus for this pawn based on its current board position.
-   * The bonus value is determined by alliance-specific pawn position tables that favor
-   * advanced and central pawn positions.
-   *
-   * @param board The current chess board.
-   * @return The positional bonus value for this pawn's position.
-   */
-  @Override
-  public int locationBonus(final Board board) {
-    return this.pieceAlliance.pawnBonus(this.piecePosition, board);
   }
 
   /**

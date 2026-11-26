@@ -1,14 +1,11 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.Board;
 
 /**
  * The Queen class represents a queen chess piece, the most powerful piece on the board.
  * Queens can move diagonally, horizontally, and vertically any number of squares, combining
- * the movement patterns of rooks and bishops. This class extends the Piece class and provides
- * methods for calculating legal moves, evaluating positional bonuses, and creating new instances
- * after moves are executed.
+ * the movement patterns of rooks and bishops. This class extends the Piece class.
  * <p>
  * The queen's movement is restricted by board boundaries and other pieces, following standard
  * chess rules where it cannot jump over pieces and captures by moving to a square occupied
@@ -43,19 +40,6 @@ public final class Queen extends Piece {
                final boolean isFirstMove,
                final int numMoves) {
     super(PieceType.QUEEN, alliance, piecePosition, isFirstMove, numMoves);
-  }
-
-  /**
-   * Calculates and returns the positional bonus value for the queen at its current location.
-   * The bonus is determined by the alliance-specific evaluation function which considers
-   * strategic factors such as centralization and development timing.
-   *
-   * @param board The current chess board state.
-   * @return The positional bonus value for the queen's current position.
-   */
-  @Override
-  public int locationBonus(final Board board) {
-    return this.pieceAlliance.queenBonus(this.piecePosition, board);
   }
 
   /**

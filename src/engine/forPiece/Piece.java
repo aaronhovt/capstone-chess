@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.Board;
 
 import java.util.Objects;
 
@@ -11,8 +10,7 @@ import java.util.Objects;
  * Each chess piece is characterized by its type (e.g., Pawn, Knight), alliance (color, e.g., WHITE, BLACK), current position
  * on the chessboard, first move status, and the number of moves made. This class encapsulates the common attributes and behaviors
  * of all chess pieces, providing a foundation for specific piece implementations. The class includes methods to retrieve the
- * piece type, alliance, position, and first move status. Additionally, an abstract method is defined for calculating
- * location-based bonuses. The `equals` and `hashCode` methods are overridden to facilitate
+ * piece type, alliance, position, and first move status. The `equals` and `hashCode` methods are overridden to facilitate
  * comparisons between piece instances based on their properties, ensuring accurate equality checks. The class also
  * incorporates the `PieceType` enum, which defines the various types of chess pieces (Pawn, Knight, Bishop, Rook,
  * Queen, King) along with their one-letter names. This class serves as the primary building block for each piece on the board.
@@ -93,14 +91,6 @@ public abstract class Piece {
   public boolean isFirstMove() {
     return this.isFirstMove;
   }
-
-  /**
-   * Abstract method for calculating a location bonus for the piece. The bonus affects the piece's tactical strength based on its position.
-   *
-   * @param board The current board.
-   * @return The location bonus value for the piece.
-   */
-  public abstract int locationBonus(final Board board);
 
   /**
    * Returns the piece of the given type and alliance as it stands after a move to the given

@@ -1,7 +1,6 @@
 package engine.forPiece;
 
 import engine.Alliance;
-import engine.forBoard.Board;
 
 /**
  * The King class represents a king chess piece with specialized movement and castling capabilities.
@@ -118,18 +117,6 @@ public final class King extends Piece {
   @Override
   public String toString() {
     return this.pieceType.toString();
-  }
-
-  /**
-   * Calculates the positional bonus for this king based on its current board position.
-   * The bonus value is determined by alliance-specific evaluation tables.
-   *
-   * @param board The current board state.
-   * @return The location bonus value for this king's position.
-   */
-  @Override
-  public int locationBonus(final Board board) {
-    return this.pieceAlliance.kingBonus(this.piecePosition, board);
   }
 
   /**
