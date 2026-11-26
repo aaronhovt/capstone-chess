@@ -2,9 +2,6 @@ package engine.forPlayer;
 
 import engine.Alliance;
 import engine.forBoard.Board;
-import engine.forPiece.Piece;
-
-import java.util.Collection;
 
 /**
  * The BlackPlayer class represents a chess player controlling the black pieces.
@@ -36,17 +33,6 @@ public final class BlackPlayer extends Player {
   @Override
   public WhitePlayer getOpponent() {
     return this.board.whitePlayer();
-  }
-
-  /**
-   * Returns all active black pieces currently on the chess board.
-   * Active pieces are those that remain in play and have not been captured.
-   *
-   * @return Collection of black pieces on the board.
-   */
-  @Override
-  public Collection<Piece> getActivePieces() {
-    return this.board.getBlackPieces();
   }
 
   /**

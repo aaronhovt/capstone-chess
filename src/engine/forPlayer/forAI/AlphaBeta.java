@@ -145,7 +145,7 @@ public class AlphaBeta implements MoveStrategy {
     SearchStats stats;
 
     /**
-     * The {@link TranspositionTable#moveCode codes} of the quiet moves searched so far at each
+     * The {@link MoveCode#tableCode codes} of the quiet moves searched so far at each
      * ply, held so that a cutoff can penalize the quiet moves that were searched before it. A
      * ply's entries are meaningful only up to the count kept by the node searching at that ply.
      */
@@ -172,7 +172,7 @@ public class AlphaBeta implements MoveStrategy {
     final NegamaxBuffers negamaxBuffers = new NegamaxBuffers();
 
     /**
-     * Killer moves table storing the {@link TranspositionTable#moveCode codes} of good non-capture
+     * Killer moves table storing the {@link MoveCode#tableCode codes} of good non-capture
      * moves for each search ply, with {@link TranspositionTable#NO_MOVE} where none is held.
      */
     final short[][] killers = new short[2][MAX_SEARCH_DEPTH];
@@ -184,7 +184,7 @@ public class AlphaBeta implements MoveStrategy {
     final long[][] checkSquares = new long[MAX_SEARCH_DEPTH][AttackDetector.CHECK_SQUARES_LENGTH];
 
     /**
-     * The {@link TranspositionTable#moveCode code} of the move the node at each ply leaves out of
+     * The {@link MoveCode#tableCode code} of the move the node at each ply leaves out of
      * its search, or {@link TranspositionTable#NO_MOVE} where the node searches every move. A ply's
      * entry is set only while the node at that ply tests whether its table move is singular.
      */
@@ -252,7 +252,7 @@ public class AlphaBeta implements MoveStrategy {
 
   /**
    * Countermove table holding, for each origin and destination square of an opponent move at
-   * index origin * 64 + destination, the {@link TranspositionTable#moveCode code} of the quiet
+   * index origin * 64 + destination, the {@link MoveCode#tableCode code} of the quiet
    * move recorded in response, or {@link TranspositionTable#NO_MOVE} if none is recorded.
    */
   private final AtomicIntegerArray counterMoves = new AtomicIntegerArray(64 * 64);
@@ -746,7 +746,7 @@ public class AlphaBeta implements MoveStrategy {
    * position.
    *
    * @param board The position being searched.
-   * @return The {@link TranspositionTable#moveCode code} of the recorded countermove, or
+   * @return The {@link MoveCode#tableCode code} of the recorded countermove, or
    *         {@link TranspositionTable#NO_MOVE}, which is the code of no move, if none is
    *         recorded.
    */
@@ -1919,7 +1919,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param score The score to store, already converted by {@link #scoreToTable}.
    * @param depth The search depth the score was produced at.
    * @param nodeType The type of node (exact, lower bound, upper bound).
-   * @param moveCode The {@link TranspositionTable#moveCode code} of the best move found at this
+   * @param moveCode The {@link MoveCode#tableCode code} of the best move found at this
    *                 node, or {@link TranspositionTable#NO_MOVE}.
    */
   private void storeIfSearching(final long zobristHash, final double score, final int depth,
@@ -2851,7 +2851,7 @@ public class AlphaBeta implements MoveStrategy {
    * yet to be refuted.
    *
    * @param board The position the moves are played from, whose side to move plays them.
-   * @param quiets The {@link TranspositionTable#moveCode codes} of the quiet moves searched at the
+   * @param quiets The {@link MoveCode#tableCode codes} of the quiet moves searched at the
    *               node before the move that cut it off.
    * @param count The number of leading entries of quiets that hold such a move.
    * @param depth The depth at which those moves were searched.
@@ -3137,11 +3137,9 @@ public class AlphaBeta implements MoveStrategy {
         return null;
       }
       TranspositionTable.Entry entry = new TranspositionTable.Entry();
-      entry.key = zobristHash;
       entry.score = Double.longBitsToDouble(scoreBits);
       entry.depth = depthOf(data);
       entry.nodeType = nodeTypeOf(data);
-      entry.age = ageOf(data);
       entry.moveCode = moveCodeOf(data);
       return entry;
     }
@@ -3155,7 +3153,7 @@ public class AlphaBeta implements MoveStrategy {
      * @param score The evaluation score for the position.
      * @param depth The search depth for the evaluation.
      * @param nodeType The type of node (exact, lower bound, upper bound).
-     * @param moveCode The {@link TranspositionTable#moveCode code} of the best move found at the
+     * @param moveCode The {@link MoveCode#tableCode code} of the best move found at the
      *                 position, or {@link TranspositionTable#NO_MOVE} if none was found.
      */
     public void store(long zobristHash, double score, int depth, byte nodeType, short moveCode) {

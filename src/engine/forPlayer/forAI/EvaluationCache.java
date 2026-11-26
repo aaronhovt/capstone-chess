@@ -1,17 +1,13 @@
 package engine.forPlayer.forAI;
 
-import java.util.Arrays;
-
 /**
  * The EvaluationCache class provides a thread-safe cache for chess board evaluations to avoid redundant calculations
  * during search operations. It is a fixed table of slots indexed by a board's Zobrist hash, so one entry serves every
  * lookup of a position however deep in the search the position is reached. A store overwrites whatever slot the hash
  * indexes, and a lookup that finds another position in that slot reports a miss.
  * <p>
- * Entries hold the scores of whichever evaluator produced them, so a cache must be cleared whenever the evaluator in
- * use changes. Each cache belongs to the engine that constructed it, so two engines running at the same time neither
- * share entries nor clear one another's. Cache statistics are maintained to monitor hit rates and performance
- * characteristics.
+ * Each cache belongs to the engine that constructed it, so two engines running at the same time do not share entries.
+ * Cache statistics are maintained to monitor hit rates and performance characteristics.
  * <p>
  * Reads and writes take no locks. Each slot records its score twice, once as raw bits and once combined with the
  * position's hash by exclusive or, and a lookup accepts a slot only when the two agree. A lookup that runs while
@@ -105,14 +101,6 @@ public class EvaluationCache {
     double hitRate = (double) hits / total * 100.0;
     return String.format("Cache: %d slots, %.2f%% hit rate (%d hits, %d misses)",
             CAPACITY, hitRate, hits, misses);
-  }
-
-  /**
-   * Discards every entry in the cache and resets hit and miss statistics to zero.
-   */
-  public void clear() {
-    Arrays.fill(this.words, 0L);
-    resetStatistics();
   }
 
   /**
