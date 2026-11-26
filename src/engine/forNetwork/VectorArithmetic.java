@@ -4,6 +4,7 @@ import jdk.incubator.vector.IntVector;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.ShortVector;
 import jdk.incubator.vector.VectorOperators;
+import jdk.incubator.vector.VectorShape;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
@@ -20,6 +21,12 @@ final class VectorArithmetic {
 
   /** The vector shape of short values used for accumulators and feature weights. */
   private static final VectorSpecies<Short> SHORTS = ShortVector.SPECIES_PREFERRED;
+
+  /**
+   * The short vector of half the size of {@link #SHORTS}, holding as many values as {@link #INTS}.
+   */
+  private static final VectorSpecies<Short> HALF_SHORTS =
+          VectorSpecies.of(short.class, VectorShape.forBitSize(SHORTS.vectorBitSize() / 2));
 
   /** The int vector of the same size as {@link #SHORTS}, holding half as many values. */
   private static final VectorSpecies<Integer> INTS =
@@ -146,8 +153,8 @@ final class VectorArithmetic {
    */
   private static long clippedProducts(final short[] accumulator, final int[] weights,
                                       final short ceiling, final int productsPerLane) {
-    final ShortVector zero = ShortVector.zero(SHORTS);
-    final ShortVector top = ShortVector.broadcast(SHORTS, ceiling);
+    final ShortVector zero = ShortVector.zero(HALF_SHORTS);
+    final ShortVector top = ShortVector.broadcast(HALF_SHORTS, ceiling);
     final int blockLength = Math.min(productsPerLane, accumulator.length / LANES) * LANES;
     long total = 0;
     for (int start = 0; start < accumulator.length; start += blockLength) {
@@ -155,11 +162,11 @@ final class VectorArithmetic {
       IntVector low = IntVector.zero(INTS);
       IntVector high = IntVector.zero(INTS);
       for (int i = start; i < end; i += LANES) {
-        final ShortVector clipped =
-                ShortVector.fromArray(SHORTS, accumulator, i).max(zero).min(top);
-        final IntVector lowValues = (IntVector) clipped.convertShape(VectorOperators.S2I, INTS, 0);
-        final IntVector highValues =
-                (IntVector) clipped.convertShape(VectorOperators.S2I, INTS, 1);
+        final IntVector lowValues = (IntVector) ShortVector.fromArray(HALF_SHORTS, accumulator, i)
+                .max(zero).min(top).convertShape(VectorOperators.S2I, INTS, 0);
+        final IntVector highValues = (IntVector) ShortVector
+                .fromArray(HALF_SHORTS, accumulator, i + HALF)
+                .max(zero).min(top).convertShape(VectorOperators.S2I, INTS, 0);
         low = low.add(lowValues.mul(lowValues).mul(IntVector.fromArray(INTS, weights, i)));
         high = high.add(highValues.mul(highValues)
                 .mul(IntVector.fromArray(INTS, weights, i + HALF)));
