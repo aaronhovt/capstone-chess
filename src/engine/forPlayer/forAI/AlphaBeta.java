@@ -3011,8 +3011,6 @@ public class AlphaBeta implements MoveStrategy {
   private static class LocklessTranspositionTable {
     /** The number of words each slot occupies. */
     private static final int WORDS_PER_SLOT = 2;
-    /** The number of bytes of the requested size counted for each slot. */
-    private static final int BYTES_PER_SLOT = 24;
     /**
      * The number of words left unused at the start of the array. With the array's data starting
      * 16 bytes into an object that starts on a 64-byte boundary, as a large array does with the
@@ -3051,7 +3049,7 @@ public class AlphaBeta implements MoveStrategy {
      */
     public LocklessTranspositionTable(int sizeMB) {
       long bytes = (long) sizeMB * 1024 * 1024;
-      int entryCount = (int) (bytes / BYTES_PER_SLOT);
+      int entryCount = (int) (bytes / (WORDS_PER_SLOT * Long.BYTES));
       int size = Integer.highestOneBit(entryCount);
 
       words = new long[PADDING + size * WORDS_PER_SLOT];
