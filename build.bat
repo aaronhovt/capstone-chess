@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 rem Compiles the engine and packages the runnable jars. Run "build" for every target or
 rem "build <target>" for one of uci, gui, perft, tactical, book, match,
-rem stats, datagen, compare, all, or clean.
+rem stats, datagen, spsa, compare, all, or clean.
 
 set "ROOT=%~dp0"
 cd /d "%ROOT%"
@@ -60,6 +60,7 @@ if /i "%TARGET%"=="book" goto :bookTarget
 if /i "%TARGET%"=="match" goto :matchTarget
 if /i "%TARGET%"=="stats" goto :statsTarget
 if /i "%TARGET%"=="datagen" goto :datagenTarget
+if /i "%TARGET%"=="spsa" goto :spsaTarget
 if /i "%TARGET%"=="compare" goto :compareTarget
 if /i "%TARGET%"=="clean" goto :cleanTarget
 echo Unknown target: %TARGET%
@@ -74,6 +75,7 @@ call :buildSuite "book" "engine.forTesting.OpeningBook" "src\engine\forTesting\O
 call :buildSuite "match" "%MATCH_MAIN%" "src\engine\forTesting\SelfPlayMatch.java" || exit /b 1
 call :buildSuite "stats" "engine.forTesting.SearchStatisticsRun" "src\engine\forTesting\SearchStatisticsRun.java" || exit /b 1
 call :buildSuite "datagen" "engine.forTesting.TrainingDataRun" "src\engine\forTesting\TrainingDataRun.java" || exit /b 1
+call :buildSuite "spsa" "engine.forTesting.SpsaTuner" "src\engine\forTesting\SpsaTuner.java" || exit /b 1
 goto :done
 
 :uciTarget
@@ -108,6 +110,10 @@ goto :done
 call :buildSuite "datagen" "engine.forTesting.TrainingDataRun" "src\engine\forTesting\TrainingDataRun.java" || exit /b 1
 goto :done
 
+:spsaTarget
+call :buildSuite "spsa" "engine.forTesting.SpsaTuner" "src\engine\forTesting\SpsaTuner.java" || exit /b 1
+goto :done
+
 :cleanTarget
 if exist "%OUT%" rmdir /s /q "%OUT%"
 if exist "%UCI_JAR%" del /q "%UCI_JAR%"
@@ -130,6 +136,7 @@ echo   book       compile OpeningBook
 echo   match      compile SelfPlayMatch
 echo   stats      compile SearchStatisticsRun
 echo   datagen    compile TrainingDataRun
+echo   spsa       compile SpsaTuner, which tunes the search constants against the UCI jar
 echo   compare    play one revision against another, see "build compare" for its arguments
 echo   all        every target above except compare, which is the default
 echo   clean      remove %OUT% and both jars, leaving %JAR_CACHE%
