@@ -45,18 +45,6 @@ public class StaticExchangeEvaluator {
   /** The piece types in ascending order of SEE value. */
   private static final Piece.PieceType[] TYPES_BY_VALUE = Piece.PieceType.values();
 
-  /** The most pieces a board can hold, which bounds the length of an exchange sequence. */
-  private static final int MAX_PIECES = 32;
-
-  /**
-   * The order in which the queen lines out of a square are searched for attackers, by the tile
-   * offset of their first step.
-   */
-  private static final int[] LINE_OFFSETS = { -9, -8, -7, -1, 1, 7, 8, 9 };
-
-  /** The list position given to a knight ahead of its square, placing knights after every line. */
-  private static final int KNIGHT_POSITIONS = LINE_OFFSETS.length;
-
   /**
    * Constructs a new StaticExchangeEvaluator instance.
    * Private constructor enforces the singleton pattern.
@@ -151,9 +139,7 @@ public class StaticExchangeEvaluator {
    * from that side's perspective. Each side captures with its least valuable remaining attacker,
    * and a side that would lose material by continuing the sequence stops instead. A slider
    * standing behind a capturing piece on its line joins the sequence once that piece has captured.
-   * Of two attackers of the same type, the one found first captures first: the attackers present
-   * at the start in the order {@link #listPosition} gives, then the revealed sliders in the order
-   * they were revealed.
+   * Of two attackers of the same type, the one on the lower-numbered square captures first.
    *
    * @param board The current chess board state.
    * @param targetSquare The square the exchange takes place on.
@@ -166,17 +152,16 @@ public class StaticExchangeEvaluator {
   private int swapOffValue(final Board board, final int targetSquare,
                            final int capturedValue, final int attackerValue,
                            final int firstAttackerSquare, final Alliance defendingSide) {
-    final long initialAttackers = AttackDetector.attackersOf(targetSquare, board);
-    long available = initialAttackers & ~(1L << firstAttackerSquare);
-    int[] revealed = null;
-    int revealedCount = 0;
-
-    final int firstRevealed = revealedBehind(board, targetSquare, firstAttackerSquare);
-    if (firstRevealed >= 0) {
-      available |= 1L << firstRevealed;
-      revealed = new int[MAX_PIECES];
-      revealed[revealedCount++] = firstRevealed;
-    }
+    final long queens = board.getPieces(Alliance.WHITE, Piece.PieceType.QUEEN) |
+            board.getPieces(Alliance.BLACK, Piece.PieceType.QUEEN);
+    final long diagonalSliders = board.getPieces(Alliance.WHITE, Piece.PieceType.BISHOP) |
+            board.getPieces(Alliance.BLACK, Piece.PieceType.BISHOP) | queens;
+    final long orthogonalSliders = board.getPieces(Alliance.WHITE, Piece.PieceType.ROOK) |
+            board.getPieces(Alliance.BLACK, Piece.PieceType.ROOK) | queens;
+    long occupancy = board.getOccupancy() & ~(1L << firstAttackerSquare);
+    long attackers = (AttackDetector.attackersOf(targetSquare, board) |
+            slidersThrough(targetSquare, firstAttackerSquare, occupancy, diagonalSliders,
+                    orthogonalSliders)) & occupancy;
 
     // The balance is the material the first capturer has gained so far. Either side may stop
     // after the other has captured: lower is the best balance the first capturer can stop on,
@@ -188,21 +173,26 @@ public class StaticExchangeEvaluator {
     Alliance side = defendingSide;
 
     while (true) {
-      final int attackerSquare = leastValuableAttacker(board, targetSquare, available,
-              initialAttackers, revealed, revealedCount, side);
+      int attackerSquare = -1;
+      Piece.PieceType attackerType = null;
+      for (final Piece.PieceType type : TYPES_BY_VALUE) {
+        final long candidates = attackers & board.getPieces(side, type);
+        if (candidates != 0L) {
+          attackerSquare = Long.numberOfTrailingZeros(candidates);
+          attackerType = type;
+          break;
+        }
+      }
       if (attackerSquare < 0) {
         break;
       }
 
-      available &= ~(1L << attackerSquare);
-      final int revealedSquare = revealedBehind(board, targetSquare, attackerSquare);
-      if (revealedSquare >= 0) {
-        available |= 1L << revealedSquare;
-        if (revealed == null) {
-          revealed = new int[MAX_PIECES];
-        }
-        revealed[revealedCount++] = revealedSquare;
+      occupancy &= ~(1L << attackerSquare);
+      if (attackerType != Piece.PieceType.KNIGHT) {
+        attackers |= slidersThrough(targetSquare, attackerSquare, occupancy, diagonalSliders,
+                orthogonalSliders);
       }
+      attackers &= occupancy;
 
       if (side == defendingSide) {
         balance -= movedValue;
@@ -217,7 +207,7 @@ public class StaticExchangeEvaluator {
           return lower;
         }
       }
-      movedValue = getPieceValue(board.getPiece(attackerSquare).getPieceType());
+      movedValue = getPieceValue(attackerType);
       side = side.isWhite() ? Alliance.BLACK : Alliance.WHITE;
     }
 
@@ -225,99 +215,22 @@ public class StaticExchangeEvaluator {
   }
 
   /**
-   * Returns the slider that bears on the target square once the piece on the vacated square has
-   * captured, if there is one. The vacated square must hold the nearest piece to the target
-   * square on its queen line. The next piece beyond it on that line qualifies when it is a queen,
-   * a rook on a rank or file, or a bishop on a diagonal.
-   *
-   * @param board The current chess board state.
-   * @param targetSquare The square the exchange takes place on.
-   * @param vacatedSquare The square of the piece that has just captured.
-   * @return The square of the revealed slider, or -1 if none is revealed.
-   */
-  private int revealedBehind(final Board board, final int targetSquare, final int vacatedSquare) {
-    final int beyond = AttackDetector.nearestBeyond(targetSquare, vacatedSquare, board.getOccupancy());
-    if (beyond < 0) {
-      return -1;
-    }
-    final Piece.PieceType type = board.getPiece(beyond).getPieceType();
-    final boolean orthogonal = AttackDetector.onOrthogonalLine(targetSquare, vacatedSquare);
-    return type == Piece.PieceType.QUEEN ||
-            type == (orthogonal ? Piece.PieceType.ROOK : Piece.PieceType.BISHOP) ? beyond : -1;
-  }
-
-  /**
-   * Finds the least valuable attacker of the given alliance still available. Of several of the
-   * same type, the one found first is returned.
-   *
-   * @param board The current chess board state.
-   * @param targetSquare The square the exchange takes place on.
-   * @param available The squares of the attackers still available, as one bit per tile.
-   * @param initialAttackers The squares of the attackers present at the start, as one bit per tile.
-   * @param revealed The squares of the revealed sliders, in the order they were revealed, or null
-   *                 if revealedCount is zero.
-   * @param revealedCount The number of entries of revealed in use.
-   * @param side The alliance of the attacking side.
-   * @return The square of the least valuable available attacker of that alliance, or -1 if there
-   *         is none.
-   */
-  private int leastValuableAttacker(final Board board, final int targetSquare,
-                                    final long available, final long initialAttackers,
-                                    final int[] revealed, final int revealedCount,
-                                    final Alliance side) {
-    for (final Piece.PieceType type : TYPES_BY_VALUE) {
-      final long candidates = available & board.getPieces(side, type);
-      if (candidates == 0L) {
-        continue;
-      }
-      if ((candidates & (candidates - 1)) == 0L) {
-        return Long.numberOfTrailingZeros(candidates);
-      }
-      final long initialCandidates = candidates & initialAttackers;
-      if (initialCandidates != 0L) {
-        int first = -1;
-        int firstPosition = Integer.MAX_VALUE;
-        for (long remaining = initialCandidates; remaining != 0L; remaining &= remaining - 1) {
-          final int square = Long.numberOfTrailingZeros(remaining);
-          final int position = listPosition(targetSquare, square, type);
-          if (position < firstPosition) {
-            firstPosition = position;
-            first = square;
-          }
-        }
-        return first;
-      }
-      for (int index = 0; index < revealedCount; index++) {
-        if ((candidates & (1L << revealed[index])) != 0L) {
-          return revealed[index];
-        }
-      }
-    }
-    return -1;
-  }
-
-  /**
-   * Returns the position an attacker present at the start of an exchange takes in the order the
-   * attackers are found: a piece on a queen line from the target square by the position of that
-   * line in {@link #LINE_OFFSETS}, and a knight after every line, by its square.
+   * Returns the sliders that bear on the target square along the line through the given square,
+   * given the occupancy. The result can include sliders that already bore on the target square.
    *
    * @param targetSquare The square the exchange takes place on.
-   * @param square The square of the attacker.
-   * @param type The type of the attacker.
-   * @return The attacker's position in the order.
+   * @param vacatedSquare The square a piece has just left.
+   * @param occupancy The occupied squares, as one bit per tile.
+   * @param diagonalSliders The bishops and queens of both alliances, as one bit per tile.
+   * @param orthogonalSliders The rooks and queens of both alliances, as one bit per tile.
+   * @return The squares of the sliders, as one bit per tile.
    */
-  private static int listPosition(final int targetSquare, final int square, final Piece.PieceType type) {
-    if (type == Piece.PieceType.KNIGHT) {
-      return KNIGHT_POSITIONS + square;
-    }
-    final int offset = 8 * Integer.signum(square / 8 - targetSquare / 8) +
-            Integer.signum(square % 8 - targetSquare % 8);
-    for (int position = 0; position < LINE_OFFSETS.length; position++) {
-      if (LINE_OFFSETS[position] == offset) {
-        return position;
-      }
-    }
-    throw new IllegalStateException("Square " + square + " is not on a queen line from " + targetSquare + ".");
+  private static long slidersThrough(final int targetSquare, final int vacatedSquare,
+                                     final long occupancy, final long diagonalSliders,
+                                     final long orthogonalSliders) {
+    return AttackDetector.onOrthogonalLine(targetSquare, vacatedSquare)
+            ? AttackDetector.rookAttacks(targetSquare, occupancy) & orthogonalSliders
+            : AttackDetector.bishopAttacks(targetSquare, occupancy) & diagonalSliders;
   }
 
   /**

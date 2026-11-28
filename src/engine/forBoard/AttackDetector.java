@@ -78,13 +78,6 @@ public final class AttackDetector {
   private static final long[] DIAGONAL_LINES = computeLines(DIAGONAL_RAYS);
 
   /**
-   * The squares beyond a second square on the queen line leading out of a first square through
-   * it, indexed by first square and then second square, as one bit per tile. Empty when the two
-   * squares share no queen line.
-   */
-  private static final long[][] BEYOND = computeBeyond();
-
-  /**
    * The squares whose occupancy decides which squares a rook on each square attacks, being its
    * rays without the square at the far end of each, indexed by square.
    */
@@ -427,25 +420,6 @@ public final class AttackDetector {
   }
 
   /**
-   * Returns the nearest occupied square beyond the given square on the queen line leading out of
-   * the origin square through it.
-   *
-   * @param origin The square the line leads out of.
-   * @param through The square on the line beyond which to look.
-   * @param occupancy The occupied squares, as one bit per tile.
-   * @return The nearest occupied square beyond {@code through}, or -1 if there is none or the two
-   *         squares share no queen line.
-   */
-  public static int nearestBeyond(final int origin, final int through, final long occupancy) {
-    final long beyond = BEYOND[origin][through] & occupancy;
-    if (beyond == 0L) {
-      return -1;
-    }
-    return through < origin ?
-            63 - Long.numberOfLeadingZeros(beyond) : Long.numberOfTrailingZeros(beyond);
-  }
-
-  /**
    * Determines whether the two squares share a rank or a file.
    *
    * @param origin One square.
@@ -633,28 +607,6 @@ public final class AttackDetector {
       }
     }
     return lines;
-  }
-
-  /**
-   * Computes, for every pair of squares on a common queen line, the squares on that line beyond
-   * the second square as seen from the first.
-   *
-   * @return The squares beyond, indexed by first square and then second square, as one bit per
-   *         tile.
-   */
-  private static long[][] computeBeyond() {
-    final long[][] beyond = new long[BoardUtils.NUM_TILES][BoardUtils.NUM_TILES];
-    for (final long[][] rays : new long[][][] { ORTHOGONAL_RAYS, DIAGONAL_RAYS }) {
-      for (int origin = 0; origin < BoardUtils.NUM_TILES; origin++) {
-        for (int direction = 0; direction < rays[origin].length; direction++) {
-          for (long remaining = rays[origin][direction]; remaining != 0L; remaining &= remaining - 1) {
-            final int through = Long.numberOfTrailingZeros(remaining);
-            beyond[origin][through] = rays[through][direction];
-          }
-        }
-      }
-    }
-    return beyond;
   }
 
   /**
