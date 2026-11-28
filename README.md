@@ -2,7 +2,7 @@
 
 A chess engine written in Java. It began as a STEM Academy capstone project at Essex High School
 between January 2023 and May 2025 and has been developed continuously since. The repository holds
-17,203 lines of Java and Javadoc across 49 source files and carries three front ends: a Swing
+17,991 lines of Java and Javadoc across 50 source files and carries three front ends: a Swing
 interface for playing the engine by hand, a UCI adapter that lets another program drive it, and a
 testing package that validates move generation, search, and evaluation. It also holds the PyTorch
 trainer for the engine's evaluation network.
@@ -71,6 +71,7 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | `match` | Compiles `SelfPlayMatch`. |
 | `stats` | Compiles `SearchStatisticsRun`. |
 | `datagen` | Compiles `TrainingDataRun`. |
+| `spsa` | Compiles `SpsaTuner`. |
 | `compare` | Plays one revision against another. Described under Validation Tooling. |
 | `all` | Every target above except `compare`. This is the default. |
 | `clean` | Removes `out/` and both jars, leaving the `jars/` cache alone. |
@@ -161,6 +162,18 @@ nodes a move by default, and reports what the search did in them: where its node
 each pruning and reduction fired, how well its moves were ordered, and how its iterations and
 aspiration windows behaved.
 
+**SpsaTuner** tunes the search constants that `Tunable` reads, by simultaneous perturbation
+stochastic approximation. Each iteration starts two engines from the UCI jar, one with every
+parameter raised by its perturbation size and one with every parameter lowered by it, passing the
+values as `-Dtune.NAME=value` system properties, plays one pair of games between them under a node
+limit, and moves each parameter towards the side that scored better. `tune/search.txt` lists the
+parameters with their bounds and step schedules. The values and totals are written to a state file
+after every pair, so a stopped run resumes where it left off.
+
+```
+java --add-modules jdk.incubator.vector -cp "out\spsa" engine.forTesting.SpsaTuner --params tune/search.txt --iterations 20000 --concurrency 14
+```
+
 ## Network Training
 
 The engine evaluates positions with a network trained on its own games.
@@ -205,7 +218,7 @@ into a virtual environment at the repository root.
 | `engine.forPlayer.forAI` | 4,170 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
 | `engine.forNetwork` | 718 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
 | `engine.forGUI` | 951 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
-| `engine.forTesting` | 6,284 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, and the search statistics and training data runs. |
+| `engine.forTesting` | 7,072 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
 | `engine.forUCI` | 484 | The UCI adapter. |
 
 Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `lib/` holds
