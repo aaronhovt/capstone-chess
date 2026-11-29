@@ -2,7 +2,7 @@
 
 A chess engine written in Java. It began as a STEM Academy capstone project at Essex High School
 between January 2023 and May 2025 and has been developed continuously since. The repository holds
-17,991 lines of Java and Javadoc across 50 source files and carries three front ends: a Swing
+18,016 lines of Java and Javadoc across 50 source files and carries three front ends: a Swing
 interface for playing the engine by hand, a UCI adapter that lets another program drive it, and a
 testing package that validates move generation, search, and evaluation. It also holds the PyTorch
 trainer for the engine's evaluation network.
@@ -215,7 +215,7 @@ into a virtual environment at the repository root.
 | `engine.forBoard` | 3,385 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
 | `engine.forPiece` | 765 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
 | `engine.forPlayer` | 344 | Per-colour move lists and check, mate, and castling state. |
-| `engine.forPlayer.forAI` | 4,170 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
+| `engine.forPlayer.forAI` | 4,195 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
 | `engine.forNetwork` | 718 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
 | `engine.forGUI` | 951 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
 | `engine.forTesting` | 7,072 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
