@@ -122,7 +122,7 @@ public class AlphaBeta implements MoveStrategy {
    * also keeps the score a packed ordering key subtracts from Integer.MAX_VALUE inside the 32 bits
    * that key reserves for it.
    */
-  private static final int HISTORY_MAX = 1 << 10;
+  private static final int HISTORY_MAX = Tunable.intValue("HISTORY_MAX", 1024);
 
   /**
    * The number of {@link #pieceDestinationOf piece and destination} indices: one for each colour,
@@ -316,13 +316,13 @@ public class AlphaBeta implements MoveStrategy {
   private static final int DEFAULT_TABLE_SIZE_MB = 256;
 
   /** The greatest remaining depth at which a node is pruned by reverse futility. */
-  private static final int FUTILITY_PRUNING_DEPTH = 5;
+  private static final int FUTILITY_PRUNING_DEPTH = Tunable.intValue("FUTILITY_PRUNING_DEPTH", 5);
 
   /** The futility pruning margin per ply of remaining depth. */
   private static final int FUTILITY_MARGIN = Tunable.intValue("FUTILITY_MARGIN", 63);
 
   /** The greatest remaining depth at which quiet moves late in the move order are pruned. */
-  private static final int LATE_MOVE_PRUNING_DEPTH = 3;
+  private static final int LATE_MOVE_PRUNING_DEPTH = Tunable.intValue("LATE_MOVE_PRUNING_DEPTH", 3);
 
   /**
    * The number of moves searched at a node, beyond the square of its remaining depth, after which
@@ -331,13 +331,14 @@ public class AlphaBeta implements MoveStrategy {
   private static final int LATE_MOVE_PRUNING_BASE = Tunable.intValue("LATE_MOVE_PRUNING_BASE", 3);
 
   /** The greatest remaining depth at which quiet moves are pruned by futility. */
-  private static final int QUIET_FUTILITY_DEPTH = 3;
+  private static final int QUIET_FUTILITY_DEPTH = Tunable.intValue("QUIET_FUTILITY_DEPTH", 3);
 
   /** The quiet move futility pruning margin per ply of remaining depth. */
   private static final int QUIET_FUTILITY_MARGIN = Tunable.intValue("QUIET_FUTILITY_MARGIN", 72);
 
   /** The greatest remaining depth at which quiet moves are pruned by static exchange score. */
-  private static final int QUIET_EXCHANGE_PRUNING_DEPTH = 8;
+  private static final int QUIET_EXCHANGE_PRUNING_DEPTH =
+          Tunable.intValue("QUIET_EXCHANGE_PRUNING_DEPTH", 8);
 
   /**
    * The material a quiet move may lose to the exchange on its destination square per ply of
@@ -346,7 +347,7 @@ public class AlphaBeta implements MoveStrategy {
   private static final int QUIET_EXCHANGE_MARGIN = Tunable.intValue("QUIET_EXCHANGE_MARGIN", 143);
 
   /** The least remaining depth at which a null move is searched. */
-  private static final int NULL_MOVE_DEPTH = 3;
+  private static final int NULL_MOVE_DEPTH = Tunable.intValue("NULL_MOVE_DEPTH", 3);
 
   /** The plies by which a null move's search is reduced at every depth. */
   private static final int NULL_MOVE_BASE_REDUCTION =
@@ -358,10 +359,11 @@ public class AlphaBeta implements MoveStrategy {
   private static final int NULL_MOVE_DEPTH_DIVISOR = Tunable.intValue("NULL_MOVE_DEPTH_DIVISOR", 3);
 
   /** The least remaining depth at which a null move cutoff is verified before it is taken. */
-  private static final int NULL_MOVE_VERIFICATION_DEPTH = 6;
+  private static final int NULL_MOVE_VERIFICATION_DEPTH =
+          Tunable.intValue("NULL_MOVE_VERIFICATION_DEPTH", 6);
 
   /** The least remaining depth at which a zero-window node tries ProbCut. */
-  private static final int PROBCUT_DEPTH = 5;
+  private static final int PROBCUT_DEPTH = Tunable.intValue("PROBCUT_DEPTH", 5);
 
   /**
    * The margin above beta that a capture's reduced search must reach for ProbCut to cut the node
@@ -370,34 +372,38 @@ public class AlphaBeta implements MoveStrategy {
   private static final double PROBCUT_MARGIN = Tunable.doubleValue("PROBCUT_MARGIN", 204);
 
   /** The plies by which ProbCut's search of a capture is shallower than the node's own search. */
-  private static final int PROBCUT_REDUCTION = 4;
+  private static final int PROBCUT_REDUCTION = Tunable.intValue("PROBCUT_REDUCTION", 4);
 
   /**
    * The most plies by which the depth of a transposition table entry may fall short of a node's
    * remaining depth for a table score below ProbCut's bound to stop the node from trying ProbCut.
    */
-  private static final int PROBCUT_TABLE_DEPTH_MARGIN = 3;
+  private static final int PROBCUT_TABLE_DEPTH_MARGIN =
+          Tunable.intValue("PROBCUT_TABLE_DEPTH_MARGIN", 3);
 
   /**
    * The least remaining depth at which an open-window node with no transposition table move is
    * searched one ply shallower.
    */
-  private static final int INTERNAL_REDUCTION_DEPTH = 5;
+  private static final int INTERNAL_REDUCTION_DEPTH =
+          Tunable.intValue("INTERNAL_REDUCTION_DEPTH", 5);
 
   /**
    * The least remaining depth at which a zero-window node with no transposition table move is
    * searched one ply shallower.
    */
-  private static final int ZERO_WINDOW_INTERNAL_REDUCTION_DEPTH = 6;
+  private static final int ZERO_WINDOW_INTERNAL_REDUCTION_DEPTH =
+          Tunable.intValue("ZERO_WINDOW_INTERNAL_REDUCTION_DEPTH", 6);
 
   /** The least remaining depth at which a node tests whether its table move is singular. */
-  private static final int SINGULAR_DEPTH = 8;
+  private static final int SINGULAR_DEPTH = Tunable.intValue("SINGULAR_DEPTH", 8);
 
   /**
    * The most plies by which the depth of a transposition table entry may fall short of a node's
    * remaining depth for the node to test whether the entry's move is singular.
    */
-  private static final int SINGULAR_TABLE_DEPTH_MARGIN = 3;
+  private static final int SINGULAR_TABLE_DEPTH_MARGIN =
+          Tunable.intValue("SINGULAR_TABLE_DEPTH_MARGIN", 3);
 
   /**
    * The margin per ply of remaining depth below the table score that every other move must fail
@@ -413,7 +419,7 @@ public class AlphaBeta implements MoveStrategy {
           Tunable.doubleValue("DOUBLE_EXTENSION_MARGIN", 27);
 
   /** The most moves on one search path that may be searched two plies deeper. */
-  private static final int MAX_DOUBLE_EXTENSIONS = 6;
+  private static final int MAX_DOUBLE_EXTENSIONS = Tunable.intValue("MAX_DOUBLE_EXTENSIONS", 6);
 
   /**
    * Whether the search counts what it does into the {@link SearchStatistics} of its thread, read
@@ -432,6 +438,18 @@ public class AlphaBeta implements MoveStrategy {
    * move reduction formula.
    */
   private static final double LMR_DIVISOR = Tunable.doubleValue("LMR_DIVISOR", 2.23);
+
+  /** The least remaining depth at which late moves are reduced. */
+  private static final int LATE_MOVE_REDUCTION_DEPTH =
+          Tunable.intValue("LATE_MOVE_REDUCTION_DEPTH", 3);
+
+  /** The number of moves a node searches before it reduces the moves after them. */
+  private static final int LATE_MOVE_REDUCTION_MOVES =
+          Tunable.intValue("LATE_MOVE_REDUCTION_MOVES", 4);
+
+  /** The quiet score above which a late quiet move is reduced one ply less. */
+  private static final int LATE_MOVE_REDUCTION_HISTORY_THRESHOLD =
+          Tunable.intValue("LATE_MOVE_REDUCTION_HISTORY_THRESHOLD", 0);
 
   /**
    * The late move reduction in plies, indexed by remaining depth and then by move number, each
@@ -477,6 +495,15 @@ public class AlphaBeta implements MoveStrategy {
 
   /** The static exchange evaluation threshold for pruning bad captures. */
   private static final int SEE_PRUNING_THRESHOLD = Tunable.intValue("SEE_PRUNING_THRESHOLD", -92);
+
+  /** The greatest remaining depth at which bad captures are pruned by static exchange score. */
+  private static final int SEE_PRUNING_DEPTH = Tunable.intValue("SEE_PRUNING_DEPTH", 2);
+
+  /**
+   * The number of moves a node searches before it prunes the bad captures after them by static
+   * exchange score.
+   */
+  private static final int SEE_PRUNING_MOVES = Tunable.intValue("SEE_PRUNING_MOVES", 2);
 
   /** The low bits of a packed quiescence ordering key that hold the source index of a capture. */
   private static final long INDEX_MASK = (1L << 30) - 1;
@@ -2336,7 +2363,7 @@ public class AlphaBeta implements MoveStrategy {
         continue;
       }
       final boolean capture = MoveCode.isCapture(move);
-      if (capture && depth < 3 && movesSearched > 2 &&
+      if (capture && depth <= SEE_PRUNING_DEPTH && movesSearched > SEE_PRUNING_MOVES &&
               exchangeScoreOf(orderKey) < SEE_PRUNING_THRESHOLD) {
         if (COLLECT_STATISTICS) {
           statistics().exchangeSkip();
@@ -2419,7 +2446,8 @@ public class AlphaBeta implements MoveStrategy {
           currentValue = -negamax(state, board, newDepth, -beta, -currentAlpha, ply + 1, true);
         } else {
           int reduction = 0;
-          if (depth >= 3 && movesSearched >= 4 && !capture && !inCheckAtNode) {
+          if (depth >= LATE_MOVE_REDUCTION_DEPTH && movesSearched >= LATE_MOVE_REDUCTION_MOVES
+                  && !capture && !inCheckAtNode) {
             reduction = lateMoveReduction(depth, movesSearched + 1);
             // A move at a node whose quiet table move was singular is reduced one ply more.
             if (singularQuietTableMove) {
@@ -2428,13 +2456,15 @@ public class AlphaBeta implements MoveStrategy {
                 statistics().singularReductionIncreased();
               }
             }
-            // A quiet move with a positive quiet score, its history score plus its continuation
-            // history scores after the two moves before this node, is reduced one ply less. The
+            // A quiet move whose quiet score, its history score plus its continuation history
+            // scores after the two moves before this node, is above
+            // LATE_MOVE_REDUCTION_HISTORY_THRESHOLD is reduced one ply less. The
             // scores are read for the side that played the move and the piece it moved, both
             // captured before the move was made.
             if (reduction > 0 && historyOf(move, historySide) +
                     continuationOf(previous, movedPiece) +
-                    continuationOf(ownPrevious, movedPiece) > 0) {
+                    continuationOf(ownPrevious, movedPiece)
+                    > LATE_MOVE_REDUCTION_HISTORY_THRESHOLD) {
               reduction--;
             }
             // A move at an open-window node is reduced one ply less.
