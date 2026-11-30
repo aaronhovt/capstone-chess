@@ -122,7 +122,7 @@ public class AlphaBeta implements MoveStrategy {
    * also keeps the score a packed ordering key subtracts from Integer.MAX_VALUE inside the 32 bits
    * that key reserves for it.
    */
-  private static final int HISTORY_MAX = Tunable.intValue("HISTORY_MAX", 1024);
+  private static final int HISTORY_MAX = Tunable.intValue("HISTORY_MAX", 974);
 
   /**
    * The number of {@link #pieceDestinationOf piece and destination} indices: one for each colour,
@@ -316,25 +316,25 @@ public class AlphaBeta implements MoveStrategy {
   private static final int DEFAULT_TABLE_SIZE_MB = 256;
 
   /** The greatest remaining depth at which a node is pruned by reverse futility. */
-  private static final int FUTILITY_PRUNING_DEPTH = Tunable.intValue("FUTILITY_PRUNING_DEPTH", 5);
+  private static final int FUTILITY_PRUNING_DEPTH = Tunable.intValue("FUTILITY_PRUNING_DEPTH", 6);
 
   /** The futility pruning margin per ply of remaining depth. */
-  private static final int FUTILITY_MARGIN = Tunable.intValue("FUTILITY_MARGIN", 63);
+  private static final int FUTILITY_MARGIN = Tunable.intValue("FUTILITY_MARGIN", 54);
 
   /** The greatest remaining depth at which quiet moves late in the move order are pruned. */
-  private static final int LATE_MOVE_PRUNING_DEPTH = Tunable.intValue("LATE_MOVE_PRUNING_DEPTH", 3);
+  private static final int LATE_MOVE_PRUNING_DEPTH = Tunable.intValue("LATE_MOVE_PRUNING_DEPTH", 4);
 
   /**
    * The number of moves searched at a node, beyond the square of its remaining depth, after which
    * late move pruning skips its quiet moves.
    */
-  private static final int LATE_MOVE_PRUNING_BASE = Tunable.intValue("LATE_MOVE_PRUNING_BASE", 3);
+  private static final int LATE_MOVE_PRUNING_BASE = Tunable.intValue("LATE_MOVE_PRUNING_BASE", 2);
 
   /** The greatest remaining depth at which quiet moves are pruned by futility. */
-  private static final int QUIET_FUTILITY_DEPTH = Tunable.intValue("QUIET_FUTILITY_DEPTH", 3);
+  private static final int QUIET_FUTILITY_DEPTH = Tunable.intValue("QUIET_FUTILITY_DEPTH", 6);
 
   /** The quiet move futility pruning margin per ply of remaining depth. */
-  private static final int QUIET_FUTILITY_MARGIN = Tunable.intValue("QUIET_FUTILITY_MARGIN", 72);
+  private static final int QUIET_FUTILITY_MARGIN = Tunable.intValue("QUIET_FUTILITY_MARGIN", 61);
 
   /** The greatest remaining depth at which quiet moves are pruned by static exchange score. */
   private static final int QUIET_EXCHANGE_PRUNING_DEPTH =
@@ -344,14 +344,14 @@ public class AlphaBeta implements MoveStrategy {
    * The material a quiet move may lose to the exchange on its destination square per ply of
    * remaining depth before it is pruned, in the evaluation network's centipawns.
    */
-  private static final int QUIET_EXCHANGE_MARGIN = Tunable.intValue("QUIET_EXCHANGE_MARGIN", 143);
+  private static final int QUIET_EXCHANGE_MARGIN = Tunable.intValue("QUIET_EXCHANGE_MARGIN", 138);
 
   /** The least remaining depth at which a null move is searched. */
   private static final int NULL_MOVE_DEPTH = Tunable.intValue("NULL_MOVE_DEPTH", 3);
 
   /** The plies by which a null move's search is reduced at every depth. */
   private static final int NULL_MOVE_BASE_REDUCTION =
-          Tunable.intValue("NULL_MOVE_BASE_REDUCTION", 4);
+          Tunable.intValue("NULL_MOVE_BASE_REDUCTION", 3);
 
   /**
    * The plies of remaining depth for each further ply by which a null move's search is reduced.
@@ -360,7 +360,7 @@ public class AlphaBeta implements MoveStrategy {
 
   /** The least remaining depth at which a null move cutoff is verified before it is taken. */
   private static final int NULL_MOVE_VERIFICATION_DEPTH =
-          Tunable.intValue("NULL_MOVE_VERIFICATION_DEPTH", 6);
+          Tunable.intValue("NULL_MOVE_VERIFICATION_DEPTH", 7);
 
   /** The least remaining depth at which a zero-window node tries ProbCut. */
   private static final int PROBCUT_DEPTH = Tunable.intValue("PROBCUT_DEPTH", 5);
@@ -369,10 +369,10 @@ public class AlphaBeta implements MoveStrategy {
    * The margin above beta that a capture's reduced search must reach for ProbCut to cut the node
    * off, in the evaluation network's centipawns.
    */
-  private static final double PROBCUT_MARGIN = Tunable.doubleValue("PROBCUT_MARGIN", 204);
+  private static final double PROBCUT_MARGIN = Tunable.doubleValue("PROBCUT_MARGIN", 216);
 
   /** The plies by which ProbCut's search of a capture is shallower than the node's own search. */
-  private static final int PROBCUT_REDUCTION = Tunable.intValue("PROBCUT_REDUCTION", 4);
+  private static final int PROBCUT_REDUCTION = Tunable.intValue("PROBCUT_REDUCTION", 2);
 
   /**
    * The most plies by which the depth of a transposition table entry may fall short of a node's
@@ -396,20 +396,20 @@ public class AlphaBeta implements MoveStrategy {
           Tunable.intValue("ZERO_WINDOW_INTERNAL_REDUCTION_DEPTH", 6);
 
   /** The least remaining depth at which a node tests whether its table move is singular. */
-  private static final int SINGULAR_DEPTH = Tunable.intValue("SINGULAR_DEPTH", 8);
+  private static final int SINGULAR_DEPTH = Tunable.intValue("SINGULAR_DEPTH", 6);
 
   /**
    * The most plies by which the depth of a transposition table entry may fall short of a node's
    * remaining depth for the node to test whether the entry's move is singular.
    */
   private static final int SINGULAR_TABLE_DEPTH_MARGIN =
-          Tunable.intValue("SINGULAR_TABLE_DEPTH_MARGIN", 3);
+          Tunable.intValue("SINGULAR_TABLE_DEPTH_MARGIN", 4);
 
   /**
    * The margin per ply of remaining depth below the table score that every other move must fail
    * to reach for the table move to be singular.
    */
-  private static final double SINGULAR_MARGIN = Tunable.doubleValue("SINGULAR_MARGIN", 2.6);
+  private static final double SINGULAR_MARGIN = Tunable.doubleValue("SINGULAR_MARGIN", 2.4);
 
   /**
    * The margin below the singular test's bound that every other move must also fail to reach for
@@ -419,7 +419,7 @@ public class AlphaBeta implements MoveStrategy {
           Tunable.doubleValue("DOUBLE_EXTENSION_MARGIN", 27);
 
   /** The most moves on one search path that may be searched two plies deeper. */
-  private static final int MAX_DOUBLE_EXTENSIONS = Tunable.intValue("MAX_DOUBLE_EXTENSIONS", 6);
+  private static final int MAX_DOUBLE_EXTENSIONS = Tunable.intValue("MAX_DOUBLE_EXTENSIONS", 5);
 
   /**
    * Whether the search counts what it does into the {@link SearchStatistics} of its thread, read
@@ -431,13 +431,13 @@ public class AlphaBeta implements MoveStrategy {
   private static final double ZERO_WINDOW = 0.1;
 
   /** The constant term of the late move reduction formula, in plies. */
-  private static final double LMR_BASE = Tunable.doubleValue("LMR_BASE", 0.77);
+  private static final double LMR_BASE = Tunable.doubleValue("LMR_BASE", 0.76);
 
   /**
    * The divisor of the product of the logarithms of remaining depth and move number in the late
    * move reduction formula.
    */
-  private static final double LMR_DIVISOR = Tunable.doubleValue("LMR_DIVISOR", 2.23);
+  private static final double LMR_DIVISOR = Tunable.doubleValue("LMR_DIVISOR", 2.13);
 
   /** The least remaining depth at which late moves are reduced. */
   private static final int LATE_MOVE_REDUCTION_DEPTH =
@@ -449,7 +449,7 @@ public class AlphaBeta implements MoveStrategy {
 
   /** The quiet score above which a late quiet move is reduced one ply less. */
   private static final int LATE_MOVE_REDUCTION_HISTORY_THRESHOLD =
-          Tunable.intValue("LATE_MOVE_REDUCTION_HISTORY_THRESHOLD", 0);
+          Tunable.intValue("LATE_MOVE_REDUCTION_HISTORY_THRESHOLD", 28);
 
   /**
    * The late move reduction in plies, indexed by remaining depth and then by move number, each
@@ -471,39 +471,39 @@ public class AlphaBeta implements MoveStrategy {
    * capture can raise the score of a quiescence node past its bound.
    */
   private static final double PAWN_CAPTURE_DELTA_MARGIN =
-          Tunable.doubleValue("PAWN_CAPTURE_DELTA_MARGIN", 41);
+          Tunable.doubleValue("PAWN_CAPTURE_DELTA_MARGIN", 45);
 
   /**
    * The margin added to the static exchange score of a knight or bishop capture when testing
    * whether the capture can raise the score of a quiescence node past its bound.
    */
   private static final double MINOR_CAPTURE_DELTA_MARGIN =
-          Tunable.doubleValue("MINOR_CAPTURE_DELTA_MARGIN", -25);
+          Tunable.doubleValue("MINOR_CAPTURE_DELTA_MARGIN", -23);
 
   /**
    * The margin added to the static exchange score of a rook capture when testing whether the
    * capture can raise the score of a quiescence node past its bound.
    */
   private static final double ROOK_CAPTURE_DELTA_MARGIN =
-          Tunable.doubleValue("ROOK_CAPTURE_DELTA_MARGIN", -43);
+          Tunable.doubleValue("ROOK_CAPTURE_DELTA_MARGIN", -40);
 
   /** The evaluation margin for razoring pruning technique. */
-  private static final double RAZOR_MARGIN = Tunable.doubleValue("RAZOR_MARGIN", 152);
+  private static final double RAZOR_MARGIN = Tunable.doubleValue("RAZOR_MARGIN", 159);
 
   /** The starting half-width of the aspiration window at the root. */
-  private static final double ASPIRATION_WINDOW = Tunable.doubleValue("ASPIRATION_WINDOW", 38);
+  private static final double ASPIRATION_WINDOW = Tunable.doubleValue("ASPIRATION_WINDOW", 42);
 
   /** The static exchange evaluation threshold for pruning bad captures. */
-  private static final int SEE_PRUNING_THRESHOLD = Tunable.intValue("SEE_PRUNING_THRESHOLD", -92);
+  private static final int SEE_PRUNING_THRESHOLD = Tunable.intValue("SEE_PRUNING_THRESHOLD", -96);
 
   /** The greatest remaining depth at which bad captures are pruned by static exchange score. */
-  private static final int SEE_PRUNING_DEPTH = Tunable.intValue("SEE_PRUNING_DEPTH", 2);
+  private static final int SEE_PRUNING_DEPTH = Tunable.intValue("SEE_PRUNING_DEPTH", 3);
 
   /**
    * The number of moves a node searches before it prunes the bad captures after them by static
    * exchange score.
    */
-  private static final int SEE_PRUNING_MOVES = Tunable.intValue("SEE_PRUNING_MOVES", 2);
+  private static final int SEE_PRUNING_MOVES = Tunable.intValue("SEE_PRUNING_MOVES", 0);
 
   /** The low bits of a packed quiescence ordering key that hold the source index of a capture. */
   private static final long INDEX_MASK = (1L << 30) - 1;
