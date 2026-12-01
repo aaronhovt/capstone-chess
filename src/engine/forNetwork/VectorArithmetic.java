@@ -8,8 +8,8 @@ import jdk.incubator.vector.VectorShape;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * The VectorArithmetic class holds the accumulator and evaluation loops of {@link Network},
- * written with the Vector API. Every array it is given must hold a multiple of {@link #LANES}
+ * The accumulator and evaluation loops of {@link Network}, written with the Vector API. Every
+ * array it is given must hold a multiple of {@link #LANES}
  * values, and short arithmetic wraps, so the caller must guarantee that every accumulator value
  * written fits in a short.
  * <p>
@@ -19,7 +19,7 @@ import jdk.incubator.vector.VectorSpecies;
  */
 final class VectorArithmetic {
 
-  /** The vector shape of short values used for accumulators and feature weights. */
+  /** The species of short vector, the platform's preferred, used for accumulators and weights. */
   private static final VectorSpecies<Short> SHORTS = ShortVector.SPECIES_PREFERRED;
 
   /**
@@ -42,6 +42,7 @@ final class VectorArithmetic {
   /** The number of int values in one half of a short vector. */
   private static final int HALF = INTS.length();
 
+  /** Prevents instantiation. */
   private VectorArithmetic() {
   }
 

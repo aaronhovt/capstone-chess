@@ -13,7 +13,7 @@
  * {@link engine.forNetwork.Network} reproduces exactly.
  * <p>
  * The arithmetic in {@link engine.forNetwork.VectorArithmetic} uses the incubator module
- * {@value engine.forNetwork.VectorModule#NAME}. {@link engine.forNetwork.VectorModule} tells whether
- * that module is present and starts a program again with it when it is not.
+ * {@value engine.forNetwork.VectorModule#NAME}. {@link engine.forNetwork.VectorModule} tells
+ * whether that module is present and starts a program again with it when it is not.
  */
 package engine.forNetwork;
