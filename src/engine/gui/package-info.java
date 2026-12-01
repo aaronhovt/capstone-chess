@@ -9,9 +9,10 @@
  * on a background thread over a copy of the game's board; everything else runs on the event
  * dispatch thread.
  * <p>
- * The pieces are drawn from the SVG images in {@code art/simple}, one file per piece, rendered with
- * Apache Batik. The images are read as files relative to the working directory, so the window must
- * be started from the repository root; a piece whose image cannot be read is not drawn. The Batik
- * jars in {@code lib} are needed to compile and run this package and nothing else.
+ * The pieces are drawn from the SVG images in {@code art/simple}, one file per piece, which are read
+ * into shapes and drawn at the size of a square, so they stay sharp at any window size and display
+ * scale. Each image is read from the classpath, where the build packages it, or else from the
+ * working directory; a piece whose image cannot be read is not drawn. The package needs nothing
+ * beyond the JDK.
  */
 package engine.gui;
