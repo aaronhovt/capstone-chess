@@ -341,7 +341,7 @@ public final class SpsaTuner {
    * @param minusEngine The engine holding the lowered values.
    * @param limit What stops each search.
    * @return The games won by the engine holding the raised values and by the engine holding the
-   *         lowered values, in that order, or null if a game failed.
+   *         lowered values, in that order, or {@code null} if a game failed.
    */
   private static int[] playPair(final Run run, final OpeningBook.Opening opening,
                               final EngineProcess plusEngine, final EngineProcess minusEngine,
@@ -602,7 +602,7 @@ public final class SpsaTuner {
     /** The drawn games. */
     private long draws;
 
-    /** What stopped the run, or null if nothing has. */
+    /** What stopped the run, or {@code null} if nothing has. */
     private volatile String failure;
 
     /**
@@ -766,7 +766,7 @@ public final class SpsaTuner {
     /**
      * Returns what stopped the run.
      *
-     * @return The reason, or null if nothing has stopped it.
+     * @return The reason, or {@code null} if nothing has stopped it.
      */
     String failure() {
       return failure;

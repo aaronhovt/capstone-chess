@@ -714,7 +714,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param move The packed move.
    * @param king The square of the moving side's king, as one bit per tile.
    * @param evasionTargets The {@link AttackDetector#evasionTargets} of the moving side.
-   * @return True if the move can answer the check, false if it cannot.
+   * @return {@code true} if the move can answer the check, {@code false} if it cannot.
    */
   private static boolean answersCheck(final int move, final long king,
                                       final long evasionTargets) {
@@ -1221,7 +1221,7 @@ public class AlphaBeta implements MoveStrategy {
    * noticed a little after it passes.
    *
    * @param stats The statistics of the calling thread, holding its limits and its node count.
-   * @return True if the search should be stopped.
+   * @return {@code true} if the search should be stopped.
    */
   private static boolean limitReached(final SearchStats stats) {
     if (stats.boardsEvaluated >= stats.nodeLimit) {
@@ -1468,7 +1468,7 @@ public class AlphaBeta implements MoveStrategy {
    * of the same colour, or the only minor pieces are two knights of one side.
    *
    * @param board The board position to judge.
-   * @return True if the position is scored as a draw on material.
+   * @return {@code true} if the position is scored as a draw on material.
    */
   private static boolean isDrawnByMaterial(final Board board) {
     if ((board.getPieces(Alliance.WHITE, Piece.PieceType.PAWN)
@@ -1689,7 +1689,7 @@ public class AlphaBeta implements MoveStrategy {
    * in a real game.
    *
    * @param board The board at the current node.
-   * @return True if the node is to be scored as a draw.
+   * @return {@code true} if the node is to be scored as a draw.
    */
   private static boolean isDrawnByRule(final Board board) {
     if (board.getTransitionMove() == Move.nullMove()) {
@@ -1732,7 +1732,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param orderKeys The ply's ordering key buffer.
    * @param evasionTargets The {@link AttackDetector#evasionTargets} of the side to move when it is
    *                       in check, and {@link #ANY_SQUARE} when it is not.
-   * @return True if the move was written, false if it was not.
+   * @return {@code true} if the move was written, {@code false} if it was not.
    */
   private static boolean placeTableMove(final Board board, final short moveCode,
                                         final int[] generated, final long[] orderKeys,
@@ -1830,7 +1830,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param depth The remaining search depth at the node.
    * @param movesSearched The number of legal moves already searched at the node.
    * @param inCheckAtNode Whether the side to move at the node is in check.
-   * @return true if the move may be skipped unless it gives check.
+   * @return {@code true} if the move may be skipped unless it gives check.
    */
   private static boolean isLateMovePrunable(final int move, final int depth,
                                             final int movesSearched, final boolean inCheckAtNode) {
@@ -1855,7 +1855,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param inCheckAtNode Whether the side to move at the node is in check.
    * @param shortfall How far the static score of the node falls short of the bound the side to
    *                  move must pass, positive when it falls short.
-   * @return true if the move may be skipped unless it gives check.
+   * @return {@code true} if the move may be skipped unless it gives check.
    */
   private static boolean isFutileQuietMove(final int move, final int depth,
                                            final int movesSearched, final boolean inCheckAtNode,
@@ -1881,7 +1881,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param beta The beta bound of the node, as narrowed by the transposition table.
    * @param currentAlpha The best score found so far at the node, or alpha if none is better.
    * @param staticEval The static evaluation of the node.
-   * @return True if every quiet move that does not give check is skipped from here on.
+   * @return {@code true} if every quiet move that does not give check is skipped from here on.
    */
   private static boolean quietMovesPrunedFromHere(final int depth, final int movesSearched,
                                                   final boolean inCheckAtNode, final double alpha,
@@ -1905,7 +1905,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param movesSearched The number of legal moves already searched at the node.
    * @param currentAlpha The best score found so far at the node, or alpha if none is better.
    * @param staticEval The static evaluation of the node.
-   * @return True if those moves are futile.
+   * @return {@code true} if those moves are futile.
    */
   private static boolean isFutileNode(final int depth, final int movesSearched,
                                       final double currentAlpha, final double staticEval) {
@@ -1922,7 +1922,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param depth The remaining search depth at the node.
    * @param movesSearched The number of legal moves already searched at the node.
    * @param alpha The alpha bound of the node, as narrowed by the transposition table.
-   * @return True if late move pruning skips those moves.
+   * @return {@code true} if late move pruning skips those moves.
    */
   private static boolean lateMovePruningActive(final int depth, final int movesSearched,
                                                final double alpha) {
@@ -1975,7 +1975,7 @@ public class AlphaBeta implements MoveStrategy {
    *              node in check.
    * @param ply The ply of the node.
    * @param staticEval The static evaluation of the node, not NaN.
-   * @return true if the node is improving.
+   * @return {@code true} if the node is improving.
    */
   private static boolean isImproving(final double[] evals, final int ply,
                                      final double staticEval) {
@@ -2027,7 +2027,7 @@ public class AlphaBeta implements MoveStrategy {
    * @param board The board in the position after the move.
    * @param move The packed move just made.
    * @param testedOrigins The origins {@link #testedOrigins} returned before the move.
-   * @return True if the side that made the move is in check, false otherwise.
+   * @return {@code true} if the side that made the move is in check, {@code false} otherwise.
    */
   private static boolean moverInCheck(final Board board, final int move,
                                       final long testedOrigins) {
@@ -2891,7 +2891,8 @@ public class AlphaBeta implements MoveStrategy {
    *
    * @param board The current board.
    * @param alliance The alliance of the player to check for non-pawn material.
-   * @return True if the player has pieces other than pawns and king, false otherwise.
+   * @return {@code true} if the player has pieces other than pawns and king, {@code false}
+   *     otherwise.
    */
   private boolean hasNonPawnMaterial(final Board board, final Alliance alliance) {
     return (board.getOccupancy(alliance) & ~board.getPieces(alliance, Piece.PieceType.PAWN)
@@ -3235,7 +3236,8 @@ public class AlphaBeta implements MoveStrategy {
      * Retrieves a transposition table entry for the given board hash.
      *
      * @param zobristHash The Zobrist hash of the board position.
-     * @return A new entry holding the values of the matching slot, or null if no slot matches.
+     * @return A new entry holding the values of the matching slot, or {@code null} if no slot
+     *     matches.
      */
     public TranspositionTable.Entry get(long zobristHash) {
       int index = (int) (zobristHash & mask) & ~1;
@@ -3249,8 +3251,8 @@ public class AlphaBeta implements MoveStrategy {
      *
      * @param slot The index of the slot to read.
      * @param zobristHash The Zobrist hash of the board position.
-     * @return A new entry holding the slot's values, or null if the slot does not hold the key
-     *         or the key is zero.
+     * @return A new entry holding the slot's values, or {@code null} if the slot does not hold the
+     *         key or the key is zero.
      */
     private TranspositionTable.Entry entryAt(final int slot, final long zobristHash) {
       final int base = baseOf(slot);

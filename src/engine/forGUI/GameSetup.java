@@ -105,7 +105,7 @@ final class GameSetup extends JDialog {
    * Returns whether the computer plays the given player's side.
    *
    * @param player The player.
-   * @return True if the computer plays that side, false if a human does.
+   * @return {@code true} if the computer plays that side, {@code false} if a human does.
    */
   boolean isAIPlayer(final Player player) {
     return player.getAlliance() == Alliance.WHITE ? this.whiteIsComputer : this.blackIsComputer;

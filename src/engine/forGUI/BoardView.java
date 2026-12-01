@@ -82,7 +82,7 @@ final class BoardView extends JComponent {
    */
   private static final Map<String, BufferedImage> PIECE_IMAGES = new HashMap<>();
 
-  /** The position shown, or null before the first one is given. */
+  /** The position shown, or {@code null} before the first one is given. */
   private Board board;
 
   /** The square outlined as selected, or -1. */
@@ -121,7 +121,7 @@ final class BoardView extends JComponent {
    *
    * @param position The position to show.
    * @param selected The square to outline as selected, or -1 for none.
-   * @param engineMove The computer's last move, whose squares are marked, or null for none.
+   * @param engineMove The computer's last move, whose squares are marked, or {@code null} for none.
    */
   void drawBoard(final Board position, final int selected, final Move engineMove) {
     SwingUtilities.invokeLater(() -> {
@@ -224,7 +224,7 @@ final class BoardView extends JComponent {
    * needed.
    *
    * @param piece The piece.
-   * @return The image, or null if the file could not be rendered.
+   * @return The image, or {@code null} if the file could not be rendered.
    */
   private static BufferedImage pieceImage(final Piece piece) {
     final String path = PIECE_IMAGE_DIRECTORY + piece.getPieceAllegiance().toString().charAt(0) +

@@ -8,7 +8,7 @@ import java.io.PrintWriter;
  * aspiration windows behave. Each search thread counts into its own set of counters, which the
  * caller collects with {@link #takeCurrent()} and merges with {@link #addTo(SearchStatistics)}.
  * <p>
- * Nothing is counted unless the system property {@value #PROPERTY} is set to true before
+ * Nothing is counted unless the system property {@value #PROPERTY} is set to {@code true} before
  * {@link AlphaBeta} is first used, since the search reads it once when that class is loaded.
  * <p>
  * Remaining depths are counted in buckets from zero to {@value #DEPTH_BUCKETS} less one, and a
@@ -17,7 +17,7 @@ import java.io.PrintWriter;
  */
 public final class SearchStatistics {
 
-  /** The system property that turns counting on when it is set to true. */
+  /** The system property that turns counting on when it is set to {@code true}. */
   public static final String PROPERTY = "engine.searchStatistics";
 
   /** The number of remaining depth buckets. */
@@ -163,7 +163,7 @@ public final class SearchStatistics {
    * Returns whether the search counts into these statistics, which is fixed when
    * {@link AlphaBeta} is loaded. Calling this loads that class if it is not yet loaded.
    *
-   * @return True if the search counts.
+   * @return {@code true} if the search counts.
    */
   public static boolean isCollecting() {
     return AlphaBeta.COLLECT_STATISTICS;
@@ -242,8 +242,8 @@ public final class SearchStatistics {
    * Counts one attempt at an iteration searched with an aspiration window.
    *
    * @param nodes The nodes the attempt searched.
-   * @param failedLow True if the root score fell at or below the window.
-   * @param failedHigh True if the root score rose to or above the window.
+   * @param failedLow {@code true} if the root score fell at or below the window.
+   * @param failedHigh {@code true} if the root score rose to or above the window.
    */
   void aspirationAttempt(final long nodes, final boolean failedLow, final boolean failedHigh) {
     this.aspirationNodes += nodes;
@@ -316,7 +316,7 @@ public final class SearchStatistics {
   /**
    * Counts a null move cutoff checked by a verification search.
    *
-   * @param overturned True if the verification search did not confirm the cutoff.
+   * @param overturned {@code true} if the verification search did not confirm the cutoff.
    */
   void verification(final boolean overturned) {
     this.verifications++;
@@ -329,8 +329,8 @@ public final class SearchStatistics {
    * Counts a main search node that reached its moves.
    *
    * @param depth The remaining depth of the node before any internal reduction.
-   * @param openWindow True if the node has an open window.
-   * @param tableMove True if the node has a transposition table move.
+   * @param openWindow {@code true} if the node has an open window.
+   * @param tableMove {@code true} if the node has a transposition table move.
    */
   void movesReached(final int depth, final boolean openWindow, final boolean tableMove) {
     final int bucket = bucketOf(depth);
@@ -422,7 +422,7 @@ public final class SearchStatistics {
   /**
    * Counts a move searched against a zero window after the first move of a node.
    *
-   * @param reduced True if the search was reduced.
+   * @param reduced {@code true} if the search was reduced.
    */
   void zeroWindowSearch(final boolean reduced) {
     this.zeroWindowSearches++;

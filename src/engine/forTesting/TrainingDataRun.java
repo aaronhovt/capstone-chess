@@ -231,7 +231,7 @@ public final class TrainingDataRun {
    * @param resignPlies The number of consecutive plies at the resign score that end the game as a
    *                    win.
    * @param tableSizeMB The transposition table size of each engine in megabytes.
-   * @return The lines of the game's recorded positions, or null if the game was discarded.
+   * @return The lines of the game's recorded positions, or {@code null} if the game was discarded.
    */
   private static List<String> playGame(final OpeningBook.Opening opening, final Random random,
                                        final int randomPlies, final long nodeLimit,
@@ -314,8 +314,8 @@ public final class TrainingDataRun {
    * insufficient material, the fifty move rule or threefold repetition.
    *
    * @param board The position to judge.
-   * @return The result from White's point of view, "1.0", "0.5" or "0.0", or null if the game has
-   *         not ended.
+   * @return The result from White's point of view, "1.0", "0.5" or "0.0", or {@code null} if the
+   *         game has not ended.
    */
   private static String resultOf(final Board board) {
     if (board.currentPlayer().isInCheckMate()) {
@@ -333,7 +333,7 @@ public final class TrainingDataRun {
    * that moved: in centipawns, or as the number of moves to a mate.
    *
    * @param score The score of the search, from White's point of view.
-   * @param whiteMoved True if White searched.
+   * @param whiteMoved {@code true} if White searched.
    * @return The reply the adjudicator judges, with no move and no depth.
    */
   private static EngineProcess.Reply replyOf(final double score, final boolean whiteMoved) {

@@ -86,7 +86,7 @@ public abstract class Piece {
   /**
    * Checks if it's the first move of the chess piece.
    *
-   * @return true if it's the first move, false otherwise.
+   * @return {@code true} if it's the first move, {@code false} otherwise.
    */
   public boolean isFirstMove() {
     return this.isFirstMove;
@@ -119,7 +119,7 @@ public abstract class Piece {
    * Overrides the `equals` method to compare two pieces for equality.
    *
    * @param other The object to compare with.
-   * @return true if the pieces are equal, false otherwise.
+   * @return {@code true} if the pieces are equal, {@code false} otherwise.
    */
   public boolean equals(final Object other) {
     if (this == other) {

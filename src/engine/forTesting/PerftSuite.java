@@ -165,7 +165,7 @@ public class PerftSuite {
    *
    * @param maxDepth The greatest depth to test, limited per position by the depths with known counts.
    * @param verifyHashes Whether to walk each position checking Zobrist hash consistency.
-   * @return True if every check passed, false otherwise.
+   * @return {@code true} if every check passed, {@code false} otherwise.
    */
   public static boolean run(final int maxDepth, final boolean verifyHashes) {
     return run(maxDepth, verifyHashes, false);
@@ -179,7 +179,7 @@ public class PerftSuite {
    * @param maxDepth The greatest depth to test, limited per position by the depths with known counts.
    * @param verifyHashes Whether to walk each position checking Zobrist hash consistency.
    * @param verifyMutation Whether to walk each position checking the copy and null move round trips.
-   * @return True if every check passed, false otherwise.
+   * @return {@code true} if every check passed, {@code false} otherwise.
    */
   public static boolean run(final int maxDepth, final boolean verifyHashes, final boolean verifyMutation) {
     return run(maxDepth, verifyHashes, verifyMutation, false);
@@ -193,7 +193,7 @@ public class PerftSuite {
    * @param verifyHashes Whether to walk each position checking incremental hashes.
    * @param verifyMutation Whether to walk each position checking the copy and null move round trips.
    * @param intMoves Whether to count with {@link Perft#perftInt} rather than {@link Perft#perft}.
-   * @return True if every check passed, false otherwise.
+   * @return {@code true} if every check passed, {@code false} otherwise.
    */
   public static boolean run(final int maxDepth, final boolean verifyHashes,
                             final boolean verifyMutation, final boolean intMoves) {
@@ -211,7 +211,7 @@ public class PerftSuite {
    * @param verifyFen Whether to walk each position checking the FEN writer and parser round trip.
    * @param verifyNetwork Whether to walk each position checking the network accumulators.
    * @param intMoves Whether to count with {@link Perft#perftInt} rather than {@link Perft#perft}.
-   * @return True if every check passed, false otherwise.
+   * @return {@code true} if every check passed, {@code false} otherwise.
    */
   public static boolean run(final int maxDepth, final boolean verifyHashes,
                             final boolean verifyMutation, final boolean verifyFen,
@@ -340,7 +340,7 @@ public class PerftSuite {
    * counts would reveal a fault in them.
    *
    * @param board The position from which to begin the walk.
-   * @return True if every position checked out, false otherwise.
+   * @return {@code true} if every position checked out, {@code false} otherwise.
    */
   private static boolean reportMutationConsistency(final Board board) {
     final String fault = Perft.findMutationDivergence(board, MUTATION_VERIFICATION_DEPTH);
@@ -359,7 +359,7 @@ public class PerftSuite {
    * {@link FenWriter} and {@link FenParser}, and reports the first position where it does not.
    *
    * @param board The position from which to begin the walk.
-   * @return True if every position checked out, false otherwise.
+   * @return {@code true} if every position checked out, {@code false} otherwise.
    */
   private static boolean reportFenConsistency(final Board board) {
     final String fault = Perft.findFenDivergence(board, FEN_VERIFICATION_DEPTH);
@@ -377,7 +377,7 @@ public class PerftSuite {
    * move equal those computed from its pieces, and reports the first position where they do not.
    *
    * @param board The position from which to begin the walk.
-   * @return True if every position checked out, false otherwise.
+   * @return {@code true} if every position checked out, {@code false} otherwise.
    */
   private static boolean reportNetworkConsistency(final Board board) {
     final String fault = Perft.findNetworkDivergence(board, NETWORK_VERIFICATION_DEPTH);

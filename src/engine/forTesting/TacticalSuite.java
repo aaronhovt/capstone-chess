@@ -280,7 +280,7 @@ public class TacticalSuite {
    *
    * @param depthOverride The depth to search every position to, or zero to use each recorded depth.
    * @param verbose Whether to leave the engine's own search output on screen.
-   * @return True if every position was solved, false otherwise.
+   * @return {@code true} if every position was solved, {@code false} otherwise.
    */
   public static boolean run(final int depthOverride, final boolean verbose) {
     return run(depthOverride, verbose, DEFAULT_WORKER_THREADS);
@@ -292,7 +292,7 @@ public class TacticalSuite {
    * @param depthOverride The depth to search every position to, or zero to use each recorded depth.
    * @param verbose Whether to leave the engine's own search output on screen.
    * @param requestedWorkers The number of positions to search at once, at least one.
-   * @return True if every position was solved, false otherwise.
+   * @return {@code true} if every position was solved, {@code false} otherwise.
    */
   public static boolean run(final int depthOverride, final boolean verbose,
                             final int requestedWorkers) {
@@ -311,7 +311,7 @@ public class TacticalSuite {
    * @param requestedWorkers The number of positions to search at once, at least one.
    * @param categories The categories of position to search, of which at least one must be
    *        represented in the suite or the run reports a failure.
-   * @return True if every selected position was solved, false otherwise.
+   * @return {@code true} if every selected position was solved, {@code false} otherwise.
    */
   public static boolean run(final int depthOverride, final boolean verbose,
                             final int requestedWorkers, final Set<Category> categories) {
@@ -619,7 +619,7 @@ public class TacticalSuite {
      * Reports whether the given score falls inside this band.
      *
      * @param score The root score, from the point of view of the side to move.
-     * @return True if the score is inside this band, false otherwise.
+     * @return {@code true} if the score is inside this band, {@code false} otherwise.
      */
     public boolean contains(final double score) {
       return score >= this.minimum && score <= this.maximum;
@@ -687,7 +687,7 @@ public class TacticalSuite {
      * Reports whether the given move solves this position.
      *
      * @param moveNotation The long algebraic notation of the move the engine chose.
-     * @return True if the move is one this position accepts, false otherwise.
+     * @return {@code true} if the move is one this position accepts, {@code false} otherwise.
      */
     public boolean accepts(final String moveNotation) {
       return this.acceptedMoves.contains(moveNotation);

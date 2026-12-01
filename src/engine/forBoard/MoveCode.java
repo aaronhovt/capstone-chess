@@ -55,7 +55,8 @@ public final class MoveCode {
    *
    * @param origin The square the move leaves.
    * @param destination The square the move arrives on.
-   * @param promotionType The type a pawn promotes to, or null if the move is not a promotion.
+   * @param promotionType The type a pawn promotes to, or {@code null} if the move is not a
+   *     promotion.
    * @param flags Any of {@link #CAPTURE}, {@link #EN_PASSANT}, {@link #CASTLE} and
    *              {@link #PAWN_JUMP}, combined.
    * @return The packed move.
@@ -100,7 +101,7 @@ public final class MoveCode {
    * Returns the type a pawn promotes to.
    *
    * @param move A packed move.
-   * @return The promotion piece type, or null if the move is not a promotion.
+   * @return The promotion piece type, or {@code null} if the move is not a promotion.
    */
   public static Piece.PieceType promotionType(final int move) {
     final int promotion = move & PROMOTION_MASK;
@@ -121,7 +122,7 @@ public final class MoveCode {
    * Determines whether the move captures, including by en passant.
    *
    * @param move A packed move.
-   * @return True if the move captures, false otherwise.
+   * @return {@code true} if the move captures, {@code false} otherwise.
    */
   public static boolean isCapture(final int move) {
     return (move & CAPTURE) != 0;
@@ -131,7 +132,7 @@ public final class MoveCode {
    * Determines whether the move is an en passant capture.
    *
    * @param move A packed move.
-   * @return True if the move captures en passant, false otherwise.
+   * @return {@code true} if the move captures en passant, {@code false} otherwise.
    */
   public static boolean isEnPassant(final int move) {
     return (move & EN_PASSANT) != 0;
@@ -141,7 +142,7 @@ public final class MoveCode {
    * Determines whether the move castles.
    *
    * @param move A packed move.
-   * @return True if the move castles, false otherwise.
+   * @return {@code true} if the move castles, {@code false} otherwise.
    */
   public static boolean isCastle(final int move) {
     return (move & CASTLE) != 0;
@@ -151,7 +152,7 @@ public final class MoveCode {
    * Determines whether the move is a pawn's two-square advance.
    *
    * @param move A packed move.
-   * @return True if the move is a pawn jump, false otherwise.
+   * @return {@code true} if the move is a pawn jump, {@code false} otherwise.
    */
   public static boolean isPawnJump(final int move) {
     return (move & PAWN_JUMP) != 0;

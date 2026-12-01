@@ -34,15 +34,15 @@ public abstract class Player {
   protected King playerKing;
 
   /**
-   * The collection of legal moves available to this player on the current board state. Null
+   * The collection of legal moves available to this player on the current board state. {@code null}
    * until {@link #getLegalMoves()} is first called, at which point it is computed once and
    * cached here.
    */
   protected Collection<Move> legalMoves;
 
   /**
-   * Whether this player is currently in check. Null until {@link #isInCheck()} is first called,
-   * at which point it is computed once and cached here.
+   * Whether this player is currently in check. {@code null} until {@link #isInCheck()} is first
+   * called, at which point it is computed once and cached here.
    */
   private Boolean inCheck;
 
@@ -76,7 +76,7 @@ public abstract class Player {
    * position this question, such as a search testing whether the move just played was legal, pay
    * for that side alone.
    *
-   * @return True if the player is in check, false otherwise.
+   * @return {@code true} if the player is in check, {@code false} otherwise.
    */
   public boolean isInCheck() {
     if (this.inCheck == null) {
@@ -88,9 +88,9 @@ public abstract class Player {
   }
 
   /**
-   * Records that this player is not in check, so that {@link #isInCheck()} answers false without
-   * testing until this player is next reset. The caller must know that this player is not in
-   * check.
+   * Records that this player is not in check, so that {@link #isInCheck()} answers {@code false}
+   * without testing until this player is next reset. The caller must know that this player is not
+   * in check.
    */
   public void recordNotInCheck() {
     this.inCheck = Boolean.FALSE;
@@ -110,7 +110,7 @@ public abstract class Player {
    * Determines whether this player is in checkmate.
    * A player is in checkmate if they are in check and have no legal escape moves.
    *
-   * @return True if the player is in checkmate, false otherwise.
+   * @return {@code true} if the player is in checkmate, {@code false} otherwise.
    */
   public boolean isInCheckMate() {
     return isInCheck() && !hasEscapeMoves();
@@ -120,7 +120,7 @@ public abstract class Player {
    * Determines whether this player is in stalemate.
    * A player is in stalemate if they are not in check but have no legal moves.
    *
-   * @return True if the player is in stalemate, false otherwise.
+   * @return {@code true} if the player is in stalemate, {@code false} otherwise.
    */
   public boolean isInStaleMate() {
     return !isInCheck() && !hasEscapeMoves();
@@ -129,7 +129,7 @@ public abstract class Player {
   /**
    * Determines whether this player has castled.
    *
-   * @return True if the player has castled, false otherwise.
+   * @return {@code true} if the player has castled, {@code false} otherwise.
    */
   public boolean isCastled() {
     return this.playerKing.isCastled();
@@ -170,7 +170,7 @@ public abstract class Player {
    * board is mutated in place instead, the same mistake would corrupt the board rather than merely
    * misreport, so it is checked rather than assumed.
    *
-   * @return True if escape moves exist, false otherwise.
+   * @return {@code true} if escape moves exist, {@code false} otherwise.
    * @throws IllegalStateException If this player is not the side to move on its own board.
    */
   private boolean hasEscapeMoves() {

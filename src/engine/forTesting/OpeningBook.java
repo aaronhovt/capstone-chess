@@ -146,7 +146,8 @@ public class OpeningBook {
    *
    * @param board The position the move is played from.
    * @param notation The long algebraic notation naming the move.
-   * @return The move the notation names, or null if no legal move in this position carries it.
+   * @return The move the notation names, or {@code null} if no legal move in this position carries
+   *     it.
    */
   public static Move resolve(final Board board, final String notation) {
     for (final Move move : board.currentPlayer().getLegalMoves()) {
@@ -174,7 +175,7 @@ public class OpeningBook {
    * another opening already reached.
    *
    * @param path The path of the book file.
-   * @return True if every opening passed, false otherwise.
+   * @return {@code true} if every opening passed, {@code false} otherwise.
    */
   public static boolean verify(final Path path) {
     final List<Opening> openings;
@@ -217,7 +218,7 @@ public class OpeningBook {
    *
    * @param opening The opening to check.
    * @param positions The position reached by each opening checked so far, keyed by Zobrist hash.
-   * @return A description of the fault found, or null if the opening passed.
+   * @return A description of the fault found, or {@code null} if the opening passed.
    */
   private static String check(final Opening opening, final Map<Long, Opening> positions) {
     final Board board;

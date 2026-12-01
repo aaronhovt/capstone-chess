@@ -14,7 +14,7 @@ public final class Bishop extends Piece {
 
   /**
    * Constructs a new Bishop with the specified alliance, position, and move count.
-   * The bishop is initialized with first move status set to true.
+   * The bishop is initialized with first move status set to {@code true}.
    *
    * @param alliance The alliance (color) of the bishop.
    * @param piecePosition The initial position of the bishop on the board (0-63).

@@ -43,13 +43,13 @@ public final class Table {
   /** The position being played. */
   private Board board = Board.createStandardBoard();
 
-  /** The computer's last move, marked on the board, or null. */
+  /** The computer's last move, marked on the board, or {@code null}. */
   private Move engineMove;
 
   /** The square of the piece the human has selected, or -1. */
   private int selectedSquare = -1;
 
-  /** The search running now, or null. */
+  /** The search running now, or {@code null}. */
   private EngineSearch activeSearch;
 
   /**
@@ -157,7 +157,7 @@ public final class Table {
    * threefold repetition, the fifty-move rule or insufficient material.
    *
    * @param toMove The player to move.
-   * @return The message, or null if the game goes on.
+   * @return The message, or {@code null} if the game goes on.
    */
   private String endOfGameMessage(final Player toMove) {
     if (toMove.isInCheckMate()) {
@@ -322,7 +322,8 @@ public final class Table {
    *
    * @param origin The square the move leaves.
    * @param destination The square it arrives on.
-   * @return The move, or null if there is no such legal move or the promotion was cancelled.
+   * @return The move, or {@code null} if there is no such legal move or the promotion was
+   *     cancelled.
    */
   private Move chooseMove(final int origin, final int destination) {
     Move move = Move.find(this.board, origin, destination);
@@ -343,7 +344,7 @@ public final class Table {
   /**
    * Asks the player which piece a promoting pawn should become.
    *
-   * @return The chosen piece type, or null if the player dismissed the dialog.
+   * @return The chosen piece type, or {@code null} if the player dismissed the dialog.
    */
   private Piece.PieceType askForPromotion() {
     final String[] choices = { "Queen", "Rook", "Bishop", "Knight" };
@@ -420,7 +421,7 @@ public final class Table {
      * played.
      *
      * @param current The game board as it stands now.
-     * @return True if the position changed and the search result must be discarded.
+     * @return {@code true} if the position changed and the search result must be discarded.
      */
     private boolean positionHasMovedOn(final Board current) {
       return current != this.gameBoard

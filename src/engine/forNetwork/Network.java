@@ -423,7 +423,7 @@ public final class Network {
    * Returns the king key of one side's accumulator, which {@link #featureIndex} takes. Two king
    * squares with the same key give the side's pieces the same inputs.
    *
-   * @param perspectiveWhite True for White's accumulator, false for Black's.
+   * @param perspectiveWhite {@code true} for White's accumulator, {@code false} for Black's.
    * @param kingSquare The square of that side's king, numbered from a8 as the engine numbers
    *                   squares.
    * @return The king key, 0 for every square of a network without king buckets or mirroring.
@@ -435,8 +435,8 @@ public final class Network {
   /**
    * Returns the input a piece sets in one side's accumulator.
    *
-   * @param perspectiveWhite True for White's accumulator, false for Black's.
-   * @param pieceWhite True if the piece is White's.
+   * @param perspectiveWhite {@code true} for White's accumulator, {@code false} for Black's.
+   * @param pieceWhite {@code true} if the piece is White's.
    * @param pieceType The piece type's ordinal: pawn, knight, bishop, rook, queen, king.
    * @param square The piece's square, numbered from a8 as the engine numbers squares.
    * @param kingKey The king key of the accumulator's side, from {@link #kingKey}.

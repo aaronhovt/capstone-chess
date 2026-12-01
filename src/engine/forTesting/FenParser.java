@@ -231,7 +231,7 @@ public class FenParser {
    *
    * @param alliance The alliance of the pawn being placed.
    * @param coordinate The board coordinate the pawn occupies.
-   * @return True if the pawn stands on its home rank, false otherwise.
+   * @return {@code true} if the pawn stands on its home rank, {@code false} otherwise.
    */
   private static boolean isOnPawnHomeRank(final Alliance alliance, final int coordinate) {
     return BoardUtils.rowOf(coordinate) == (alliance.isWhite() ? 6 : 1);
@@ -245,7 +245,8 @@ public class FenParser {
    * @param alliance The alliance of the piece being placed.
    * @param coordinate The board coordinate the piece occupies.
    * @param symbol The lowercase placement symbol describing the piece.
-   * @return True if the piece stands on one of its starting squares, false otherwise.
+   * @return {@code true} if the piece stands on one of its starting squares, {@code false}
+   *     otherwise.
    */
   private static boolean isOnHomeSquare(final Alliance alliance, final int coordinate, final char symbol) {
     final int file = coordinate - (alliance.isWhite() ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN);
@@ -269,7 +270,7 @@ public class FenParser {
    *
    * @param alliance The alliance of the king being placed.
    * @param coordinate The board coordinate the king occupies.
-   * @return True if the king stands on a castled king square, false otherwise.
+   * @return {@code true} if the king stands on a castled king square, {@code false} otherwise.
    */
   private static boolean isOnCastledSquare(final Alliance alliance, final int coordinate) {
     final int file = coordinate - (alliance.isWhite() ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN);
@@ -284,7 +285,7 @@ public class FenParser {
    * @param alliance The alliance of the rook being placed.
    * @param coordinate The board coordinate the rook occupies.
    * @param castlingRights The castling rights field of the notation string.
-   * @return True if the rook retains a castling right, false otherwise.
+   * @return {@code true} if the rook retains a castling right, {@code false} otherwise.
    */
   private static boolean retainsRookCastlingRight(final Alliance alliance,
                                                   final int coordinate,

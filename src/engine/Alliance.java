@@ -114,14 +114,14 @@ public enum Alliance {
   /**
    * Checks if the alliance is white.
    *
-   * @return True if white, false otherwise.
+   * @return {@code true} if white, {@code false} otherwise.
    */
   public abstract boolean isWhite();
 
   /**
    * Checks if the alliance is black.
    *
-   * @return True if black, false otherwise.
+   * @return {@code true} if black, {@code false} otherwise.
    */
   public abstract boolean isBlack();
 
@@ -129,7 +129,7 @@ public enum Alliance {
    * Checks if a given position on the board is a square where a pawn of this alliance can be promoted.
    *
    * @param position The position to check.
-   * @return True if it is a pawn promotion square, false otherwise.
+   * @return {@code true} if it is a pawn promotion square, {@code false} otherwise.
    */
   public abstract boolean isPawnPromotionSquare(final int position);
 

@@ -130,9 +130,10 @@ public class ZobristHashing {
    * right, not whether a castling move is legal from the current position.
    *
    * @param board The current chess board.
-   * @param isWhite True to test white's right, false to test black's.
-   * @param kingSide True to test the king side right, false to test the queen side right.
-   * @return True if the right is still held, false otherwise.
+   * @param isWhite {@code true} to test white's right, {@code false} to test black's.
+   * @param kingSide {@code true} to test the king side right, {@code false} to test the queen side
+   *     right.
+   * @return {@code true} if the right is still held, {@code false} otherwise.
    */
   public static boolean canCastle(final Board board, final boolean isWhite, final boolean kingSide) {
     final King king = isWhite ? board.whitePlayer().getPlayerKing() : board.blackPlayer().getPlayerKing();

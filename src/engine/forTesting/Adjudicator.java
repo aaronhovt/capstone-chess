@@ -19,7 +19,7 @@ package engine.forTesting;
  */
 public class Adjudicator {
 
-  /** True if the game may be adjudicated at all. */
+  /** {@code true} if the game may be adjudicated at all. */
   private final boolean enabled;
 
   /** The score a side must be ahead by for a ply to count towards a win. */
@@ -49,7 +49,7 @@ public class Adjudicator {
   /**
    * Constructs an adjudicator for one game.
    *
-   * @param enabled True if the game may be adjudicated at all.
+   * @param enabled {@code true} if the game may be adjudicated at all.
    * @param resignScore The score a side must be ahead by for a ply to count towards a win.
    * @param resignPlies The number of consecutive plies at the resign score that adjudicate a win.
    * @param drawScore The score a position must be within for a ply to count towards a draw.
@@ -72,7 +72,8 @@ public class Adjudicator {
    * the opening.
    *
    * @param reply What the engine reported for the position it moved from.
-   * @param whiteMoved True if White played the move, which is what the score is turned around by.
+   * @param whiteMoved {@code true} if White played the move, which is what the score is turned
+   *     around by.
    * @param plies The number of plies the game holds now, including the moves of the opening.
    * @return What the reply settled, or no verdict if it settled nothing.
    */
@@ -165,14 +166,14 @@ public class Adjudicator {
     /** The scores have made the game a draw. */
     DRAW("adjudicated as drawn");
 
-    /** Why a game ending on this verdict ended, or null for a verdict that ends no game. */
+    /** Why a game ending on this verdict ended, or {@code null} for a verdict that ends no game. */
     private final String reason;
 
     /**
      * Constructs a verdict.
      *
-     * @param reason Why a game ending on this verdict ended, or null for a verdict that ends no
-     *               game.
+     * @param reason Why a game ending on this verdict ended, or {@code null} for a verdict that
+     *               ends no game.
      */
     Verdict(final String reason) {
       this.reason = reason;
@@ -181,7 +182,7 @@ public class Adjudicator {
     /**
      * Returns why a game ending on this verdict ended.
      *
-     * @return The reason, or null for a verdict that ends no game.
+     * @return The reason, or {@code null} for a verdict that ends no game.
      */
     public String getReason() {
       return this.reason;

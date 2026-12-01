@@ -68,7 +68,7 @@ public final class King extends Piece {
   /**
    * Returns whether this king has completed a castling move.
    *
-   * @return True if the king has castled, false otherwise.
+   * @return {@code true} if the king has castled, {@code false} otherwise.
    */
   public boolean isCastled() {
     return this.isCastled;
@@ -80,7 +80,7 @@ public final class King extends Piece {
    * alone and does not depend on how the king reached it, so unlike {@link #isCastled()} it is
    * covered by the board's Zobrist hash.
    *
-   * @return True if the king stands on a castled square, false otherwise.
+   * @return {@code true} if the king stands on a castled square, {@code false} otherwise.
    */
   public boolean isOnCastledSquare() {
     final int homeRank = this.pieceAlliance.isWhite() ? 7 : 0;
@@ -94,7 +94,7 @@ public final class King extends Piece {
   /**
    * Returns whether this king retains the right to castle kingside.
    *
-   * @return True if kingside castling is possible, false otherwise.
+   * @return {@code true} if kingside castling is possible, {@code false} otherwise.
    */
   public boolean isKingSideCastleCapable() {
     return this.kingSideCastleCapable;
@@ -103,7 +103,7 @@ public final class King extends Piece {
   /**
    * Returns whether this king retains the right to castle queenside.
    *
-   * @return True if queenside castling is possible, false otherwise.
+   * @return {@code true} if queenside castling is possible, {@code false} otherwise.
    */
   public boolean isQueenSideCastleCapable() {
     return this.queenSideCastleCapable;
@@ -124,7 +124,7 @@ public final class King extends Piece {
    * Kings are equal if they have the same basic piece properties and castling status.
    *
    * @param other The object to compare with this King.
-   * @return True if the objects are equal, false otherwise.
+   * @return {@code true} if the objects are equal, {@code false} otherwise.
    */
   @Override
   public boolean equals(final Object other) {

@@ -224,7 +224,7 @@ public final class SearchStatisticsRun {
    * material, the fifty move rule or threefold repetition.
    *
    * @param board The position to judge.
-   * @return True if the game has ended.
+   * @return {@code true} if the game has ended.
    */
   private static boolean isOver(final Board board) {
     return board.currentPlayer().isInCheckMate() || board.currentPlayer().isInStaleMate()
@@ -237,7 +237,7 @@ public final class SearchStatisticsRun {
    * point of view of the side that moved: in centipawns, or as the number of moves to a mate.
    *
    * @param engine The engine that has just searched.
-   * @param whiteMoved True if White searched.
+   * @param whiteMoved {@code true} if White searched.
    * @return The reply the adjudicator judges, with no move and no depth.
    */
   private static EngineProcess.Reply replyOf(final AlphaBeta engine, final boolean whiteMoved) {

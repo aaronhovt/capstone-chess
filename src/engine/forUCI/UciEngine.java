@@ -163,7 +163,7 @@ public class UciEngine {
    * Answers one command.
    *
    * @param tokens The whitespace separated tokens of the command.
-   * @return True to keep reading commands, false to stop.
+   * @return {@code true} to keep reading commands, {@code false} to stop.
    * @throws IllegalArgumentException If the command names an illegal move or a malformed position.
    */
   private boolean handle(final String[] tokens) {
@@ -425,7 +425,8 @@ public class UciEngine {
    * board is restored before this method returns.
    *
    * @param notation The long algebraic notation naming the move.
-   * @return The move the notation names, or null if no legal move in this position carries it.
+   * @return The move the notation names, or {@code null} if no legal move in this position carries
+   *     it.
    */
   private Move resolve(final String notation) {
     for (final Move move : this.board.currentPlayer().getLegalMoves()) {
