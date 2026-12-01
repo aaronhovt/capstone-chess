@@ -33,7 +33,10 @@ import java.util.TreeMap;
  */
 public class Perft {
 
-  /** The long algebraic notation used for a move that has no origin square, matching the null move convention. */
+  /**
+   * The long algebraic notation used for a move that has no origin square, matching the null move
+   * convention.
+   */
   private static final String NULL_MOVE_NOTATION = "0000";
 
   /**
@@ -200,9 +203,9 @@ public class Perft {
 
   /**
    * Walks the legal move tree and returns a description of the first position whose
-   * Forsyth-Edwards Notation, written by {@link FenWriter} and read back by {@link FenParser}, gives
-   * a board with a different Zobrist hash, halfmove clock or number of legal moves, or a board that
-   * {@link FenWriter} writes differently.
+   * Forsyth-Edwards Notation, written by {@link FenWriter} and read back by {@link FenParser},
+   * gives a board with a different Zobrist hash, halfmove clock or number of legal moves, or a
+   * board that {@link FenWriter} writes differently.
    *
    * @param board The position from which to begin the walk. Mutated during the walk and restored
    *              before this method returns.
@@ -365,7 +368,8 @@ public class Perft {
     MoveGenerator.generate(board, currentPlayer.getAlliance(), codes);
     int moveIndex = 0;
     for (final Move move : board.currentPlayer().getLegalMoves()) {
-      final String playerFault = describePlayerFault(board, whitePlayer, blackPlayer, currentPlayer);
+      final String playerFault =
+              describePlayerFault(board, whitePlayer, blackPlayer, currentPlayer);
       if (playerFault != null) {
         return "After unmaking a move: " + playerFault + System.lineSeparator() + board;
       }
@@ -558,7 +562,8 @@ public class Perft {
       if (this.enPassantPawn != other.enPassantPawn) {
         return "the en passant pawn differs.";
       }
-      if (this.transitionMove != other.transitionMove || this.transitionCode != other.transitionCode) {
+      if (this.transitionMove != other.transitionMove
+              || this.transitionCode != other.transitionCode) {
         return "the transition move differs.";
       }
       if (this.whitePlayer != other.whitePlayer || this.blackPlayer != other.blackPlayer) {
@@ -676,7 +681,8 @@ public class Perft {
         long expected = 0L;
         for (int coordinate = 0; coordinate < BoardUtils.NUM_TILES; coordinate++) {
           final Piece piece = board.getPiece(coordinate);
-          if (piece != null && piece.getPieceAllegiance() == alliance && piece.getPieceType() == pieceType) {
+          if (piece != null && piece.getPieceAllegiance() == alliance
+                  && piece.getPieceType() == pieceType) {
             expected |= 1L << coordinate;
           }
         }
@@ -688,8 +694,9 @@ public class Perft {
         occupancy |= expected;
       }
       if (board.getOccupancy(alliance) != occupancy) {
-        return "Occupancy of " + alliance + " is " + Long.toHexString(board.getOccupancy(alliance)) +
-                ", expected " + Long.toHexString(occupancy) + ".";
+        return "Occupancy of " + alliance + " is " +
+                Long.toHexString(board.getOccupancy(alliance)) + ", expected " +
+                Long.toHexString(occupancy) + ".";
       }
     }
     return null;
@@ -705,7 +712,8 @@ public class Perft {
   private static String describeCopyFault(final Board board) {
     final Board clone = board.copy();
     if (clone.getZobristHash() != board.getZobristHash()) {
-      return "Copy carries hash " + clone.getZobristHash() + ", expected " + board.getZobristHash() + ".";
+      return "Copy carries hash " + clone.getZobristHash() + ", expected " +
+              board.getZobristHash() + ".";
     }
     if (clone.getZobristHash() != ZobristHashing.calculateBoardHash(clone)) {
       return "Copy carries a hash that disagrees with a hash recalculated from its own position.";
@@ -729,7 +737,8 @@ public class Perft {
     if (bitboardFault != null) {
       return "Copy: " + bitboardFault;
     }
-    if (clone.currentPlayer().getLegalMoves().size() != board.currentPlayer().getLegalMoves().size()) {
+    if (clone.currentPlayer().getLegalMoves().size()
+            != board.currentPlayer().getLegalMoves().size()) {
       return "Copy generates a different number of legal moves for the player to move.";
     }
     return null;

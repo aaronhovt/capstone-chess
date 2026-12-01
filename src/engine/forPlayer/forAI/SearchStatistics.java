@@ -774,7 +774,8 @@ public final class SearchStatistics {
             (double) this.completedDepthSum / Math.max(1, this.searches),
             (double) nodes / Math.max(1, this.searches),
             this.searchMillis == 0 ? 0.0 : nodes * 1000.0 / this.searchMillis);
-    out.printf("nodes counted here %d, nodes the searches reported %d%n%n", nodes, this.searchNodes);
+    out.printf("nodes counted here %d, nodes the searches reported %d%n%n", nodes,
+            this.searchNodes);
 
     out.println("== Node budget ==");
     out.printf("main search %d (%s), quiescence %d (%s)%n", this.negamaxNodes,
@@ -896,7 +897,8 @@ public final class SearchStatistics {
             percent(this.quiescenceTableCutoffs, this.quiescenceNodes),
             percent(this.quiescenceInCheck, this.quiescenceNodes),
             percent(this.standPatCutoffs, this.quiescenceNodes), this.captureCutoffs);
-    out.printf("moves made %d: illegal %s, pruned by exchange %s, pruned by delta %s, searched %s%n",
+    out.printf("moves made %d: illegal %s, pruned by exchange %s, pruned by delta %s, " +
+                    "searched %s%n",
             made, percent(this.capturesIllegal, made), percent(this.capturesExchangePruned, made),
             percent(this.capturesDeltaPruned, made), percent(this.capturesSearched, made));
     out.println();

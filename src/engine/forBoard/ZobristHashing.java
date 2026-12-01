@@ -123,8 +123,10 @@ public class ZobristHashing {
    *     right.
    * @return {@code true} if the right is still held.
    */
-  public static boolean canCastle(final Board board, final boolean isWhite, final boolean kingSide) {
-    final King king = isWhite ? board.whitePlayer().getPlayerKing() : board.blackPlayer().getPlayerKing();
+  public static boolean canCastle(final Board board, final boolean isWhite,
+                                  final boolean kingSide) {
+    final King king = isWhite ? board.whitePlayer().getPlayerKing()
+            : board.blackPlayer().getPlayerKing();
     if (!king.isFirstMove()) {
       return false;
     }

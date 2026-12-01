@@ -20,7 +20,10 @@ import engine.forPiece.Piece;
  */
 public class FenWriter {
 
-  /** The number of ranks described by the piece placement field of a Forsyth-Edwards Notation string. */
+  /**
+   * The number of ranks described by the piece placement field of a Forsyth-Edwards Notation
+   * string.
+   */
   private static final int NUM_RANKS = 8;
 
   /** The number of files described by each rank of a Forsyth-Edwards Notation string. */

@@ -217,8 +217,10 @@ public final class AttackDetector {
     final long pawnAttackers = attackerAlliance.isWhite() ? WHITE_PAWN_ATTACKERS[square]
             : BLACK_PAWN_ATTACKERS[square];
     if ((pawnAttackers & board.getPieces(attackerAlliance, Piece.PieceType.PAWN)) != 0L ||
-            (KNIGHT_ATTACKERS[square] & board.getPieces(attackerAlliance, Piece.PieceType.KNIGHT)) != 0L ||
-            (KING_ATTACKERS[square] & board.getPieces(attackerAlliance, Piece.PieceType.KING)) != 0L) {
+            (KNIGHT_ATTACKERS[square]
+                    & board.getPieces(attackerAlliance, Piece.PieceType.KNIGHT)) != 0L ||
+            (KING_ATTACKERS[square]
+                    & board.getPieces(attackerAlliance, Piece.PieceType.KING)) != 0L) {
       return true;
     }
     final long queens = board.getPieces(attackerAlliance, Piece.PieceType.QUEEN);

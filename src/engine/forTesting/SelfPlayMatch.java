@@ -76,7 +76,9 @@ public class SelfPlayMatch {
   /** The transposition table size in megabytes given to each engine when no other size is given. */
   private static final int DEFAULT_TABLE_SIZE_MB = 64;
 
-  /** The largest number of plies a game may reach before it is stopped, when no other cap is given. */
+  /**
+   * The largest number of plies a game may reach before it is stopped, when no other cap is given.
+   */
   private static final int DEFAULT_PLY_CAP = 300;
 
   /** The score a side must be ahead by for a ply to count towards a win, by default. */
@@ -979,7 +981,8 @@ public class SelfPlayMatch {
     System.out.println("load on the machine is, and playing more pairs at once than the machine");
     System.out.println("has cores leaves every engine searching less than its time suggests.");
     System.out.println();
-    System.out.println("Under a time control the arbiter keeps the clocks, and a side whose search");
+    System.out.println("Under a time control the arbiter keeps the clocks, and a side whose " +
+            "search");
     System.out.println("takes longer than its clock held loses on time. The value of --timeout");
     System.out.println("must be longer than the base time.");
     System.out.println();
@@ -2071,9 +2074,9 @@ public class SelfPlayMatch {
         resultsPath = Path.of(logDirectory, DEFAULT_RESULTS_FILE_NAME).toString();
       }
       return new Settings(engineACommand, engineBCommand, limitA, limitB, timeControl,
-              tableSizeMB, bookPath, pairs, seed, openingIndex, useBook, plyCap, adjudicate, resignScore, resignPlies,
-              drawScore, drawPlies, drawAfter, sequentialTest, concurrency, timeoutSeconds,
-              logDirectory, resultsPath, resume, verbose);
+              tableSizeMB, bookPath, pairs, seed, openingIndex, useBook, plyCap, adjudicate,
+              resignScore, resignPlies, drawScore, drawPlies, drawAfter, sequentialTest,
+              concurrency, timeoutSeconds, logDirectory, resultsPath, resume, verbose);
     }
 
     /**

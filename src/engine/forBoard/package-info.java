@@ -10,17 +10,17 @@
  * reversed the same way through a {@link engine.forBoard.NullMoveUndo}.
  * <p>
  * A move has two forms. {@link engine.forBoard.MoveCode} packs a move into an int, the form that
- * {@link engine.forBoard.MoveGenerator} writes and the search works on. {@link engine.forBoard.Move}
- * wraps a packed move together with the pieces it involves, for the game window, the Universal
- * Chess Interface engine and the testing tools.
+ * {@link engine.forBoard.MoveGenerator} writes and the search works on.
+ * {@link engine.forBoard.Move} wraps a packed move together with the pieces it involves, for the
+ * game window, the Universal Chess Interface engine and the testing tools.
  * <p>
  * {@link engine.forBoard.MoveGenerator} generates pseudo-legal moves, which may leave the mover's
  * king in check, and a caller that needs legal moves tests each one with
  * {@link engine.forBoard.Board#isLegal(int)}. {@link engine.forPlayer.Player#getLegalMoves}
  * returns the same pseudo-legal moves as {@link engine.forBoard.Move}s, so its moves need the same
- * test, through {@link engine.forBoard.Board#isLegal(Move)}. {@link engine.forBoard.AttackDetector} tells
- * whether a square is attacked. {@link engine.forBoard.ZobristHashing} computes and updates the
- * hash of a position. {@link engine.forBoard.BoardUtils} holds the square numbering, 0 to 63 from
- * a8 to h1, and conversions between squares, rows and columns.
+ * test, through {@link engine.forBoard.Board#isLegal(Move)}. {@link engine.forBoard.AttackDetector}
+ * tells whether a square is attacked. {@link engine.forBoard.ZobristHashing} computes and updates
+ * the hash of a position. {@link engine.forBoard.BoardUtils} holds the square numbering, 0 to 63
+ * from a8 to h1, and conversions between squares, rows and columns.
  */
 package engine.forBoard;

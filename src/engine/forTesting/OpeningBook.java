@@ -106,7 +106,8 @@ public class OpeningBook {
       }
       final String moves = fields[0].trim();
       if (moves.isEmpty()) {
-        throw new IllegalArgumentException("Line " + (index + 1) + " of " + path + " holds no moves");
+        throw new IllegalArgumentException(
+                "Line " + (index + 1) + " of " + path + " holds no moves");
       }
       openings.add(new Opening(List.of(moves.split("\\s+")), fields[1].trim(), fields[2].trim()));
     }

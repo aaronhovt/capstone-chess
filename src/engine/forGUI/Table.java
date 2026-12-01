@@ -452,7 +452,8 @@ public final class Table {
         assert this.searchBoard.getZobristHash() == this.zobristHashAtStart :
             "The search left its own board somewhere other than the position it was handed.";
         if (positionHasMovedOn(Table.this.board)) {
-          System.out.println("Discarding the computer's move: the position changed while it was thinking.");
+          System.out.println("Discarding the computer's move: the position changed while it " +
+                  "was thinking.");
           return;
         }
         if (bestMove == Move.nullMove()) {
