@@ -5,7 +5,7 @@ import engine.network.VectorModule;
 
 /**
  * The entry point of the graphical chess game, which opens the game window on the standard
- * starting position. It is the main class of {@code CapstoneChess.jar}, which
+ * starting position. It is the main class of {@code capstone-chess-gui.jar}, which
  * {@code build.bat gui} builds.
  *
  * @author Aaron Ho
