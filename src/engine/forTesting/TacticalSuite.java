@@ -73,7 +73,9 @@ public class TacticalSuite {
   /** The depth override meaning that every position is searched to its own recorded depth. */
   private static final int NO_DEPTH_OVERRIDE = 0;
 
-  /** The long algebraic notation of a move with no origin square, matching the null move convention. */
+  /**
+   * The long algebraic notation of a move with no origin square, matching the null move convention.
+   */
   private static final String NULL_MOVE_NOTATION = "0000";
 
   /** The number of nanoseconds in one second, used to convert elapsed times for reporting. */
@@ -316,7 +318,8 @@ public class TacticalSuite {
     final int workers = verbose ? 1 : Math.min(requestedWorkers, selected.size());
     System.out.printf("Tactical suite: %d positions on %d worker%s%s%n%n",
             selected.size(), workers, workers == 1 ? "" : "s",
-            depthOverride == NO_DEPTH_OVERRIDE ? "" : ", every one searched to depth " + depthOverride);
+            depthOverride == NO_DEPTH_OVERRIDE ? ""
+                    : ", every one searched to depth " + depthOverride);
 
     final PrintStream originalOut = System.out;
     final ExecutorService workerPool = Executors.newFixedThreadPool(workers);

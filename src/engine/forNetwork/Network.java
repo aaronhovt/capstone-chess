@@ -214,8 +214,8 @@ public final class Network {
             this.buckets <= 0 || MAX_PIECES % this.buckets != 0 || this.kingBuckets <= 0 ||
             this.kingBuckets > LAYOUT_SQUARES) {
       throw new IllegalArgumentException("Unsupported network: version " + version + ", inputs " +
-              inputs + ", hidden " + this.hidden + ", QA " + qa + ", QB " + qb + ", scale " + scale +
-              ", buckets " + this.buckets + ", king buckets " + this.kingBuckets + ".");
+              inputs + ", hidden " + this.hidden + ", QA " + qa + ", QB " + qb + ", scale " +
+              scale + ", buckets " + this.buckets + ", king buckets " + this.kingBuckets + ".");
     }
     for (final byte bucket : layout) {
       if (bucket < 0 || bucket >= this.kingBuckets) {
@@ -461,7 +461,8 @@ public final class Network {
                                  final int pieceType, final int square, final int kingKey) {
     return (kingKey >>> 1) * INPUTS + (perspectiveWhite == pieceWhite ? 0 : COLOUR_INPUTS) +
             pieceType * TYPE_INPUTS +
-            ((perspectiveWhite ? square ^ VERTICAL_FLIP : square) ^ (kingKey & 1) * HORIZONTAL_FLIP);
+            ((perspectiveWhite ? square ^ VERTICAL_FLIP : square)
+                    ^ (kingKey & 1) * HORIZONTAL_FLIP);
   }
 
   /**

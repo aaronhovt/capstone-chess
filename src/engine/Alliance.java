@@ -32,7 +32,8 @@ public enum Alliance {
     }
 
     @Override
-    public Player choosePlayerByAlliance(final WhitePlayer whitePlayer, final BlackPlayer blackPlayer) {
+    public Player choosePlayerByAlliance(final WhitePlayer whitePlayer,
+                                         final BlackPlayer blackPlayer) {
       return whitePlayer;
     }
 
@@ -70,7 +71,8 @@ public enum Alliance {
     }
 
     @Override
-    public Player choosePlayerByAlliance(final WhitePlayer whitePlayer, final BlackPlayer blackPlayer) {
+    public Player choosePlayerByAlliance(final WhitePlayer whitePlayer,
+                                         final BlackPlayer blackPlayer) {
       return blackPlayer;
     }
 
@@ -141,5 +143,6 @@ public enum Alliance {
    * @param blackPlayer The player of Black.
    * @return {@code whitePlayer} for {@link #WHITE}, {@code blackPlayer} for {@link #BLACK}.
    */
-  public abstract Player choosePlayerByAlliance(final WhitePlayer whitePlayer, final BlackPlayer blackPlayer);
+  public abstract Player choosePlayerByAlliance(final WhitePlayer whitePlayer,
+                                                final BlackPlayer blackPlayer);
 }

@@ -64,7 +64,8 @@ public final class MoveGenerator {
 
   /** The promotion piece types, in the order a promotion is generated. */
   private static final Piece.PieceType[] PROMOTION_TYPES = {
-          Piece.PieceType.QUEEN, Piece.PieceType.ROOK, Piece.PieceType.BISHOP, Piece.PieceType.KNIGHT
+          Piece.PieceType.QUEEN, Piece.PieceType.ROOK, Piece.PieceType.BISHOP,
+          Piece.PieceType.KNIGHT
   };
 
   /** Prevents instantiation, since this class holds only tables and static generation. */

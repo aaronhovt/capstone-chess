@@ -244,7 +244,8 @@ final class BoardView extends JComponent {
       try {
         image = renderSvg(new File(path), PIECE_SIZE);
       } catch (final Exception failure) {
-        System.out.println("Could not render the piece image " + path + ": " + failure.getMessage());
+        System.out.println("Could not render the piece image " + path + ": " +
+                failure.getMessage());
         failure.printStackTrace();
       }
       PIECE_IMAGES.put(path, image);
@@ -265,7 +266,8 @@ final class BoardView extends JComponent {
     transcoder.addTranscodingHint(SVGAbstractTranscoder.KEY_WIDTH, (float) size);
     transcoder.addTranscodingHint(SVGAbstractTranscoder.KEY_HEIGHT, (float) size);
     final ByteArrayOutputStream png = new ByteArrayOutputStream();
-    transcoder.transcode(new TranscoderInput(svgFile.toURI().toString()), new TranscoderOutput(png));
+    transcoder.transcode(new TranscoderInput(svgFile.toURI().toString()),
+            new TranscoderOutput(png));
     return ImageIO.read(new ByteArrayInputStream(png.toByteArray()));
   }
 }

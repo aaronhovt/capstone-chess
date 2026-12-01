@@ -90,7 +90,10 @@ public final class TrainingDataRun {
    */
   private static final int DEFAULT_RESIGN_SCORE = 800;
 
-  /** The number of consecutive plies at the resign score that end a game as a win when none is given. */
+  /**
+   * The number of consecutive plies at the resign score that end a game as a win when none is
+   * given.
+   */
   private static final int DEFAULT_RESIGN_PLIES = 8;
 
   /** The score in centipawns a position must be within for a ply to count towards a draw. */
@@ -105,7 +108,9 @@ public final class TrainingDataRun {
   /** The number of finished games between progress lines. */
   private static final int PROGRESS_INTERVAL = 100;
 
-  /** The multiplier that spreads the run seed across games when seeding each game's random moves. */
+  /**
+   * The multiplier that spreads the run seed across games when seeding each game's random moves.
+   */
   private static final long GAME_SEED_STRIDE = 0x9E3779B97F4A7C15L;
 
   /** Prevents instantiation of this entry point. */
@@ -160,7 +165,8 @@ public final class TrainingDataRun {
     }
 
     System.err.printf("Training data: %d games from %s (seed %d), %d random plies, %d nodes per " +
-                    "move, resign at %d for %d plies, %d MB hash, %d games at once, appending to %s%n",
+                    "move, resign at %d for %d plies, %d MB hash, %d games at once, " +
+                    "appending to %s%n",
             games, book.getFileName(), seed, randomPlies, nodes, resignScore, resignPlies,
             tableSizeMB, workers, out);
 

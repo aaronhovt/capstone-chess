@@ -1165,7 +1165,8 @@ public class AlphaBeta implements MoveStrategy {
     assert mainBoard.getZobristHash() == rootHash :
             "The main search left its board somewhere other than the root position.";
 
-    this.lastScore = (mainBoard.currentPlayer().getAlliance().isWhite() ? bestScore : -bestScore) + 0.0;
+    this.lastScore =
+            (mainBoard.currentPlayer().getAlliance().isWhite() ? bestScore : -bestScore) + 0.0;
     this.lastDepth = bestDepth;
 
     if (COLLECT_STATISTICS) {
@@ -1258,7 +1259,8 @@ public class AlphaBeta implements MoveStrategy {
     for (int helperId = 1; helperId < this.threadCount; helperId++) {
       final int id = helperId;
       final Board helperBoard = board.copy();
-      helpers.add(this.searchThreadPool.submit(() -> runHelperSearch(helperBoard, searchDepth, id)));
+      helpers.add(this.searchThreadPool.submit(
+              () -> runHelperSearch(helperBoard, searchDepth, id)));
     }
     return helpers;
   }
@@ -1441,7 +1443,8 @@ public class AlphaBeta implements MoveStrategy {
       score += MOP_UP_PIECE_VALUES[type.ordinal()] * Long.bitCount(board.getPieces(strong, type));
     }
     final int weakKing = Long.numberOfTrailingZeros(board.getPieces(weak, Piece.PieceType.KING));
-    final int strongKing = Long.numberOfTrailingZeros(board.getPieces(strong, Piece.PieceType.KING));
+    final int strongKing =
+            Long.numberOfTrailingZeros(board.getPieces(strong, Piece.PieceType.KING));
     if (heavy == 0L && !bothBishopColours) {
       final int[] corners = CORNERS_BY_COLOUR[(bishops & A8_COLOURED_SQUARES) != 0L ? 0 : 1];
       final int nearest = Math.min(manhattanDistance(weakKing, corners[0]),
@@ -1528,7 +1531,8 @@ public class AlphaBeta implements MoveStrategy {
    *         in that attempt scored inside its window.
    */
   private RootResult searchRootAspirationWindow(final Board board, final int depth,
-                                                final int previousBestMove, final double previousScore) {
+                                                final int previousBestMove,
+                                                final double previousScore) {
     if (Math.abs(previousScore) >= MATE_THRESHOLD) {
       return searchRoot(board, depth, -Double.MAX_VALUE, Double.MAX_VALUE, previousBestMove);
     }

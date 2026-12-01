@@ -166,8 +166,8 @@ public abstract class Player {
    */
   private boolean hasEscapeMoves() {
     if (this.board.currentPlayer() != this) {
-      throw new IllegalStateException(
-              "Escape moves can only be tested for the side to move, not for " + getAlliance() + ".");
+      throw new IllegalStateException("Escape moves can only be tested for the side to move, " +
+              "not for " + getAlliance() + ".");
     }
     for (final Move move : getLegalMoves()) {
       if (this.board.isLegal(move)) {

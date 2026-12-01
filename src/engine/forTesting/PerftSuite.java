@@ -42,10 +42,16 @@ public class PerftSuite {
   /** The command line flag requesting a Zobrist consistency walk alongside the node counts. */
   private static final String VERIFY_HASH_FLAG = "--verify-hash";
 
-  /** The command line flag requesting a copy and null move round trip walk alongside the node counts. */
+  /**
+   * The command line flag requesting a copy and null move round trip walk alongside the node
+   * counts.
+   */
   private static final String VERIFY_MUTATION_FLAG = "--verify-mutation";
 
-  /** The command line flag requesting a FEN writer and parser round trip walk alongside the node counts. */
+  /**
+   * The command line flag requesting a FEN writer and parser round trip walk alongside the node
+   * counts.
+   */
   private static final String VERIFY_FEN_FLAG = "--verify-fen";
 
   /** The command line flag requesting a network accumulator walk alongside the node counts. */
@@ -60,7 +66,9 @@ public class PerftSuite {
   /** The command line keyword requesting a divide breakdown of a single position. */
   private static final String DIVIDE_COMMAND = "divide";
 
-  /** The command line keyword denoting the standard starting position in place of a notation string. */
+  /**
+   * The command line keyword denoting the standard starting position in place of a notation string.
+   */
   private static final String STARTING_POSITION_KEYWORD = "startpos";
 
   /** The number of moves listed per line of divide output. */
@@ -102,11 +110,11 @@ public class PerftSuite {
 
   /**
    * Runs the suite from the command line. With no arguments every position is tested to the default
-   * depth. A single numeric argument raises or lowers that depth, the verify hash flag adds a Zobrist
-   * consistency walk, the verify mutation flag adds a copy and null move round trip walk, the verify
-   * FEN flag adds a FEN writer and parser round trip walk, the verify NNUE flag adds a network
-   * accumulator walk, and the divide keyword breaks a single position down by root move instead of
-   * running the suite.
+   * depth. A single numeric argument raises or lowers that depth, the verify hash flag adds a
+   * Zobrist consistency walk, the verify mutation flag adds a copy and null move round trip walk,
+   * the verify FEN flag adds a FEN writer and parser round trip walk, the verify NNUE flag adds a
+   * network accumulator walk, and the divide keyword breaks a single position down by root move
+   * instead of running the suite.
    *
    * @param args The command line arguments, as described by the usage text.
    */
@@ -159,7 +167,8 @@ public class PerftSuite {
    * Tests every reference position up to the requested depth without the mutation round trip walk,
    * as {@link #run(int, boolean, boolean)} does with that walk turned off.
    *
-   * @param maxDepth The greatest depth to test, limited per position by the depths with known counts.
+   * @param maxDepth The greatest depth to test, limited per position by the depths with known
+   *     counts.
    * @param verifyHashes Whether to walk each position checking Zobrist hash consistency.
    * @return {@code true} if every check passed, {@code false} otherwise.
    */
@@ -171,12 +180,15 @@ public class PerftSuite {
    * Tests every reference position up to the requested depth and prints a report of the results.
    * A position is abandoned as soon as one of its depths fails.
    *
-   * @param maxDepth The greatest depth to test, limited per position by the depths with known counts.
+   * @param maxDepth The greatest depth to test, limited per position by the depths with known
+   *     counts.
    * @param verifyHashes Whether to walk each position checking Zobrist hash consistency.
-   * @param verifyMutation Whether to walk each position checking the copy and null move round trips.
+   * @param verifyMutation Whether to walk each position checking the copy and null move round
+   *     trips.
    * @return {@code true} if every check passed, {@code false} otherwise.
    */
-  public static boolean run(final int maxDepth, final boolean verifyHashes, final boolean verifyMutation) {
+  public static boolean run(final int maxDepth, final boolean verifyHashes,
+                            final boolean verifyMutation) {
     return run(maxDepth, verifyHashes, verifyMutation, false);
   }
 
@@ -186,7 +198,8 @@ public class PerftSuite {
    *
    * @param maxDepth The deepest depth to test each position to.
    * @param verifyHashes Whether to walk each position checking incremental hashes.
-   * @param verifyMutation Whether to walk each position checking the copy and null move round trips.
+   * @param verifyMutation Whether to walk each position checking the copy and null move round
+   *     trips.
    * @param intMoves Whether to count with {@link Perft#perftInt} rather than {@link Perft#perft}.
    * @return {@code true} if every check passed, {@code false} otherwise.
    */
@@ -202,7 +215,8 @@ public class PerftSuite {
    *
    * @param maxDepth The deepest depth to test each position to.
    * @param verifyHashes Whether to walk each position checking incremental hashes.
-   * @param verifyMutation Whether to walk each position checking the copy and null move round trips.
+   * @param verifyMutation Whether to walk each position checking the copy and null move round
+   *     trips.
    * @param verifyFen Whether to walk each position checking the FEN writer and parser round trip.
    * @param verifyNetwork Whether to walk each position checking the network accumulators.
    * @param intMoves Whether to count with {@link Perft#perftInt} rather than {@link Perft#perft}.
@@ -226,7 +240,8 @@ public class PerftSuite {
         positionsFailed++;
       }
     }
-    System.out.printf("%d checks run, %d passed, %d failed, across %d positions of which %d failed%n",
+    System.out.printf("%d checks run, %d passed, %d failed, across %d positions of which " +
+                    "%d failed%n",
             checksRun, checksRun - failures, failures, STANDARD_POSITIONS.size(), positionsFailed);
     return failures == 0;
   }
@@ -295,7 +310,8 @@ public class PerftSuite {
       checksRun++;
       System.out.printf("  depth %d  expected %,14d  actual %,14d  %8.2fs  %,12d n/s  %s%n",
               depth, expectedNodes, actualNodes, elapsedSeconds,
-              nodesPerSecond(actualNodes, elapsedSeconds), actualNodes == expectedNodes ? "PASS" : "FAIL");
+              nodesPerSecond(actualNodes, elapsedSeconds),
+              actualNodes == expectedNodes ? "PASS" : "FAIL");
       if (actualNodes != expectedNodes) {
         System.out.printf("  off by %+,d at depth %d, breaking the root down by move:%n",
                 actualNodes - expectedNodes, depth);
@@ -374,7 +390,8 @@ public class PerftSuite {
   private static boolean reportNetworkConsistency(final Board board) {
     final String fault = Perft.findNetworkDivergence(board, NETWORK_VERIFICATION_DEPTH);
     if (fault == null) {
-      System.out.printf("  network accumulators are exact to depth %d%n", NETWORK_VERIFICATION_DEPTH);
+      System.out.printf("  network accumulators are exact to depth %d%n",
+              NETWORK_VERIFICATION_DEPTH);
       return true;
     }
     System.out.println("  FAIL  network accumulators diverged:");
@@ -395,7 +412,8 @@ public class PerftSuite {
     int column = 0;
     final StringBuilder line = new StringBuilder("   ");
     for (final Map.Entry<String, Long> subtotal : subtotals.entrySet()) {
-      line.append(String.format(" %s %-12s", subtotal.getKey(), String.format("%,d", subtotal.getValue())));
+      line.append(String.format(" %s %-12s", subtotal.getKey(),
+              String.format("%,d", subtotal.getValue())));
       total += subtotal.getValue();
       if (++column % DIVIDE_COLUMNS == 0) {
         System.out.println(line.toString().stripTrailing());
@@ -433,7 +451,8 @@ public class PerftSuite {
       System.out.println("The divide depth must be at least one.");
       return;
     }
-    final String fen = STARTING_POSITION_KEYWORD.equalsIgnoreCase(args[2]) ? FenParser.STARTING_POSITION_FEN
+    final String fen = STARTING_POSITION_KEYWORD.equalsIgnoreCase(args[2])
+            ? FenParser.STARTING_POSITION_FEN
             : String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length));
     final Board board;
     try {
@@ -449,8 +468,8 @@ public class PerftSuite {
   }
 
   /**
-   * Calculates the node rate achieved by a walk, guarding against a division by an elapsed time that
-   * rounds to zero for the shallowest depths.
+   * Calculates the node rate achieved by a walk, guarding against a division by an elapsed time
+   * that rounds to zero for the shallowest depths.
    *
    * @param nodes The number of nodes counted.
    * @param elapsedSeconds The time the walk took in seconds.

@@ -33,13 +33,19 @@ public class FenParser {
   public static final String STARTING_POSITION_FEN =
           "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-  /** The number of ranks described by the piece placement field of a Forsyth-Edwards Notation string. */
+  /**
+   * The number of ranks described by the piece placement field of a Forsyth-Edwards Notation
+   * string.
+   */
   private static final int NUM_RANKS = 8;
 
   /** The number of files described by each rank of a Forsyth-Edwards Notation string. */
   private static final int NUM_FILES = 8;
 
-  /** The minimum number of whitespace separated fields a usable Forsyth-Edwards Notation string must contain. */
+  /**
+   * The minimum number of whitespace separated fields a usable Forsyth-Edwards Notation string must
+   * contain.
+   */
   private static final int MINIMUM_FIELD_COUNT = 4;
 
   /** The board coordinate of the square on which the white king side rook begins the game (h1). */
@@ -106,7 +112,8 @@ public class FenParser {
    *
    * @param fen The Forsyth-Edwards Notation string to parse.
    * @return The board described by the given notation string.
-   * @throws IllegalArgumentException If the notation string is malformed or describes an impossible position.
+   * @throws IllegalArgumentException If the notation string is malformed or describes an impossible
+   *     position.
    */
   public static Board parse(final String fen) {
     final String[] fields = fen.trim().split("\\s+");
@@ -139,8 +146,10 @@ public class FenParser {
    * @param castlingRights The castling rights field of the notation string.
    * @param squares The array, indexed by square, collecting the pieces described by the notation
    *                string.
-   * @param placedPawns A map recording every placed pawn by coordinate for later en passant resolution.
-   * @throws IllegalArgumentException If a rank is missing, overfull, or contains an unrecognised symbol.
+   * @param placedPawns A map recording every placed pawn by coordinate for later en passant
+   *     resolution.
+   * @throws IllegalArgumentException If a rank is missing, overfull, or contains an unrecognised
+   *     symbol.
    */
   private static void parsePiecePlacement(final String placement,
                                           final String castlingRights,
@@ -148,8 +157,9 @@ public class FenParser {
                                           final Map<Integer, Pawn> placedPawns) {
     final String[] ranks = placement.split("/");
     if (ranks.length != NUM_RANKS) {
-      throw new IllegalArgumentException("A FEN piece placement field requires eight ranks, found " +
-              ranks.length + ": " + placement);
+      throw new IllegalArgumentException(
+              "A FEN piece placement field requires eight ranks, found " + ranks.length + ": " +
+              placement);
     }
     for (int rank = 0; rank < NUM_RANKS; rank++) {
       int file = 0;
@@ -183,7 +193,8 @@ public class FenParser {
    * @param castlingRights The castling rights field of the notation string.
    * @param squares The array, indexed by square, collecting the pieces described by the notation
    *                string.
-   * @param placedPawns A map recording every placed pawn by coordinate for later en passant resolution.
+   * @param placedPawns A map recording every placed pawn by coordinate for later en passant
+   *     resolution.
    * @throws IllegalArgumentException If the placement symbol does not denote a chess piece.
    */
   private static void placePiece(final char symbol,
@@ -216,7 +227,8 @@ public class FenParser {
         final boolean retainsRight = kingSide || queenSide;
         squares[coordinate] = new King(alliance, coordinate, retainsRight,
                 !retainsRight && isOnCastledSquare(alliance, coordinate), kingSide, queenSide);
-      } default -> throw new IllegalArgumentException("Unrecognised piece symbol in FEN: " + symbol);
+      } default -> throw new IllegalArgumentException(
+              "Unrecognised piece symbol in FEN: " + symbol);
     }
   }
 
@@ -242,8 +254,10 @@ public class FenParser {
    * @return {@code true} if the piece stands on one of its starting squares, {@code false}
    *     otherwise.
    */
-  private static boolean isOnHomeSquare(final Alliance alliance, final int coordinate, final char symbol) {
-    final int file = coordinate - (alliance.isWhite() ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN);
+  private static boolean isOnHomeSquare(final Alliance alliance, final int coordinate,
+                                        final char symbol) {
+    final int file = coordinate -
+            (alliance.isWhite() ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN);
     if (file < 0 || file >= NUM_FILES) {
       return false;
     }
@@ -265,7 +279,8 @@ public class FenParser {
    * @return {@code true} if the king stands on a castled king square, {@code false} otherwise.
    */
   private static boolean isOnCastledSquare(final Alliance alliance, final int coordinate) {
-    final int file = coordinate - (alliance.isWhite() ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN);
+    final int file = coordinate -
+            (alliance.isWhite() ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN);
     return file == KING_SIDE_CASTLED_KING_FILE || file == QUEEN_SIDE_CASTLED_KING_FILE;
   }
 
@@ -300,14 +315,16 @@ public class FenParser {
    * @param nextMoveMaker The side about to move.
    * @param placedPawns A map of every placed pawn by coordinate.
    * @return The pawn that may be captured en passant.
-   * @throws IllegalArgumentException If the target square is unrecognised or no pawn stands beside it.
+   * @throws IllegalArgumentException If the target square is unrecognised or no pawn stands beside
+   *     it.
    */
   private static Pawn resolveEnPassantPawn(final String targetSquare,
                                            final Alliance nextMoveMaker,
                                            final Map<Integer, Pawn> placedPawns) {
     final int targetCoordinate = BoardUtils.squareOf(targetSquare.toLowerCase());
     if (targetCoordinate == -1) {
-      throw new IllegalArgumentException("Unrecognised en passant target square in FEN: " + targetSquare);
+      throw new IllegalArgumentException(
+              "Unrecognised en passant target square in FEN: " + targetSquare);
     }
     final int pawnCoordinate = nextMoveMaker.isWhite() ? targetCoordinate + NUM_FILES
             : targetCoordinate - NUM_FILES;
