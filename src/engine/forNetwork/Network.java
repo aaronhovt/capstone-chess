@@ -9,8 +9,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * The Network class holds the weights of the evaluation network and computes its output from a
- * pair of accumulators. The network has {@link #INPUTS} inputs for each of {@link #kingBuckets()}
+ * The weights of the evaluation network, and the arithmetic that computes its output from a pair
+ * of accumulators. The network has {@link #INPUTS} inputs for each of {@link #kingBuckets()}
  * king buckets, an accumulator of {@link #hidden()} values for each side computed from one shared
  * weight matrix, a squared clipped ReLU, and one output. The output weights and bias come in
  * {@link #buckets()} sets, and the number of pieces on the board chooses the set an evaluation
@@ -40,13 +40,19 @@ import java.util.Arrays;
  */
 public final class Network {
 
-  /** The path of the default network, as a classpath resource and relative to the working directory. */
+  /**
+   * The path of the default network, as a classpath resource and relative to the working
+   * directory.
+   */
   public static final String DEFAULT_NETWORK = "nets/default.nnue";
 
   /** The number of inputs of one king bucket: six piece types of two colours on 64 squares. */
   public static final int INPUTS = 768;
 
-  /** The quantisation factor of the feature weights and biases, and the accumulator's clip ceiling. */
+  /**
+   * The quantisation factor of the feature weights and biases, and the ceiling accumulator values
+   * are clipped to.
+   */
   public static final int QA = 255;
 
   /** The quantisation factor of the output weights. */
@@ -67,10 +73,15 @@ public final class Network {
   /** The network file format that also gives the king buckets and the king bucket layout. */
   private static final int KING_BUCKETED_VERSION = 3;
 
-  /** The number of bytes before the weights in a single bucket file: the magic and six int32 fields. */
+  /**
+   * The number of bytes before the weights in a single bucket file: the magic and six int32
+   * fields.
+   */
   private static final int SINGLE_BUCKET_HEADER_BYTES = 28;
 
-  /** The number of bytes before the weights in a bucketed file: the magic and seven int32 fields. */
+  /**
+   * The number of bytes before the weights in a bucketed file: the magic and seven int32 fields.
+   */
   private static final int BUCKETED_HEADER_BYTES = 32;
 
   /** The number of squares in the king bucket layout of a king bucketed file. */
@@ -151,7 +162,7 @@ public final class Network {
   private final int productsPerLane;
 
   /**
-   * Constructs a network from the contents of a network file.
+   * Creates a network from the contents of a network file.
    *
    * @param data The bytes of the file.
    * @throws IllegalArgumentException If the bytes are not a network file this class reads.
@@ -341,7 +352,9 @@ public final class Network {
   }
 
   /**
-   * Returns the default network.
+   * Returns the default network, which is read when this class is first used and shared by every
+   * caller. If it cannot be read, that first use throws {@link ExceptionInInitializerError}, and
+   * every later use throws {@link NoClassDefFoundError}.
    *
    * @return The network read from {@value #DEFAULT_NETWORK}.
    */
@@ -356,6 +369,8 @@ public final class Network {
    * @return The network.
    * @throws IOException If the file cannot be read.
    * @throws IllegalArgumentException If the file is not a network file this class reads.
+   * @throws IllegalStateException If the module {@value VectorModule#NAME} is not in the boot
+   *                               layer.
    */
   public static Network load(final Path path) throws IOException {
     return new Network(Files.readAllBytes(path));
