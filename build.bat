@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 rem Compiles the engine and packages the runnable jars. Run "build" for every target or
 rem "build <target>" for one of uci, gui, perft, tactical, book, match,
-rem stats, datagen, spsa, docs, compare, all, or clean.
+rem stats, datagen, rescore, spsa, docs, compare, all, or clean.
 
 set "ROOT=%~dp0"
 cd /d "%ROOT%"
@@ -59,6 +59,7 @@ if /i "%TARGET%"=="book" goto :bookTarget
 if /i "%TARGET%"=="match" goto :matchTarget
 if /i "%TARGET%"=="stats" goto :statsTarget
 if /i "%TARGET%"=="datagen" goto :datagenTarget
+if /i "%TARGET%"=="rescore" goto :rescoreTarget
 if /i "%TARGET%"=="spsa" goto :spsaTarget
 if /i "%TARGET%"=="docs" goto :docsTarget
 if /i "%TARGET%"=="compare" goto :compareTarget
@@ -75,6 +76,7 @@ call :buildSuite "book" "engine.testing.OpeningBook" "src\engine\testing\Opening
 call :buildSuite "match" "%MATCH_MAIN%" "src\engine\testing\SelfPlayMatch.java" || exit /b 1
 call :buildSuite "stats" "engine.testing.SearchStatisticsRun" "src\engine\testing\SearchStatisticsRun.java" || exit /b 1
 call :buildSuite "datagen" "engine.testing.TrainingDataRun" "src\engine\testing\TrainingDataRun.java" || exit /b 1
+call :buildSuite "rescore" "engine.testing.RescoreRun" "src\engine\testing\RescoreRun.java" || exit /b 1
 call :buildSuite "spsa" "engine.testing.SpsaTuner" "src\engine\testing\SpsaTuner.java" || exit /b 1
 goto :done
 
@@ -110,6 +112,10 @@ goto :done
 call :buildSuite "datagen" "engine.testing.TrainingDataRun" "src\engine\testing\TrainingDataRun.java" || exit /b 1
 goto :done
 
+:rescoreTarget
+call :buildSuite "rescore" "engine.testing.RescoreRun" "src\engine\testing\RescoreRun.java" || exit /b 1
+goto :done
+
 :spsaTarget
 call :buildSuite "spsa" "engine.testing.SpsaTuner" "src\engine\testing\SpsaTuner.java" || exit /b 1
 goto :done
@@ -140,6 +146,7 @@ echo   book       compile OpeningBook
 echo   match      compile SelfPlayMatch
 echo   stats      compile SearchStatisticsRun
 echo   datagen    compile TrainingDataRun
+echo   rescore    compile RescoreRun, which rescores converted Leela training data
 echo   spsa       compile SpsaTuner, which tunes the search constants against the UCI jar
 echo   docs       write the Javadoc to %OUT%\docs and report what doclint finds in the comments
 echo   compare    play one revision against another, see "build compare" for its arguments
