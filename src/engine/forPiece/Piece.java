@@ -6,45 +6,42 @@ import java.util.Objects;
 
 
 /**
- * The `Piece` class represents a piece on the board in a game of chess. 
- * Each chess piece is characterized by its type (e.g., Pawn, Knight), alliance (color, e.g., WHITE, BLACK), current position
- * on the chessboard, first move status, and the number of moves made. This class encapsulates the common attributes and behaviors
- * of all chess pieces, providing a foundation for specific piece implementations. The class includes methods to retrieve the
- * piece type, alliance, position, and first move status. The `equals` and `hashCode` methods are overridden to facilitate
- * comparisons between piece instances based on their properties, ensuring accurate equality checks. The class also
- * incorporates the `PieceType` enum, which defines the various types of chess pieces (Pawn, Knight, Bishop, Rook,
- * Queen, King) along with their one-letter names. This class serves as the primary building block for each piece on the board.
- * 
+ * A chess piece standing on a square: its type, its side, its square, whether it has moved, and
+ * its move count. There is one subclass for each {@link PieceType}.
+ * <p>
+ * A piece is immutable. A move replaces the moving piece on the board with the piece
+ * {@link #moved} returns, which stands on the destination square.
+ *
  * @author Aaron Ho
  */
 public abstract class Piece {
 
-  /*** The type of the chess piece (e.g., Pawn, Knight). */
+  /** The type of this piece. */
   final PieceType pieceType;
 
-  /*** The alliance (color) of the chess piece (e.g., WHITE, BLACK). */
+  /** The side this piece belongs to. */
   final Alliance pieceAlliance;
 
-  /*** The current position of the chess piece on the board. */
+  /** The square this piece stands on, 0 to 63. */
   final int piecePosition;
 
-  /*** Flag indicating whether it's the first move of the chess piece. */
+  /** Whether this piece has not yet moved. */
   private final boolean isFirstMove;
 
-  /*** Number of moves made by the chess piece. */
+  /** The number of moves this piece has made, as given when it was created. */
   private final int numMoves;
 
-  /*** Cached hash code for efficient equality checks. */
+  /** The hash code, computed when this piece is created. */
   private final int cachedHashCode;
 
   /**
-   * Constructs a new Piece instance with the given type, alliance, position, first move status, and number of moves.
+   * Creates a piece.
    *
-   * @param type           The type of the chess piece.
-   * @param alliance       The alliance (color) of the chess piece.
-   * @param piecePosition  The current position of the chess piece on the board.
-   * @param isFirstMove    Whether it's the first move of the chess piece.
-   * @param numMoves       Number of moves made by the chess piece.
+   * @param type The type of the piece.
+   * @param alliance The side the piece belongs to.
+   * @param piecePosition The square the piece stands on, 0 to 63.
+   * @param isFirstMove Whether the piece has not yet moved.
+   * @param numMoves The number of moves the piece has made.
    */
   Piece(final PieceType type, final Alliance alliance, final int piecePosition,
         final boolean isFirstMove, final int numMoves) {
@@ -57,49 +54,50 @@ public abstract class Piece {
   }
 
   /**
-   * Gets the type of the chess piece.
+   * Returns the type of this piece.
    *
-   * @return The type of the chess piece.
+   * @return The type.
    */
   public PieceType getPieceType() {
     return this.pieceType;
   }
 
   /**
-   * Gets the alliance (color) of the chess piece.
+   * Returns the side this piece belongs to.
    *
-   * @return The alliance of the chess piece.
+   * @return The side.
    */
   public Alliance getPieceAllegiance() {
     return this.pieceAlliance;
   }
 
   /**
-   * Gets the current position of the chess piece on the board.
+   * Returns the square this piece stands on.
    *
-   * @return The current position of the chess piece.
+   * @return The square, 0 to 63.
    */
   public int getPiecePosition() {
     return this.piecePosition;
   }
 
   /**
-   * Checks if it's the first move of the chess piece.
+   * Returns whether this piece has not yet moved. A pawn may advance two squares, and a king or
+   * rook keeps a castling right, only while it has not moved.
    *
-   * @return {@code true} if it's the first move, {@code false} otherwise.
+   * @return {@code true} if this piece has not moved.
    */
   public boolean isFirstMove() {
     return this.isFirstMove;
   }
 
   /**
-   * Returns the piece of the given type and alliance as it stands after a move to the given
-   * square: one marked as having moved, which for a king has castled exactly when the move
-   * castles and keeps no castling right. The piece is shared rather than created.
+   * Returns the piece of the given type and side as it stands after a move to the given square:
+   * one marked as having moved, which for a king has castled exactly when the move castles and
+   * has neither castling flag. The piece is shared rather than created.
    *
    * @param type The type of the piece after the move, being the promotion type for a promotion.
-   * @param alliance The alliance of the piece.
-   * @param destination The square the piece moves to.
+   * @param alliance The side the piece belongs to.
+   * @param destination The square the piece moves to, 0 to 63.
    * @param castling Whether the move castles, which matters only for a king.
    * @return The piece after the move.
    */
@@ -116,10 +114,12 @@ public abstract class Piece {
   }
 
   /**
-   * Overrides the `equals` method to compare two pieces for equality.
+   * Returns whether the given object is a piece of the same type and side, on the same square,
+   * with the same first move status and move count. {@link King} also compares whether the two
+   * kings have castled.
    *
    * @param other The object to compare with.
-   * @return {@code true} if the pieces are equal, {@code false} otherwise.
+   * @return {@code true} if the two are equal.
    */
   public boolean equals(final Object other) {
     if (this == other) {
@@ -137,9 +137,9 @@ public abstract class Piece {
   }
 
   /**
-   * Overrides the `hashCode` method to compute the hash code of the piece based on its properties.
+   * Returns a hash code consistent with {@link #equals}, computed when this piece was created.
    *
-   * @return The hash code of the piece.
+   * @return The hash code.
    */
   @Override
   public int hashCode() {
@@ -147,42 +147,45 @@ public abstract class Piece {
   }
 
   /**
-   * Computes the hash code of the piece based on its properties.
+   * Computes the hash code from the fields {@link #equals} compares.
    *
-   * @return The computed hash code of the piece.
+   * @return The hash code.
    */
   private int computeHashCode() {
     return Objects.hash(pieceType, pieceAlliance, piecePosition, isFirstMove, numMoves);
   }
 
-  /*** The PieceType enum defines the types of chess pieces and their one-letter names. */
+  /**
+   * The six types of chess piece. {@link #toString()} returns a type's upper case letter: P, N, B,
+   * R, Q or K.
+   */
   public enum PieceType {
 
-    /*** Represents a pawn. */
+    /** A pawn, lettered P. */
     PAWN("P"),
 
-    /*** Represents a knight. */
+    /** A knight, lettered N. */
     KNIGHT("N"),
 
-    /*** Represents a bishop. */
+    /** A bishop, lettered B. */
     BISHOP("B"),
 
-    /*** Represents a rook. */
+    /** A rook, lettered R. */
     ROOK("R"),
 
-    /*** Represents a queen. */
+    /** A queen, lettered Q. */
     QUEEN("Q"),
 
-    /*** Represents a king. */
+    /** A king, lettered K. */
     KING("K");
 
-    /*** The name of the piece (e.g., R for rook). */
+    /** The upper case letter of this type. */
     private final String pieceName;
 
     /**
-     * Overrides the `toString` method to provide a human-readable string representation of the piece type.
+     * Returns the upper case letter of this type.
      *
-     * @return The string representation of the piece type.
+     * @return P, N, B, R, Q or K.
      */
     @Override
     public String toString() {
@@ -190,9 +193,9 @@ public abstract class Piece {
     }
 
     /**
-     * Constructs a new `PieceType` enum value with the specified name.
+     * Creates a type with the given letter.
      *
-     * @param pieceName The short name of the piece type.
+     * @param pieceName The upper case letter of the type.
      */
     PieceType(final String pieceName) {
       this.pieceName = pieceName;

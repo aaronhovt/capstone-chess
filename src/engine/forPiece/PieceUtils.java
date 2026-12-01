@@ -4,72 +4,51 @@ import engine.Alliance;
 import engine.forBoard.BoardUtils;
 
 /**
- * The PieceUtils class provides utility methods for creating and accessing pre-computed instances
- * of moved chess pieces. This singleton enum holds one piece instance for each alliance and
- * destination coordinate combination, so that move generation and move application never create
- * a new piece for a pawn, knight, bishop, rook or queen move.
+ * The moved pieces that {@link Piece#moved} returns, built once when this class is loaded, so that
+ * making a move creates no piece. There is one table for each piece type, indexed by side and
+ * then by square, and the king table has a further index for whether the king has castled.
  * <p>
- * The class maintains separate tables for pawns, knights, bishops, rooks, and queens, indexed by
- * alliance and then by destination coordinate. All stored pieces are configured as having been
- * moved ({@code isFirstMove = false}) with a move count of 1.
+ * Every piece in the tables is marked as having moved. A pawn, knight, bishop, rook or queen has a
+ * move count of 1, and a king has neither castling flag.
  *
  * @author dareTo81
  * @author Aaron Ho
  */
 enum PieceUtils {
 
-  /**
-   * The singleton instance of the PieceUtils class providing access to all utility methods
-   * and pre-computed piece tables.
-   */
+  /** The only instance. */
   Instance;
 
   /** The number of alliances, and so the number of rows in each table. */
   private static final int ALLIANCE_COUNT = 2;
 
-  /**
-   * Table storing all possible moved Queen instances, indexed by {@link #allianceIndex} and then
-   * by destination coordinate.
-   */
+  /** The moved queens, indexed by {@link #allianceIndex} and then by square. */
   private final Queen[][] ALL_POSSIBLE_QUEENS = PieceUtils.createAllPossibleMovedQueens();
 
-  /**
-   * Table storing all possible moved Rook instances, indexed by {@link #allianceIndex} and then
-   * by destination coordinate.
-   */
+  /** The moved rooks, indexed by {@link #allianceIndex} and then by square. */
   private final Rook[][] ALL_POSSIBLE_ROOKS = PieceUtils.createAllPossibleMovedRooks();
 
-  /**
-   * Table storing all possible moved Knight instances, indexed by {@link #allianceIndex} and then
-   * by destination coordinate.
-   */
+  /** The moved knights, indexed by {@link #allianceIndex} and then by square. */
   private final Knight[][] ALL_POSSIBLE_KNIGHTS = PieceUtils.createAllPossibleMovedKnights();
 
-  /**
-   * Table storing all possible moved Bishop instances, indexed by {@link #allianceIndex} and then
-   * by destination coordinate.
-   */
+  /** The moved bishops, indexed by {@link #allianceIndex} and then by square. */
   private final Bishop[][] ALL_POSSIBLE_BISHOPS = PieceUtils.createAllPossibleMovedBishops();
 
-  /**
-   * Table storing all possible moved Pawn instances, indexed by {@link #allianceIndex} and then
-   * by destination coordinate.
-   */
+  /** The moved pawns, indexed by {@link #allianceIndex} and then by square. */
   private final Pawn[][] ALL_POSSIBLE_PAWNS = PieceUtils.createAllPossibleMovedPawns();
 
   /**
-   * Table storing all possible moved King instances, indexed by {@link #allianceIndex}, then by
-   * one for a king that has castled and zero otherwise, and then by destination coordinate. Each
-   * keeps no castling right.
+   * The moved kings, indexed by {@link #allianceIndex}, then by one for a king that has castled
+   * and zero otherwise, and then by square. None has a castling flag.
    */
   private final King[][][] ALL_POSSIBLE_KINGS = PieceUtils.createAllPossibleMovedKings();
 
   /**
-   * Retrieves a moved Pawn instance for the specified alliance and destination coordinate.
+   * Returns the moved pawn of the given side standing on the given square.
    *
-   * @param alliance The alliance of the Pawn piece.
-   * @param destinationCoordinate The destination coordinate for the moved Pawn piece.
-   * @return The moved Pawn piece instance.
+   * @param alliance The side.
+   * @param destinationCoordinate The square, 0 to 63.
+   * @return The pawn, which is shared.
    */
   Pawn getMovedPawn(final Alliance alliance,
                     final int destinationCoordinate) {
@@ -77,11 +56,11 @@ enum PieceUtils {
   }
 
   /**
-   * Retrieves a moved Knight instance for the specified alliance and destination coordinate.
+   * Returns the moved knight of the given side standing on the given square.
    *
-   * @param alliance The alliance of the Knight piece.
-   * @param destinationCoordinate The destination coordinate for the moved Knight piece.
-   * @return The moved Knight piece instance.
+   * @param alliance The side.
+   * @param destinationCoordinate The square, 0 to 63.
+   * @return The knight, which is shared.
    */
   Knight getMovedKnight(final Alliance alliance,
                         final int destinationCoordinate) {
@@ -89,11 +68,11 @@ enum PieceUtils {
   }
 
   /**
-   * Retrieves a moved Bishop instance for the specified alliance and destination coordinate.
+   * Returns the moved bishop of the given side standing on the given square.
    *
-   * @param alliance The alliance of the Bishop piece.
-   * @param destinationCoordinate The destination coordinate for the moved Bishop piece.
-   * @return The moved Bishop piece instance.
+   * @param alliance The side.
+   * @param destinationCoordinate The square, 0 to 63.
+   * @return The bishop, which is shared.
    */
   Bishop getMovedBishop(final Alliance alliance,
                         final int destinationCoordinate) {
@@ -101,11 +80,11 @@ enum PieceUtils {
   }
 
   /**
-   * Retrieves a moved Rook instance for the specified alliance and destination coordinate.
+   * Returns the moved rook of the given side standing on the given square.
    *
-   * @param alliance The alliance of the Rook piece.
-   * @param destinationCoordinate The destination coordinate for the moved Rook piece.
-   * @return The moved Rook piece instance.
+   * @param alliance The side.
+   * @param destinationCoordinate The square, 0 to 63.
+   * @return The rook, which is shared.
    */
   Rook getMovedRook(final Alliance alliance,
                     final int destinationCoordinate) {
@@ -113,11 +92,11 @@ enum PieceUtils {
   }
 
   /**
-   * Retrieves a moved Queen instance for the specified alliance and destination coordinate.
+   * Returns the moved queen of the given side standing on the given square.
    *
-   * @param alliance The alliance of the Queen piece.
-   * @param destinationCoordinate The destination coordinate for the moved Queen piece.
-   * @return The moved Queen piece instance.
+   * @param alliance The side.
+   * @param destinationCoordinate The square, 0 to 63.
+   * @return The queen, which is shared.
    */
   Queen getMovedQueen(final Alliance alliance,
                       final int destinationCoordinate) {
@@ -125,13 +104,13 @@ enum PieceUtils {
   }
 
   /**
-   * Retrieves a moved King instance for the specified alliance and destination coordinate, which
-   * keeps no castling right and has castled exactly when the move castles.
+   * Returns the moved king of the given side standing on the given square, which has castled
+   * exactly when {@code castling} is {@code true} and has neither castling flag.
    *
-   * @param alliance The alliance of the King piece.
-   * @param destinationCoordinate The destination coordinate for the moved King piece.
-   * @param castling Whether the move castles.
-   * @return The moved King piece instance.
+   * @param alliance The side.
+   * @param destinationCoordinate The square, 0 to 63.
+   * @param castling Whether the move that reached the square castles.
+   * @return The king, which is shared.
    */
   King getMovedKing(final Alliance alliance, final int destinationCoordinate,
                     final boolean castling) {
@@ -139,20 +118,19 @@ enum PieceUtils {
   }
 
   /**
-   * Returns the row of each table holding the given alliance's pieces.
+   * Returns the first index of each table for the given side's pieces.
    *
-   * @param alliance The alliance.
-   * @return The row index of that alliance.
+   * @param alliance The side.
+   * @return 0 for White, 1 for Black.
    */
   private static int allianceIndex(final Alliance alliance) {
     return alliance.isWhite() ? 0 : 1;
   }
 
   /**
-   * Creates and populates a table containing all possible moved Pawn instances
-   * for each alliance and board coordinate combination.
+   * Builds the table of moved pawns.
    *
-   * @return A table containing all possible moved Pawn instances.
+   * @return The table, indexed by {@link #allianceIndex} and then by square.
    */
   private static Pawn[][] createAllPossibleMovedPawns() {
     final Pawn[][] pieces = new Pawn[ALLIANCE_COUNT][BoardUtils.NUM_TILES];
@@ -165,10 +143,9 @@ enum PieceUtils {
   }
 
   /**
-   * Creates and populates a table containing all possible moved Knight instances
-   * for each alliance and board coordinate combination.
+   * Builds the table of moved knights.
    *
-   * @return A table containing all possible moved Knight instances.
+   * @return The table, indexed by {@link #allianceIndex} and then by square.
    */
   private static Knight[][] createAllPossibleMovedKnights() {
     final Knight[][] pieces = new Knight[ALLIANCE_COUNT][BoardUtils.NUM_TILES];
@@ -181,10 +158,9 @@ enum PieceUtils {
   }
 
   /**
-   * Creates and populates a table containing all possible moved Bishop instances
-   * for each alliance and board coordinate combination.
+   * Builds the table of moved bishops.
    *
-   * @return A table containing all possible moved Bishop instances.
+   * @return The table, indexed by {@link #allianceIndex} and then by square.
    */
   private static Bishop[][] createAllPossibleMovedBishops() {
     final Bishop[][] pieces = new Bishop[ALLIANCE_COUNT][BoardUtils.NUM_TILES];
@@ -197,10 +173,9 @@ enum PieceUtils {
   }
 
   /**
-   * Creates and populates a table containing all possible moved Rook instances
-   * for each alliance and board coordinate combination.
+   * Builds the table of moved rooks.
    *
-   * @return A table containing all possible moved Rook instances.
+   * @return The table, indexed by {@link #allianceIndex} and then by square.
    */
   private static Rook[][] createAllPossibleMovedRooks() {
     final Rook[][] pieces = new Rook[ALLIANCE_COUNT][BoardUtils.NUM_TILES];
@@ -213,10 +188,9 @@ enum PieceUtils {
   }
 
   /**
-   * Creates and populates a table containing all possible moved Queen instances
-   * for each alliance and board coordinate combination.
+   * Builds the table of moved queens.
    *
-   * @return A table containing all possible moved Queen instances.
+   * @return The table, indexed by {@link #allianceIndex} and then by square.
    */
   private static Queen[][] createAllPossibleMovedQueens() {
     final Queen[][] pieces = new Queen[ALLIANCE_COUNT][BoardUtils.NUM_TILES];
@@ -229,10 +203,10 @@ enum PieceUtils {
   }
 
   /**
-   * Creates and populates a table containing all possible moved King instances for each
-   * alliance, castled status and board coordinate combination.
+   * Builds the table of moved kings.
    *
-   * @return A table containing all possible moved King instances.
+   * @return The table, indexed by {@link #allianceIndex}, then by one for a castled king and zero
+   *     otherwise, and then by square.
    */
   private static King[][][] createAllPossibleMovedKings() {
     final King[][][] pieces = new King[ALLIANCE_COUNT][2][BoardUtils.NUM_TILES];
