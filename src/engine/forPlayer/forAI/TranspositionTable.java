@@ -3,41 +3,35 @@ package engine.forPlayer.forAI;
 import engine.forBoard.MoveCode;
 
 /**
- * The TranspositionTable class provides a hash table implementation for storing previously evaluated
- * chess positions during search operations. This optimization technique allows the chess engine to
- * avoid redundant calculations by caching position evaluations along with their search depth and
- * node type information.
- * <p>
- * The transposition table uses Zobrist hashing to uniquely identify board positions and stores
- * evaluation scores with associated metadata including search depth, node type classification,
- * and age information for replacement strategies. This significantly improves search performance
- * by enabling alpha-beta pruning cutoffs and avoiding duplicate work in the search tree.
+ * The entry type and constants of the transposition table: the node types that classify a stored
+ * score as exact or as a bound, and the move code an entry holds. The table itself is kept by
+ * {@link AlphaBeta}, which shares one table among its search threads.
  *
  * @author Aaron Ho
  * @author dareTo81
  */
 public class TranspositionTable {
 
-  /** Private constructor to prevent instantiation. */
+  /** Prevents instantiation. */
   private TranspositionTable() {}
 
   /**
-   * The Entry class holds the values of one transposition table slot, as returned by a probe.
-   * Each entry carries the evaluation score, search depth, node classification and best move code
-   * of the slot it was read from. Changing an entry does not change the table.
+   * The values of one transposition table slot, as a probe returns them: the score, the depth,
+   * the node type and the best move's code. Changing an entry does not change the table.
    */
   static class Entry {
 
     /**
-     * The evaluation score for the position at the specified search depth, from the point of view
-     * of the side to move. The node type classifies it as a bound from that same point of view.
+     * The score the search found for the position at {@link #depth}, from the point of view of the
+     * side to move. {@link #nodeType} classifies it as exact or as a bound from that same point of
+     * view.
      */
     double score;
 
-    /** The search depth at which this position was evaluated. */
+    /** The remaining depth the position was searched to. */
     short depth;
 
-    /** The node type classification indicating the nature of the stored bound. */
+    /** {@link #EXACT}, {@link #LOWERBOUND} or {@link #UPPERBOUND}. */
     byte nodeType;
 
     /**
@@ -47,7 +41,7 @@ public class TranspositionTable {
     short moveCode;
 
     /**
-     * Constructs a new Entry with a score, depth and node type of zero and no move.
+     * Creates an entry with a score, depth and node type of zero and no move.
      */
     Entry() {
       this.score = 0.0;
@@ -80,12 +74,12 @@ public class TranspositionTable {
     return (moveCode >>> 3) & 63;
   }
 
-  /** Node type constant indicating an exact evaluation score within the alpha-beta window. */
+  /** The node type of a score that is exact. */
   public static final byte EXACT = 0;
 
-  /** Node type constant indicating a lower bound on the position evaluation. */
+  /** The node type of a score that is a lower bound on the position's score. */
   public static final byte LOWERBOUND = 1;
 
-  /** Node type constant indicating an upper bound on the position evaluation. */
+  /** The node type of a score that is an upper bound on the position's score. */
   public static final byte UPPERBOUND = 2;
 }

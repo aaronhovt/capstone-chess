@@ -1,7 +1,7 @@
 package engine.forPlayer.forAI;
 
 /**
- * The Tunable class reads the values of the search constants that a tuning run may set. A
+ * Reads the values of the search constants that a tuning run may set. A
  * constant named NAME takes the value of the system property {@value #PREFIX}NAME when that
  * property is set, and its default otherwise. The search reads each value once, when the class
  * holding the constant is loaded, so a property must be given on the command line that starts the
@@ -14,7 +14,7 @@ public final class Tunable {
   /** The prefix of the name of the system property that sets a constant. */
   public static final String PREFIX = "tune.";
 
-  /** Prevents instantiation of this holder of static methods. */
+  /** Prevents instantiation. */
   private Tunable() {
   }
 
