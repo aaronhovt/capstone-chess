@@ -1,7 +1,10 @@
 package engine.forGUI;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.JPanel;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
 
 /**
  * The strip along the bottom of the window that shows the engine's latest search report. The
