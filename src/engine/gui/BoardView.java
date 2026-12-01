@@ -4,24 +4,19 @@ import engine.board.Board;
 import engine.board.BoardUtils;
 import engine.board.Move;
 import engine.piece.Piece;
-import org.apache.batik.transcoder.SVGAbstractTranscoder;
-import org.apache.batik.transcoder.TranscoderInput;
-import org.apache.batik.transcoder.TranscoderOutput;
-import org.apache.batik.transcoder.image.PNGTranscoder;
 
-import javax.imageio.ImageIO;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.File;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -54,12 +49,9 @@ final class BoardView extends JComponent {
   /** The width of the frame around the squares, in pixels. */
   private static final int FRAME_WIDTH = 10;
 
-  /** The width and height a piece is drawn at, in pixels. */
-  private static final int PIECE_SIZE = 40;
-
   /**
-   * The directory holding the piece images, relative to the working directory, one SVG file per
-   * side and piece type such as "WN.svg".
+   * The directory holding the piece images, on the classpath or else relative to the working
+   * directory, one SVG file per side and piece type such as "WN.svg".
    */
   private static final String PIECE_IMAGE_DIRECTORY = "art/simple/";
 
@@ -85,10 +77,10 @@ final class BoardView extends JComponent {
   private static final Color SELECTED_OUTLINE_COLOR = Color.cyan;
 
   /**
-   * The rendered piece images, keyed by SVG file path. Only ever touched on the event dispatch
-   * thread.
+   * The piece images read so far, keyed by SVG file path, with {@code null} for a file that could
+   * not be read. Only ever touched on the event dispatch thread.
    */
-  private static final Map<String, BufferedImage> PIECE_IMAGES = new HashMap<>();
+  private static final Map<String, VectorImage> PIECE_IMAGES = new HashMap<>();
 
   /** The position shown, or {@code null} before the first one is given. */
   private Board board;
@@ -162,10 +154,9 @@ final class BoardView extends JComponent {
         graphics.setColor(square == this.selectedSquare ? SELECTED_OUTLINE_COLOR : OUTLINE_COLOR);
         graphics.drawRect(x, y, size - 1, size - 1);
         final Piece piece = this.board == null ? null : this.board.getPiece(square);
-        final BufferedImage image = piece == null ? null : pieceImage(piece);
+        final VectorImage image = piece == null ? null : pieceImage(piece);
         if (image != null) {
-          graphics.drawImage(image, x + (size - PIECE_SIZE) / 2, y + (size - PIECE_SIZE) / 2,
-                  null);
+          image.draw((Graphics2D) graphics, x, y, size, size);
         }
       }
     }
@@ -229,22 +220,22 @@ final class BoardView extends JComponent {
   }
 
   /**
-   * Returns the image of the given piece, rendering it from its SVG file the first time it is
-   * needed. A file that cannot be rendered is reported on {@link System#out} once and its piece is
-   * not drawn.
+   * Returns the image of the given piece, reading it from its SVG file the first time it is
+   * needed. A file that cannot be read is reported on {@link System#out} once and its piece is not
+   * drawn.
    *
    * @param piece The piece.
-   * @return The image, or {@code null} if the file could not be rendered.
+   * @return The image, or {@code null} if the file could not be read.
    */
-  private static BufferedImage pieceImage(final Piece piece) {
+  private static VectorImage pieceImage(final Piece piece) {
     final String path = PIECE_IMAGE_DIRECTORY + piece.getPieceAllegiance().toString().charAt(0) +
             piece + ".svg";
-    BufferedImage image = PIECE_IMAGES.get(path);
+    VectorImage image = PIECE_IMAGES.get(path);
     if (image == null && !PIECE_IMAGES.containsKey(path)) {
       try {
-        image = renderSvg(new File(path), PIECE_SIZE);
+        image = readImage(path);
       } catch (final Exception failure) {
-        System.out.println("Could not render the piece image " + path + ": " +
+        System.out.println("Could not read the piece image " + path + ": " +
                 failure.getMessage());
         failure.printStackTrace();
       }
@@ -254,20 +245,21 @@ final class BoardView extends JComponent {
   }
 
   /**
-   * Renders an SVG file to an image of the given width and height.
+   * Reads an SVG file from the classpath, or from the working directory if the classpath does not
+   * hold it.
    *
-   * @param svgFile The SVG file.
-   * @param size The width and height of the image, in pixels.
+   * @param path The file's path, relative to the classpath root and to the working directory.
    * @return The image.
-   * @throws Exception If the file cannot be read or rendered.
+   * @throws Exception If neither place holds a readable SVG file of the supported kind.
    */
-  private static BufferedImage renderSvg(final File svgFile, final int size) throws Exception {
-    final PNGTranscoder transcoder = new PNGTranscoder();
-    transcoder.addTranscodingHint(SVGAbstractTranscoder.KEY_WIDTH, (float) size);
-    transcoder.addTranscodingHint(SVGAbstractTranscoder.KEY_HEIGHT, (float) size);
-    final ByteArrayOutputStream png = new ByteArrayOutputStream();
-    transcoder.transcode(new TranscoderInput(svgFile.toURI().toString()),
-            new TranscoderOutput(png));
-    return ImageIO.read(new ByteArrayInputStream(png.toByteArray()));
+  private static VectorImage readImage(final String path) throws Exception {
+    try (InputStream resource = BoardView.class.getResourceAsStream("/" + path)) {
+      if (resource != null) {
+        return VectorImage.read(resource);
+      }
+    }
+    try (InputStream file = Files.newInputStream(Path.of(path))) {
+      return VectorImage.read(file);
+    }
   }
 }

@@ -2,7 +2,7 @@
 
 A chess engine written in Java. It began as a STEM Academy capstone project at Essex High School
 between January 2023 and May 2025 and has been developed continuously since. The repository holds
-18,113 lines of Java and Javadoc across 50 source files and carries three front ends: a Swing
+18,887 lines of Java and Javadoc across 51 source files and carries three front ends: a Swing
 interface for playing the engine by hand, a UCI adapter that lets another program drive it, and a
 testing package that validates move generation, search, and evaluation. It also holds the PyTorch
 trainer for the engine's evaluation network.
@@ -11,9 +11,8 @@ trainer for the engine's evaluation network.
 
 JDK 25 or later. The build targets Java 25 and will not compile on an older release.
 
-The engine has no dependencies beyond the JDK. The graphical interface uses the Batik set in `lib/`
-to render the piece artwork in `art/`. Those jars are vendored, so there is nothing to download and
-no dependency manager to run.
+Neither the engine nor the graphical interface has dependencies beyond the JDK, so there is nothing
+to download and no dependency manager to run.
 
 Training an evaluation network needs Python with the PyTorch and NumPy versions pinned in
 `trainer/requirements.txt`. Nothing else in the repository uses Python.
@@ -28,8 +27,8 @@ build script will not run there.
 Both jars are attached to each entry on the
 [Releases](https://github.com/aaronhovt/capstone-chess/releases) page.
 
-`capstone-chess-gui.jar` is the graphical interface. It needs the `lib/` and `art/` directories
-beside it, since its manifest resolves Batik out of `lib/`.
+`capstone-chess-gui.jar` is the graphical interface. It is self contained, evaluation network and
+piece artwork included.
 
 ```
 java -jar capstone-chess-gui.jar
@@ -65,7 +64,7 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | Target | Effect |
 | --- | --- |
 | `uci` | Compiles the engine and packages `capstone-chess-uci.jar` with the evaluation network inside it. |
-| `gui` | Compiles the interface and packages `capstone-chess-gui.jar` with the evaluation network inside it and a manifest pointing at `lib/`. |
+| `gui` | Compiles the interface and packages `capstone-chess-gui.jar` with the evaluation network and the piece artwork inside it. |
 | `perft` | Compiles `PerftSuite`. |
 | `tactical` | Compiles `TacticalSuite`. |
 | `book` | Compiles `OpeningBook`. |
@@ -88,15 +87,16 @@ On a platform without the batch script, compile an entry point directly. `javac`
 path from there, so no file list is needed.
 
 ```
-javac --release 25 --add-modules jdk.incubator.vector -nowarn -cp "lib/*" -sourcepath src -d out/gui src/engine/EngineDriver.java
-java --add-modules jdk.incubator.vector -cp "out/gui:lib/*" engine.EngineDriver
+javac --release 25 --add-modules jdk.incubator.vector -nowarn -sourcepath src -d out/gui src/engine/EngineDriver.java
+java --add-modules jdk.incubator.vector -cp out/gui engine.EngineDriver
 ```
 
 Substitute another entry point for a different target: `src/engine/uci/UciEngine.java` for the UCI
-engine, or any of the suite classes in `src/engine/testing`. Only the interface needs `lib/*` on
-the classpath; the engine and the suites need nothing beyond their own output directory. Run from
-the repository root, they read the evaluation network from `nets/default.nnue`. The build script
-copies the network into each output directory instead.
+engine, or any of the suite classes in `src/engine/testing`. None of them needs anything on the
+classpath beyond its own output directory. Run from the repository root, they read the evaluation
+network from `nets/default.nnue`, and the interface reads the piece artwork from `art/simple/`. The
+build script copies the network into each output directory, and the artwork into the interface's,
+instead.
 
 The evaluation network's arithmetic uses the incubating Vector API, so `javac` and `java` both need
 `--add-modules jdk.incubator.vector`, and `java` prints a warning about the incubator module when it
@@ -218,14 +218,13 @@ into a virtual environment at the repository root.
 | `engine.player` | 287 | Per-colour move lists and check, mate, and castling state. |
 | `engine.search` | 4,271 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
 | `engine.network` | 737 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
-| `engine.gui` | 1,001 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
+| `engine.gui` | 1,779 | The Swing interface: the board view, move history, search report strip, game setup dialog, and the reader that draws the SVG piece artwork as shapes. |
 | `engine.testing` | 7,088 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
 | `engine.uci` | 484 | The UCI adapter. |
 
-Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `lib/` holds
-the Batik jars the interface renders the artwork with, `nets/` holds the evaluation network the jars
-are built with, and `trainer/` holds the Python scripts that train it. `match-nps.sh` reports the
-engine's speed from the logs of a move time match.
+Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `nets/`
+holds the evaluation network the jars are built with, and `trainer/` holds the Python scripts that
+train it. `match-nps.sh` reports the engine's speed from the logs of a move time match.
 
 ## Current Capability
 

@@ -17,7 +17,6 @@ set "GUI_JAR=capstone-chess-gui.jar"
 set "UCI_MAIN=engine.uci.UciEngine"
 set "GUI_MAIN=engine.EngineDriver"
 set "MATCH_MAIN=engine.testing.SelfPlayMatch"
-set "CONT=  "
 
 rem The network's arithmetic uses this incubator module, which javac and java resolve only when
 rem --add-modules names it.
@@ -291,7 +290,7 @@ exit /b 0
 rem %1 is the output subdirectory, %2 is the entry point source file.
 if exist "%OUT%\%~1" rmdir /s /q "%OUT%\%~1"
 mkdir "%OUT%\%~1"
-"%JDK_BIN%javac" --release %RELEASE% --add-modules %VECTOR_MODULE% -nowarn -cp "lib\*" -sourcepath src -d "%OUT%\%~1" "%~2"
+"%JDK_BIN%javac" --release %RELEASE% --add-modules %VECTOR_MODULE% -nowarn -sourcepath src -d "%OUT%\%~1" "%~2"
 if errorlevel 1 (
     echo Compilation of %~2 failed. This build targets Java %RELEASE%, so javac must report that version or later.
     exit /b 1
@@ -303,6 +302,13 @@ rem %1 is the output subdirectory. Copies the evaluation network into it, where 
 rem it as the classpath resource nets/default.nnue.
 if not exist "%OUT%\%~1\nets" mkdir "%OUT%\%~1\nets"
 copy /y nets\default.nnue "%OUT%\%~1\nets\default.nnue" >nul || exit /b 1
+exit /b 0
+
+:copyArtwork
+rem %1 is the output subdirectory. Copies the piece artwork into it, where the interface reads it
+rem as the classpath resources art/simple/*.svg.
+if not exist "%OUT%\%~1\art\simple" mkdir "%OUT%\%~1\art\simple"
+copy /y art\simple\*.svg "%OUT%\%~1\art\simple\" >nul || exit /b 1
 exit /b 0
 
 :copyLegalNotices
@@ -328,26 +334,9 @@ echo [gui] compiling
 call :compile "gui" "src\engine\EngineDriver.java" || exit /b 1
 call :copyLegalNotices "gui" || exit /b 1
 call :copyNetwork "gui" || exit /b 1
-echo [gui] writing the manifest
-set "MANIFEST=%OUT%\manifest-gui.txt"
-> "%MANIFEST%" echo Main-Class: %GUI_MAIN%
-set "FIRST=1"
-for %%J in (lib\*.jar) do (
-    set "NAME=%%~nJ"
-    set "SKIP="
-    if "!NAME:~-8!"=="-sources" set "SKIP=1"
-    if "!NAME:~-8!"=="-javadoc" set "SKIP=1"
-    if not defined SKIP (
-        if defined FIRST (
-            >> "%MANIFEST%" echo Class-Path: lib/%%~nxJ
-            set "FIRST="
-        ) else (
-            >> "%MANIFEST%" echo !CONT!lib/%%~nxJ
-        )
-    )
-)
+call :copyArtwork "gui" || exit /b 1
 echo [gui] packaging %GUI_JAR%
-"%JDK_BIN%jar" cfm "%GUI_JAR%" "%MANIFEST%" -C "%OUT%\gui" .
+"%JDK_BIN%jar" cfe "%GUI_JAR%" %GUI_MAIN% -C "%OUT%\gui" .
 if errorlevel 1 exit /b 1
 exit /b 0
 
@@ -356,7 +345,7 @@ rem Writes the Javadoc for every class, private members included, to %OUT%\docs.
 rem each missing or malformed comment as a warning or an error, and every one is printed.
 echo [docs] writing the Javadoc
 if exist "%OUT%\docs" rmdir /s /q "%OUT%\docs"
-"%JDK_BIN%javadoc" --release %RELEASE% --add-modules %VECTOR_MODULE% -cp "lib\*" -sourcepath src -subpackages engine -d "%OUT%\docs" -private -author -Xdoclint:all -Xmaxwarns 100000 -Xmaxerrs 100000 -quiet
+"%JDK_BIN%javadoc" --release %RELEASE% --add-modules %VECTOR_MODULE% -sourcepath src -subpackages engine -d "%OUT%\docs" -private -author -Xdoclint:all -Xmaxwarns 100000 -Xmaxerrs 100000 -quiet
 if errorlevel 1 (
     echo [docs] doclint found errors. The pages in %OUT%\docs may be incomplete.
     exit /b 1
