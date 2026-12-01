@@ -28,11 +28,11 @@ build script will not run there.
 Both jars are attached to each entry on the
 [Releases](https://github.com/aaronhovt/capstone-chess/releases) page.
 
-`CapstoneChess.jar` is the graphical interface. It needs the `lib/` and `art/` directories beside it,
-since its manifest resolves Batik out of `lib/`.
+`capstone-chess-gui.jar` is the graphical interface. It needs the `lib/` and `art/` directories
+beside it, since its manifest resolves Batik out of `lib/`.
 
 ```
-java -jar CapstoneChess.jar
+java -jar capstone-chess-gui.jar
 ```
 
 `capstone-chess-uci.jar` is the engine on its own, speaking UCI on standard input and output. It is
@@ -65,7 +65,7 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | Target | Effect |
 | --- | --- |
 | `uci` | Compiles the engine and packages `capstone-chess-uci.jar` with the evaluation network inside it. |
-| `gui` | Compiles the interface and packages `CapstoneChess.jar` with the evaluation network inside it and a manifest pointing at `lib/`. |
+| `gui` | Compiles the interface and packages `capstone-chess-gui.jar` with the evaluation network inside it and a manifest pointing at `lib/`. |
 | `perft` | Compiles `PerftSuite`. |
 | `tactical` | Compiles `TacticalSuite`. |
 | `book` | Compiles `OpeningBook`. |
