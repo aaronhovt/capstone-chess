@@ -11,20 +11,22 @@ import java.util.*;
 
 
 /**
- * The Board class represents a chess board containing 64 tiles and chess pieces.
- * It provides methods for creating and maintaining the chess board state, managing pieces
- * and players, and calculating legal moves. The board keeps track of white and black pieces,
- * the current player, en passant opportunities, and the transition move that created the current state.
+ * A chess position: the piece on each square, with a bitboard for each piece type of each side,
+ * the side to move, the en passant pawn, the halfmove clock, the ply count, the Zobrist hash, the
+ * hashes of the positions reached before, and a {@link WhitePlayer} and a {@link BlackPlayer}.
  * <p>
- * A board is created through {@link #of} or {@link #createStandardBoard()} and changes only
- * through {@link #makeMove(Move)} and {@link #unmakeMove()}, their packed forms, and the null
- * move, which relocate pieces and update state in place and record what is needed to reverse the
- * change exactly.
+ * A board is created through {@link #of}, {@link #createStandardBoard()} or {@link #copy()}, and
+ * changes in place through {@link #makeMove(Move)}, {@link #makeMove(int)} and
+ * {@link #makeNullMove()}, each reversed exactly by its unmake method. Moves and null moves must
+ * be reversed in the opposite order to the one they were applied in. A board is not safe for use
+ * by more than one thread.
  * <p>
  * The board also keeps the accumulators of the evaluation {@link Network}, one pair for each move
- * applied and not yet unmade, updated from the pieces each move moves, except that a king move
- * that changes its side's {@link Network#kingKey} computes that side's accumulator again from
- * every piece. A null move leaves them as they are.
+ * applied and not yet unmade. A move records what it changed, and the accumulators are brought
+ * up to date from the pieces each move moved when {@link #evaluateNetwork()} or
+ * {@link #getNetworkAccumulators()} reads them, except that a king move that changes its side's
+ * {@link Network#kingKey} computes that side's accumulator again from every piece when the move
+ * is made. A null move leaves them as they are.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -58,30 +60,27 @@ public final class Board {
   private static final int PIECE_TYPE_COUNT = Piece.PieceType.values().length;
 
   /**
-   * The squares holding each kind of piece, as one bit per tile, indexed by
-   * {@link #bitboardIndex}. Kept in sync with boardConfig by placePiece/removePiece.
+   * The squares holding each kind of piece, as one bit per square, indexed by
+   * {@link #bitboardIndex}. Kept in step with {@link #boardConfig} by {@link #placePiece} and
+   * {@link #removePiece}.
    */
   private final long[] pieceBitboards;
 
-  /** The squares holding a white piece, as one bit per tile. Kept in sync with boardConfig by placePiece/removePiece. */
+  /** The squares holding a white piece, kept as {@link #pieceBitboards} is. */
   private long whiteOccupancy;
 
-  /** The squares holding a black piece, as one bit per tile. Kept in sync with boardConfig by placePiece/removePiece. */
+  /** The squares holding a black piece, kept as {@link #pieceBitboards} is. */
   private long blackOccupancy;
 
   /**
-   * The white king currently on the board, or {@code null} if white has no king. Kept in sync by
-   * {@link #placePiece(Piece)}. A king is never captured, and every king relocation removes the
-   * king and then places it again, so this reference is current whenever a make or unmake has
-   * run to completion.
+   * The white king on the board, or {@code null} if white has no king. Recorded by
+   * {@link #placePiece(Piece)}, so it is current whenever a make or unmake has finished.
    */
   private King whiteKing;
 
   /**
-   * The black king currently on the board, or {@code null} if black has no king. Kept in sync by
-   * {@link #placePiece(Piece)}. A king is never captured, and every king relocation removes the
-   * king and then places it again, so this reference is current whenever a make or unmake has
-   * run to completion.
+   * The black king on the board, or {@code null} if black has no king. Recorded by
+   * {@link #placePiece(Piece)}, so it is current whenever a make or unmake has finished.
    */
   private King blackKing;
 
@@ -101,27 +100,27 @@ public final class Board {
   public Player currentPlayer;
 
   /**
-   * The pawn that is susceptible to en passant capture in the current position.
-   * {@code null} if no en passant opportunity exists.
+   * The pawn that has just advanced two squares, or {@code null} if the last move was not such
+   * an advance.
    */
   private Pawn enPassantPawn;
 
   /**
-   * The move that resulted in the current board position.
-   * A null move if this is the initial board position.
+   * The move applied through {@link #makeMove(Move)} that led to the current position, the null
+   * move if there is none, or {@code null} if the last move was applied through
+   * {@link #makeMove(int)}.
    */
   private Move transitionMove;
 
-  /** The Zobrist hash value for this board position, used for position identification. */
+  /** The Zobrist hash of the current position. */
   private long zobristHash;
 
   /** The number of plies since the last pawn move or capture, tracked for the fifty-move rule. */
   private int halfMoveClock;
 
   /**
-   * The undo records for null moves applied through {@link #makeNullMove()} but not yet unmade.
-   * Moves and null moves must be unwound in strict last-in-first-out order relative to each
-   * other: a move made after a null move must be unmade before that null move is unmade.
+   * The undo records for null moves applied through {@link #makeNullMove()} but not yet unmade,
+   * the most recent first.
    */
   private final Deque<NullMoveUndo> nullMoveUndoStack = new ArrayDeque<>();
 
@@ -217,10 +216,10 @@ public final class Board {
   private static final int POSITION_HISTORY_CAPACITY = 256;
 
   /**
-   * The Zobrist hash of every position reached along this board instance's own make/unmake path,
-   * oldest first, held in the first {@link #positionHistorySize} entries. Appended to by
-   * {@link #makeMove(Move)} and truncated by {@link #unmakeMove()}, for threefold repetition
-   * detection. Grown by replacement when full.
+   * The Zobrist hash of every position reached along this board's make and unmake path, oldest
+   * first, held in the first {@link #positionHistorySize} entries. Appended to by
+   * {@link #makeMove(int)} and truncated by {@link #unmakeMove(int)}. Grown by replacement when
+   * full.
    */
   private long[] positionHistory;
 
@@ -300,18 +299,17 @@ public final class Board {
           Piece.PieceType.KNIGHT, Piece.PieceType.ROOK };
 
   /**
-   * A pre-constructed standard chess board configuration representing the starting position.
-   * This is a constant instance shared across all instances of the Board class. This field must
-   * be declared after BACK_RANK, which its initializer reads.
+   * The board of the starting position, which {@link #createStandardBoard()} copies. It must be
+   * declared after {@link #BACK_RANK}, which its initializer reads.
    */
   private static final Board STANDARD_BOARD = createStandardBoardImpl();
 
   /**
-   * Constructs a board holding the given pieces, with the given side to move, en passant pawn and
-   * move counters. The Zobrist hash is computed from the position.
+   * Creates a board holding the given pieces, with the given side to move, en passant pawn and
+   * move counters, and computes its Zobrist hash and network accumulators.
    *
    * @param squares The pieces indexed by square, {@code null} for an empty square.
-   * @param sideToMove The alliance to move.
+   * @param sideToMove The side to move.
    * @param enPassantPawn The pawn that may be captured en passant, or {@code null}.
    * @param halfMoveClock The number of plies since the last pawn move or capture.
    * @param plyCount The number of plies already played.
@@ -340,11 +338,12 @@ public final class Board {
 
   /**
    * Returns a board holding the given pieces, with the given side to move, en passant pawn and
-   * move counters. Each piece must stand at the square it is indexed by. The array is copied.
+   * move counters. Each piece must stand at the square it is indexed by. The array is copied. The
+   * board's position history holds only this position.
    *
    * @param squares The pieces indexed by square, {@code null} for an empty square, of length
    *                {@link BoardUtils#NUM_TILES}.
-   * @param sideToMove The alliance to move.
+   * @param sideToMove The side to move.
    * @param enPassantPawn The pawn that may be captured en passant, or {@code null}.
    * @param halfMoveClock The number of plies since the last pawn move or capture.
    * @param plyCount The number of plies already played.
@@ -356,17 +355,8 @@ public final class Board {
   }
 
   /**
-   * Constructs a board that is positionally identical to the given board, sharing its piece
-   * objects but owning fresh mutable collections, so that mutating one board cannot affect the
-   * other. The pieces themselves are safe to share because they are immutable.
-   * <p>
-   * The copy starts with empty undo stacks, so it can only be unwound back to the position it
-   * was copied at, not past it. {@link #positionHistory} is seeded from the source so that a copy
-   * taken mid-game carries the repetition history that preceded it.
-   * <p>
-   * A {@link Move} created from one board may be applied to any other board that stands in the
-   * position the move belongs to, since {@link #makeMove(Move)} applies only the move's packed
-   * form and reads everything else from the board being changed.
+   * Creates a board in the same position as the given board, as {@link #copy()} describes. The
+   * two boards share their pieces, which are immutable, and nothing else.
    *
    * @param source The board to copy.
    */
@@ -390,8 +380,10 @@ public final class Board {
   }
 
   /**
-   * Returns an independent board in the same position as this one, which may be mutated through
-   * {@link #makeMove(Move)} without affecting this board.
+   * Returns an independent board in the same position as this one, with the same position
+   * history, so that repetitions of positions reached before the copy are still found. The copy
+   * has no move to unmake. A {@link Move} created on this board may be applied to the copy while
+   * it stands in the same position.
    *
    * @return A copy of this board.
    */
@@ -451,9 +443,10 @@ public final class Board {
   }
 
   /**
-   * Returns a collection of all pieces on the board, both white and black.
+   * Returns a new list of the pieces on the board: White's in ascending square order, then
+   * Black's.
    *
-   * @return A collection of all pieces on the board.
+   * @return The pieces.
    */
   public Collection<Piece> getAllPieces() {
     final List<Piece> allPieces = new ArrayList<>();
@@ -466,7 +459,7 @@ public final class Board {
    * Refills the given list with the pieces on the given squares, in ascending square order.
    *
    * @param pieces The list to refill.
-   * @param occupancy The squares whose pieces to list, as one bit per tile.
+   * @param occupancy The squares whose pieces to list, as one bit per square.
    */
   private void rebuildPieces(final List<Piece> pieces, final long occupancy) {
     pieces.clear();
@@ -476,10 +469,11 @@ public final class Board {
   }
 
   /**
-   * Returns a collection of all legal moves that can be made by both players
-   * on the current board.
+   * Returns a new list of the pseudo-legal moves of both sides in the current position, White's
+   * and then Black's, each as {@link Player#getLegalMoves()} returns them. Despite the name, the
+   * moves are not tested for legality; {@link #isLegal(Move)} tests a move of the side to move.
    *
-   * @return A collection of all legal moves.
+   * @return The moves.
    */
   public Collection<Move> getAllLegalMoves() {
     final List<Move> allLegalMoves = new ArrayList<>();
@@ -511,9 +505,10 @@ public final class Board {
   }
 
   /**
-   * Returns whether the current position has occurred three or more times along this board's make
-   * and unmake path. The Zobrist hash covers the side to move, castling rights, and en passant
-   * availability, so hash equality is the same test the rule itself specifies.
+   * Returns whether the current position has occurred three or more times, as
+   * {@link #repetitionCount()} counts. Positions are compared by Zobrist hash, which tells a
+   * position after a two-square pawn advance apart from the same position reached otherwise, even
+   * when no en passant capture is possible.
    *
    * @return {@code true} if the position has been repeated threefold.
    */
@@ -532,9 +527,10 @@ public final class Board {
   }
 
   /**
-   * Returns whether the material left on the board makes checkmate impossible for both sides. A
-   * king and two knights against a bare king is not included, since mate there is still legally
-   * reachable.
+   * Returns whether the material left on the board makes checkmate impossible for both sides:
+   * no pawn, rook or queen remains, and the minor pieces are either bishops all standing on
+   * squares of one colour, or a single knight. Two knights are not included, since a mate with
+   * them can still be reached.
    *
    * @return {@code true} if neither side can deliver checkmate.
    */
@@ -563,7 +559,7 @@ public final class Board {
   }
 
   /**
-   * Retrieves the white player controlling the white pieces.
+   * Returns the player of White in the current position.
    *
    * @return The white player.
    */
@@ -572,7 +568,7 @@ public final class Board {
   }
 
   /**
-   * Retrieves the black player controlling the black pieces.
+   * Returns the player of Black in the current position.
    *
    * @return The black player.
    */
@@ -581,19 +577,19 @@ public final class Board {
   }
 
   /**
-   * Retrieves the player whose turn it is to move.
+   * Returns the player of the side to move in the current position.
    *
-   * @return The current player.
+   * @return The player.
    */
   public Player currentPlayer() {
     return this.currentPlayer;
   }
 
   /**
-   * Retrieves the piece at the specified coordinate on the board.
+   * Returns the piece on the given square.
    *
-   * @param coordinate The coordinate to check (0-63).
-   * @return The piece at the specified coordinate, or {@code null} if the square is empty.
+   * @param coordinate The square, 0 to 63.
+   * @return The piece, or {@code null} if the square is empty.
    * @throws ArrayIndexOutOfBoundsException If the coordinate lies outside 0 to 63.
    */
   public Piece getPiece(final int coordinate) {
@@ -601,67 +597,69 @@ public final class Board {
   }
 
   /**
-   * Returns the squares holding the given alliance's pieces of the given type. Bit n stands for
-   * tile n, the numbering {@link #getPiece(int)} uses.
+   * Returns the squares holding the given side's pieces of the given type. Bit n stands for
+   * square n, the numbering {@link #getPiece(int)} uses.
    *
-   * @param alliance The alliance of the pieces.
+   * @param alliance The side of the pieces.
    * @param pieceType The type of the pieces.
-   * @return The squares holding those pieces, as one bit per tile.
+   * @return The squares holding those pieces, as one bit per square.
    */
   public long getPieces(final Alliance alliance, final Piece.PieceType pieceType) {
     return this.pieceBitboards[bitboardIndex(alliance, pieceType)];
   }
 
   /**
-   * Returns the squares holding any of the given alliance's pieces. Bit n stands for tile n.
+   * Returns the squares holding any of the given side's pieces. Bit n stands for square n.
    *
-   * @param alliance The alliance of the pieces.
-   * @return The squares holding that alliance's pieces, as one bit per tile.
+   * @param alliance The side of the pieces.
+   * @return The squares holding that side's pieces, as one bit per square.
    */
   public long getOccupancy(final Alliance alliance) {
     return alliance.isWhite() ? this.whiteOccupancy : this.blackOccupancy;
   }
 
   /**
-   * Returns the squares holding any piece. Bit n stands for tile n.
+   * Returns the squares holding any piece. Bit n stands for square n.
    *
-   * @return The occupied squares, as one bit per tile.
+   * @return The occupied squares, as one bit per square.
    */
   public long getOccupancy() {
     return this.whiteOccupancy | this.blackOccupancy;
   }
 
   /**
-   * Retrieves the king belonging to the given alliance.
+   * Returns the given side's king.
    *
-   * @param alliance The alliance whose king to retrieve.
-   * @return The king of that alliance, or {@code null} if that alliance has no king on the board.
+   * @param alliance The side.
+   * @return The king, or {@code null} if that side has no king on the board.
    */
   public King getKing(final Alliance alliance) {
     return alliance.isWhite() ? this.whiteKing : this.blackKing;
   }
 
   /**
-   * Retrieves the pawn susceptible to en passant capture, if any.
+   * Returns the pawn that has just advanced two squares. It is set after every such advance,
+   * whether or not a capture en passant is possible.
    *
-   * @return The en passant pawn, or {@code null} if no pawn is susceptible.
+   * @return The pawn, or {@code null} if the last move was not a two-square pawn advance.
    */
   public Pawn getEnPassantPawn() {
     return this.enPassantPawn;
   }
 
   /**
-   * Retrieves the move that led to the current board state.
+   * Returns the move that led to the current position, if it was applied through
+   * {@link #makeMove(Move)}. {@link #getTransitionCode()} returns it however it was applied.
    *
-   * @return The transition move, or a null move if no transition occurred, or {@code null} if the
-   *         move was applied through {@link #makeMove(int)}.
+   * @return The move, the null move if there is none or it was a null move, or {@code null} if
+   *         the move was applied through {@link #makeMove(int)}.
    */
   public Move getTransitionMove() {
     return this.transitionMove;
   }
 
   /**
-   * Retrieves the move that led to the current board state as a {@link MoveCode}, however it was
+   * Returns the move that led to the current position as a {@link MoveCode}, however it was
    * applied.
    *
    * @return The packed transition move, or {@link MoveCode#NONE} if it was the null move or no
@@ -672,19 +670,17 @@ public final class Board {
   }
 
   /**
-   * Gets the Zobrist hash value for this board position.
-   * This hash is used for efficient position identification and transposition table lookups.
+   * Returns the Zobrist hash of the current position, as {@link ZobristHashing} describes it.
    *
-   * @return The 64-bit Zobrist hash.
+   * @return The hash.
    */
   public long getZobristHash() {
     return this.zobristHash;
   }
 
   /**
-   * Returns the number of plies played since the last pawn move or capture, used by the
-   * fifty-move rule. A value of one hundred or more means fifty full moves have passed without
-   * a pawn move or capture.
+   * Returns the number of plies played since the last pawn move or capture. A null move counts as
+   * a ply.
    *
    * @return The current halfmove clock.
    */
@@ -693,8 +689,8 @@ public final class Board {
   }
 
   /**
-   * Returns the number of plies played on this board since it was constructed, through
-   * {@link #makeMove(Move)}. Not advanced by {@link #makeNullMove()}.
+   * Returns the ply count the board was built with plus the moves made since and not unmade. A
+   * null move does not count.
    *
    * @return The current ply count.
    */
@@ -703,7 +699,8 @@ public final class Board {
   }
 
   /**
-   * Returns the hash code for this board, using the Zobrist hash value.
+   * Returns the low 32 bits of the Zobrist hash. {@code Board} does not override
+   * {@code equals}, so two boards are equal only if they are the same object.
    *
    * @return The hash code.
    */
@@ -713,10 +710,7 @@ public final class Board {
   }
 
   /**
-   * The number of plies played on this board since it was constructed, advanced by
-   * {@link #makeMove(Move)} and reversed by {@link #unmakeMove()}. Not advanced by
-   * {@link #makeNullMove()}, since a null move is synthetic and is only ever applied to a
-   * private search copy, never to the board a game is actually played on.
+   * The ply count, as {@link #getPlyCount()} returns it.
    */
   private int plyCount;
 
@@ -750,18 +744,13 @@ public final class Board {
   }
 
   /**
-   * Passes the turn to the opponent without moving a piece, for null move pruning in search.
-   * The side to move flips, any en passant opportunity is cleared because it cannot survive a
-   * turn in which nothing was played, the halfmove clock advances, and the transition move
-   * becomes the null move so that move ordering heuristics keyed on the previous move do not
-   * read a real move that was not actually just played. Both players are refreshed against the
-   * resulting position, and the players they replaced are kept for {@link #unmakeNullMove()} to
-   * restore.
+   * Passes the turn to the opponent without moving a piece, for the search. The side to move
+   * changes, the en passant pawn is cleared, the halfmove clock advances, the transition move
+   * becomes the null move, and the players are refreshed; {@link #unmakeNullMove()} reverses it.
+   * The ply count and the network accumulators are unchanged.
    * <p>
-   * {@link #positionHistory} is deliberately not touched. A null move position is synthetic and
-   * was never reached in a real game, so counting it toward threefold repetition would be wrong.
-   * For the same reason, positions reached by real moves made while this null move is still in
-   * effect are neither counted nor reported as repetitions.
+   * The position history is not changed. While a null move is applied, positions reached by moves
+   * made after it are not recorded, and {@link #repetitionCount()} returns one.
    */
   public void makeNullMove() {
     final NullMoveUndo undo = new NullMoveUndo(this.enPassantPawn, this.zobristHash,
@@ -785,9 +774,10 @@ public final class Board {
 
   /**
    * Reverses the most recent null move applied through {@link #makeNullMove()}, restoring this
-   * board to exactly what it was beforehand.
+   * board to exactly what it was beforehand. Every move made after that null move must have been
+   * unmade.
    *
-   * @throws IllegalStateException If no null move is on the null move undo stack to unmake.
+   * @throws IllegalStateException If no null move is applied.
    */
   public void unmakeNullMove() {
     if (this.nullMoveUndoStack.isEmpty()) {
@@ -805,9 +795,7 @@ public final class Board {
 
   /**
    * Returns whether the given move is legal for the side to move, meaning it does not leave that
-   * side's own king attacked, as {@link #isLegal(int)} answers for its packed form. Move
-   * generation is pseudo-legal, so this is the check that separates the moves that may actually
-   * be played from the moves that merely look playable.
+   * side's own king attacked, as {@link #isLegal(int)} answers for its packed form.
    *
    * @param move A move of the side to move in this board's current position.
    * @return {@code true} if the move leaves the moving side's king unattacked, {@code false}
@@ -1491,20 +1479,19 @@ public final class Board {
   }
 
   /**
-   * Returns a standard chess board configuration representing the starting position.
-   * This method uses a cached instance for better performance.
+   * Returns a new board in the starting position, with White to move.
    *
-   * @return A standard chess board with pieces in their initial positions.
+   * @return The board.
    */
   public static Board createStandardBoard() {
     return STANDARD_BOARD.copy();
   }
 
   /**
-   * Creates the board of the starting position, with every piece unmoved and both sides holding
-   * both castling rights.
+   * Creates the board of the starting position, with every piece unmoved and both kings holding
+   * both castling flags.
    *
-   * @return A new Board instance with the standard starting positions of pieces.
+   * @return The board.
    */
   private static Board createStandardBoardImpl() {
     final int row = BoardUtils.NUM_TILES_PER_ROW;
@@ -1519,10 +1506,10 @@ public final class Board {
   }
 
   /**
-   * Creates a piece of the given type that has not moved, a king holding both castling rights.
+   * Creates a piece of the given type that has not moved, a king holding both castling flags.
    *
    * @param type The type of the piece.
-   * @param alliance The alliance of the piece.
+   * @param alliance The side of the piece.
    * @param square The square the piece stands on.
    * @return The piece.
    */
@@ -1539,8 +1526,8 @@ public final class Board {
   }
 
   /**
-   * Scans this board's piece configuration and records the king of each alliance. An alliance
-   * with no king on the board is left with a {@code null} king.
+   * Records the king of each side from the pieces on the board. A side with no king on the board
+   * is left with a {@code null} king.
    */
   private void establishKings() {
     for (final Piece piece : this.boardConfig) {
@@ -1551,7 +1538,7 @@ public final class Board {
   }
 
   /**
-   * Records the given king as the current king of its alliance.
+   * Records the given king as the current king of its side.
    *
    * @param king The king to record.
    */

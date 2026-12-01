@@ -19,9 +19,8 @@ public final class Move {
   private static final Move NULL_MOVE = new Move(null, MoveCode.NONE, null, null, null);
 
   /**
-   * The board this move was created on. It is a live board that will have moved on by the time
-   * anything reads it back, so it is read only for {@link #toString()}, which is meaningful only
-   * before that board is mutated.
+   * The board this move was created on, read only by {@link #toString()}, whose result is
+   * correct only until that board is changed.
    */
   private final Board board;
 
@@ -90,30 +89,29 @@ public final class Move {
   }
 
   /**
-   * Returns the legal move between the given squares on the given board, promoting to a queen if
-   * the move turns out to be a promotion. This is the form to use where the promotion piece is
-   * not a choice, such as replaying a recorded move.
+   * Returns the move between the given squares on the given board, promoting to a queen if the
+   * move is a promotion, as {@link #find(Board, int, int, Piece.PieceType)} finds it.
    *
-   * @param board The current state of the chess board.
+   * @param board The board.
    * @param origin The square the moved piece stands on.
    * @param destination The square it moves to.
-   * @return The matching legal move, or the null move if there is no such move.
+   * @return The move, or the null move if there is no such move.
    */
   public static Move find(final Board board, final int origin, final int destination) {
     return find(board, origin, destination, Piece.PieceType.QUEEN);
   }
 
   /**
-   * Returns the legal move between the given squares on the given board, promoting to the
-   * requested piece type if the move is a promotion. Four legal moves can share a pair of squares
-   * when a pawn reaches the back rank, so the promotion type is what tells them apart. It is
-   * ignored for every other kind of move.
+   * Returns the move between the given squares on the given board, promoting to the given type
+   * if the move is a promotion. The move is looked for among the pseudo-legal moves of both sides,
+   * {@link Board#getAllLegalMoves()}, so the caller must check that it belongs to the side to move
+   * and test it with {@link Board#isLegal(Move)}.
    *
-   * @param board The current state of the chess board.
+   * @param board The board.
    * @param origin The square the moved piece stands on.
    * @param destination The square it moves to.
-   * @param promotionType The piece type to promote to if this move is a promotion.
-   * @return The matching legal move, or the null move if there is no such move.
+   * @param promotionType The type to promote to, which is ignored if the move is not a promotion.
+   * @return The move, or the null move if there is no such move.
    */
   public static Move find(final Board board, final int origin, final int destination,
                           final Piece.PieceType promotionType) {
@@ -139,9 +137,7 @@ public final class Move {
   }
 
   /**
-   * Returns the piece a pawn is promoted to by this move, or {@code null} if this move is not a
-   * promotion. Promotion is part of move identity, since four distinct legal moves can otherwise
-   * share the same pair of squares.
+   * Returns the piece a pawn is promoted to by this move.
    *
    * @return The promotion piece, or {@code null} if this move is not a promotion.
    */
@@ -150,13 +146,12 @@ public final class Move {
   }
 
   /**
-   * Compares this move to another for equality. Two moves are equal when they leave the same
-   * square, arrive at the same square, and promote to the same piece type, which is exactly what
-   * identifies a move within a position. The moved piece, the captured piece and the board are
-   * excluded, so the same move compares equal across two positions.
+   * Returns whether the given object is a move with the same origin, destination and promotion
+   * type. The moved piece, the captured piece and the board are not compared, so the same move
+   * made in two positions compares equal.
    *
-   * @param other The other object to compare to.
-   * @return {@code true} if the moves are equal, {@code false} otherwise.
+   * @param other The object to compare with.
+   * @return {@code true} if the two are equal.
    */
   @Override
   public boolean equals(final Object other) {
@@ -168,9 +163,9 @@ public final class Move {
   }
 
   /**
-   * Calculates the hash code of the move from the same three values that define equality.
+   * Returns a hash code consistent with {@link #equals}.
    *
-   * @return The calculated hash code.
+   * @return The hash code.
    */
   @Override
   public int hashCode() {
@@ -180,16 +175,16 @@ public final class Move {
   }
 
   /**
-   * Returns the type of the promotion piece, or {@code null} when this move is not a promotion.
+   * Returns the type a pawn is promoted to by this move.
    *
-   * @return The promotion piece type, or {@code null}.
+   * @return The promotion type, or {@code null} if this move is not a promotion.
    */
   private Piece.PieceType promotionType() {
     return this.promotionPiece != null ? this.promotionPiece.getPieceType() : null;
   }
 
   /**
-   * Gets the square the moved piece stands on.
+   * Returns the square the moved piece stands on.
    *
    * @return The origin square, or -1 for the null move.
    */
@@ -198,7 +193,7 @@ public final class Move {
   }
 
   /**
-   * Gets the square the moved piece arrives on.
+   * Returns the square the moved piece arrives on.
    *
    * @return The destination square, or -1 for the null move.
    */
@@ -207,7 +202,7 @@ public final class Move {
   }
 
   /**
-   * Gets the piece that is being moved.
+   * Returns the piece that moves, as it stands before the move.
    *
    * @return The moved piece, or {@code null} for the null move.
    */
@@ -216,25 +211,26 @@ public final class Move {
   }
 
   /**
-   * Checks whether this move captures a piece.
+   * Returns whether this move captures a piece, en passant included.
    *
-   * @return {@code true} if the move captures, {@code false} otherwise.
+   * @return {@code true} if the move captures.
    */
   public boolean isAttack() {
     return this.attackedPiece != null;
   }
 
   /**
-   * Checks whether this move castles.
+   * Returns whether this move castles.
    *
-   * @return {@code true} if the move castles, {@code false} otherwise.
+   * @return {@code true} if the move castles.
    */
   public boolean isCastlingMove() {
     return this.code != MoveCode.NONE && MoveCode.isCastle(this.code);
   }
 
   /**
-   * Gets the piece this move captures.
+   * Returns the piece this move captures, which for an en passant capture is the pawn beside
+   * the destination.
    *
    * @return The captured piece, or {@code null} if the move captures nothing.
    */
@@ -243,10 +239,9 @@ public final class Move {
   }
 
   /**
-   * Renders this move in algebraic notation, with the file of origin added to a piece move when
-   * another piece of the same type can reach the same square. That test is made against this
-   * move's own board, so the result is correct only before that board has been mutated. Anything
-   * that needs stable notation should use {@link #toNotation(Board)}.
+   * Returns this move in the notation {@link #toNotation(Board)} describes, read against the
+   * board this move was created on. The result is correct only until that board is changed;
+   * {@link #toNotation(Board)} takes the position explicitly.
    *
    * @return The algebraic notation for this move.
    */
@@ -256,12 +251,14 @@ public final class Move {
   }
 
   /**
-   * Renders this move in algebraic notation as it reads from the given position. Callers that
-   * need notation to stay correct after the board moves on must call this before mutating the
-   * board and keep the returned string, since re-rendering later will resolve disambiguation
-   * against whatever position the board has since reached.
+   * Returns this move in algebraic notation as it reads in the given position: "Nbd7" or "Rxe1"
+   * for a piece, "e4" or "dxe5" for a pawn, "e7-e8=Q" for a promotion, and "O-O" or "O-O-O" for
+   * castling, with no check or mate sign. A piece move carries its origin file when another move
+   * of a piece of the same type, legal or not, arrives on the same square. The position is read
+   * when this is called, so a caller that needs the notation after changing the board must keep
+   * the returned string.
    *
-   * @param position The board as it stood immediately before this move was made.
+   * @param position The board standing in the position this move is made from.
    * @return The algebraic notation for this move.
    */
   public String toNotation(final Board position) {
@@ -269,9 +266,8 @@ public final class Move {
   }
 
   /**
-   * Renders this move in algebraic notation, disambiguating a piece move against the given
-   * position: "Nbd7" or "Rxe1" for a piece, "e4" or "dxe5" for a pawn, "e7-e8=Q" for a promotion,
-   * and "O-O" or "O-O-O" for castling.
+   * Returns this move in the notation {@link #toNotation(Board)} describes, read against the
+   * given position, or "Null Move" for the null move.
    *
    * @param position The board the piece move is disambiguated against.
    * @return The algebraic notation for this move.
@@ -299,10 +295,10 @@ public final class Move {
   }
 
   /**
-   * Returns the file this move's piece leaves when another legal move of a piece of the same type
-   * arrives on the same square in the given position.
+   * Returns the file this move's piece leaves when another pseudo-legal move of a piece of the
+   * same type arrives on the same square in the given position.
    *
-   * @param position The board as it stood immediately before this move was made.
+   * @param position The board standing in the position this move is made from.
    * @return The file of the origin square, or an empty string if no other piece needs telling
    *         apart.
    */

@@ -8,9 +8,11 @@ import engine.forPiece.Piece;
 import java.util.Arrays;
 
 /**
- * MoveGenerator writes a side's pseudo-legal moves into an int array as {@link MoveCode}s, in this
- * order: the side's pieces in ascending square order, each piece's moves in the order of its
- * steps or rays, and the castling moves last, king side first.
+ * Writes a side's pseudo-legal moves into an int array as {@link MoveCode}s, in this order: the
+ * side's pieces in ascending square order, each piece's moves in the order of its steps or rays,
+ * and the castling moves last, king side first. A pseudo-legal move may leave the mover's own
+ * king attacked; {@link Board#isLegal(int)} tests that. A pawn move to the last rank is written
+ * as four moves, promoting to a queen, a rook, a bishop and a knight in that order.
  * {@link engine.forPlayer.Player#getLegalMoves()} lists the same moves in the same order.
  *
  * @author Aaron Ho
@@ -364,10 +366,10 @@ public final class MoveGenerator {
 
   /**
    * Appends the given side's castling moves, king side first, under these conditions: the king
-   * has not castled, keeps a castling right on either side, is not in check, has
-   * not moved and stands on its home square, and for each side the squares between king and rook
-   * are empty, the piece on the rook's home square is an unmoved rook, and the two squares the
-   * king's path covers next to the rook are not attacked.
+   * has not castled, has either castling flag set, is not in check, has not moved and stands on
+   * its home square, and for each side of the board the squares between king and rook are empty,
+   * the piece on the rook's home square is an unmoved rook, and the two squares the king crosses
+   * and arrives on are not attacked.
    *
    * @param board The board to generate on.
    * @param side The side whose castling moves are appended.
@@ -404,10 +406,10 @@ public final class MoveGenerator {
   }
 
   /**
-   * Determines whether the given piece is a rook that has not moved, of either alliance.
+   * Returns whether the given piece is a rook, of either side, that has not moved.
    *
    * @param piece The piece on a rook's home square, or {@code null}.
-   * @return {@code true} if the piece is an unmoved rook, {@code false} otherwise.
+   * @return {@code true} if the piece is an unmoved rook.
    */
   private static boolean isUnmovedRook(final Piece piece) {
     return piece != null && piece.isFirstMove() && piece.getPieceType() == Piece.PieceType.ROOK;
@@ -442,7 +444,7 @@ public final class MoveGenerator {
    * steps, each ray running outward to the edge of the board.
    *
    * @param steps The rank and file steps, in generation order.
-   * @return The rays, indexed by square and then by step, each as one bit per tile.
+   * @return The rays, indexed by square and then by step, each as one bit per square.
    */
   private static long[][] computeRays(final int[][] steps) {
     final long[][] rays = new long[BoardUtils.NUM_TILES][steps.length];
