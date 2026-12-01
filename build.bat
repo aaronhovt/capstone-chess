@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 rem Compiles the engine and packages the runnable jars. Run "build" for every target or
 rem "build <target>" for one of uci, gui, perft, tactical, book, match,
-rem stats, datagen, spsa, compare, all, or clean.
+rem stats, datagen, spsa, docs, compare, all, or clean.
 
 set "ROOT=%~dp0"
 cd /d "%ROOT%"
@@ -61,6 +61,7 @@ if /i "%TARGET%"=="match" goto :matchTarget
 if /i "%TARGET%"=="stats" goto :statsTarget
 if /i "%TARGET%"=="datagen" goto :datagenTarget
 if /i "%TARGET%"=="spsa" goto :spsaTarget
+if /i "%TARGET%"=="docs" goto :docsTarget
 if /i "%TARGET%"=="compare" goto :compareTarget
 if /i "%TARGET%"=="clean" goto :cleanTarget
 echo Unknown target: %TARGET%
@@ -114,6 +115,10 @@ goto :done
 call :buildSuite "spsa" "engine.forTesting.SpsaTuner" "src\engine\forTesting\SpsaTuner.java" || exit /b 1
 goto :done
 
+:docsTarget
+call :buildDocs || exit /b 1
+goto :done
+
 :cleanTarget
 if exist "%OUT%" rmdir /s /q "%OUT%"
 if exist "%UCI_JAR%" del /q "%UCI_JAR%"
@@ -137,8 +142,9 @@ echo   match      compile SelfPlayMatch
 echo   stats      compile SearchStatisticsRun
 echo   datagen    compile TrainingDataRun
 echo   spsa       compile SpsaTuner, which tunes the search constants against the UCI jar
+echo   docs       write the Javadoc to %OUT%\docs and report what doclint finds in the comments
 echo   compare    play one revision against another, see "build compare" for its arguments
-echo   all        every target above except compare, which is the default
+echo   all        every target above except docs and compare, which is the default
 echo   clean      remove %OUT% and both jars, leaving %JAR_CACHE%
 exit /b 1
 
@@ -343,6 +349,19 @@ for %%J in (lib\*.jar) do (
 echo [gui] packaging %GUI_JAR%
 "%JDK_BIN%jar" cfm "%GUI_JAR%" "%MANIFEST%" -C "%OUT%\gui" .
 if errorlevel 1 exit /b 1
+exit /b 0
+
+:buildDocs
+rem Writes the Javadoc for every class, private members included, to %OUT%\docs. Doclint reports
+rem each missing or malformed comment as a warning or an error, and every one is printed.
+echo [docs] writing the Javadoc
+if exist "%OUT%\docs" rmdir /s /q "%OUT%\docs"
+"%JDK_BIN%javadoc" --release %RELEASE% --add-modules %VECTOR_MODULE% -cp "lib\*" -sourcepath src -subpackages engine -d "%OUT%\docs" -private -author -Xdoclint:all -Xmaxwarns 100000 -Xmaxerrs 100000 -quiet
+if errorlevel 1 (
+    echo [docs] doclint found errors. The pages in %OUT%\docs may be incomplete.
+    exit /b 1
+)
+echo [docs] open %OUT%\docs\index.html
 exit /b 0
 
 :buildSuite
