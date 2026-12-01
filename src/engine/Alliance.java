@@ -1,9 +1,9 @@
 package engine;
 
-import engine.forBoard.BoardUtils;
-import engine.forPlayer.BlackPlayer;
-import engine.forPlayer.Player;
-import engine.forPlayer.WhitePlayer;
+import engine.board.BoardUtils;
+import engine.player.BlackPlayer;
+import engine.player.Player;
+import engine.player.WhitePlayer;
 
 /**
  * One of the two sides in a game of chess, with the rules that differ between them: the direction

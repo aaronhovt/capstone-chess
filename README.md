@@ -80,7 +80,7 @@ The suite targets compile only. Each one prints the command that runs what it ju
 example:
 
 ```
-java --add-modules jdk.incubator.vector -cp "out\tactical" engine.forTesting.TacticalSuite
+java --add-modules jdk.incubator.vector -cp "out\tactical" engine.testing.TacticalSuite
 ```
 
 On a platform without the batch script, compile an entry point directly. `javac` follows the source
@@ -91,8 +91,8 @@ javac --release 25 --add-modules jdk.incubator.vector -nowarn -cp "lib/*" -sourc
 java --add-modules jdk.incubator.vector -cp "out/gui:lib/*" engine.EngineDriver
 ```
 
-Substitute another entry point for a different target: `src/engine/forUCI/UciEngine.java` for the UCI
-engine, or any of the suite classes in `src/engine/forTesting`. Only the interface needs `lib/*` on
+Substitute another entry point for a different target: `src/engine/uci/UciEngine.java` for the UCI
+engine, or any of the suite classes in `src/engine/testing`. Only the interface needs `lib/*` on
 the classpath; the engine and the suites need nothing beyond their own output directory. Run from
 the repository root, they read the evaluation network from `nets/default.nnue`. The build script
 copies the network into each output directory instead.
@@ -171,7 +171,7 @@ parameters with their bounds and step schedules. The values and totals are writt
 after every pair, so a stopped run resumes where it left off.
 
 ```
-java --add-modules jdk.incubator.vector -cp "out\spsa" engine.forTesting.SpsaTuner --params tune/search.txt --iterations 20000 --concurrency 14
+java --add-modules jdk.incubator.vector -cp "out\spsa" engine.testing.SpsaTuner --params tune/search.txt --iterations 20000 --concurrency 14
 ```
 
 ## Network Training
@@ -212,14 +212,14 @@ into a virtual environment at the repository root.
 | Package | Lines | Responsibility |
 | --- | --- | --- |
 | `engine` | 140 | The alliance type and the entry point that opens the interface. |
-| `engine.forBoard` | 3,385 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
-| `engine.forPiece` | 765 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
-| `engine.forPlayer` | 344 | Per-colour move lists and check, mate, and castling state. |
-| `engine.forPlayer.forAI` | 4,195 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
-| `engine.forNetwork` | 718 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
-| `engine.forGUI` | 951 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
-| `engine.forTesting` | 7,072 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
-| `engine.forUCI` | 484 | The UCI adapter. |
+| `engine.board` | 3,385 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
+| `engine.piece` | 765 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
+| `engine.player` | 344 | Per-colour move lists and check, mate, and castling state. |
+| `engine.search` | 4,195 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
+| `engine.network` | 718 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
+| `engine.gui` | 951 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
+| `engine.testing` | 7,072 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
+| `engine.uci` | 484 | The UCI adapter. |
 
 Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `lib/` holds
 the Batik jars the interface renders the artwork with, `nets/` holds the evaluation network the jars

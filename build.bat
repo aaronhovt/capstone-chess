@@ -14,9 +14,9 @@ set "JAR_CACHE=jars"
 set "WORKTREE=%OUT%\compare-worktree"
 set "UCI_JAR=capstone-chess-uci.jar"
 set "GUI_JAR=CapstoneChess.jar"
-set "UCI_MAIN=engine.forUCI.UciEngine"
+set "UCI_MAIN=engine.uci.UciEngine"
 set "GUI_MAIN=engine.EngineDriver"
-set "MATCH_MAIN=engine.forTesting.SelfPlayMatch"
+set "MATCH_MAIN=engine.testing.SelfPlayMatch"
 set "CONT=  "
 
 rem The network's arithmetic uses this incubator module, which javac and java resolve only when
@@ -70,13 +70,13 @@ goto :usage
 :allTarget
 call :buildUci || exit /b 1
 call :buildGui || exit /b 1
-call :buildSuite "perft" "engine.forTesting.PerftSuite" "src\engine\forTesting\PerftSuite.java" || exit /b 1
-call :buildSuite "tactical" "engine.forTesting.TacticalSuite" "src\engine\forTesting\TacticalSuite.java" || exit /b 1
-call :buildSuite "book" "engine.forTesting.OpeningBook" "src\engine\forTesting\OpeningBook.java" || exit /b 1
-call :buildSuite "match" "%MATCH_MAIN%" "src\engine\forTesting\SelfPlayMatch.java" || exit /b 1
-call :buildSuite "stats" "engine.forTesting.SearchStatisticsRun" "src\engine\forTesting\SearchStatisticsRun.java" || exit /b 1
-call :buildSuite "datagen" "engine.forTesting.TrainingDataRun" "src\engine\forTesting\TrainingDataRun.java" || exit /b 1
-call :buildSuite "spsa" "engine.forTesting.SpsaTuner" "src\engine\forTesting\SpsaTuner.java" || exit /b 1
+call :buildSuite "perft" "engine.testing.PerftSuite" "src\engine\testing\PerftSuite.java" || exit /b 1
+call :buildSuite "tactical" "engine.testing.TacticalSuite" "src\engine\testing\TacticalSuite.java" || exit /b 1
+call :buildSuite "book" "engine.testing.OpeningBook" "src\engine\testing\OpeningBook.java" || exit /b 1
+call :buildSuite "match" "%MATCH_MAIN%" "src\engine\testing\SelfPlayMatch.java" || exit /b 1
+call :buildSuite "stats" "engine.testing.SearchStatisticsRun" "src\engine\testing\SearchStatisticsRun.java" || exit /b 1
+call :buildSuite "datagen" "engine.testing.TrainingDataRun" "src\engine\testing\TrainingDataRun.java" || exit /b 1
+call :buildSuite "spsa" "engine.testing.SpsaTuner" "src\engine\testing\SpsaTuner.java" || exit /b 1
 goto :done
 
 :uciTarget
@@ -88,31 +88,31 @@ call :buildGui || exit /b 1
 goto :done
 
 :perftTarget
-call :buildSuite "perft" "engine.forTesting.PerftSuite" "src\engine\forTesting\PerftSuite.java" || exit /b 1
+call :buildSuite "perft" "engine.testing.PerftSuite" "src\engine\testing\PerftSuite.java" || exit /b 1
 goto :done
 
 :tacticalTarget
-call :buildSuite "tactical" "engine.forTesting.TacticalSuite" "src\engine\forTesting\TacticalSuite.java" || exit /b 1
+call :buildSuite "tactical" "engine.testing.TacticalSuite" "src\engine\testing\TacticalSuite.java" || exit /b 1
 goto :done
 
 :bookTarget
-call :buildSuite "book" "engine.forTesting.OpeningBook" "src\engine\forTesting\OpeningBook.java" || exit /b 1
+call :buildSuite "book" "engine.testing.OpeningBook" "src\engine\testing\OpeningBook.java" || exit /b 1
 goto :done
 
 :matchTarget
-call :buildSuite "match" "%MATCH_MAIN%" "src\engine\forTesting\SelfPlayMatch.java" || exit /b 1
+call :buildSuite "match" "%MATCH_MAIN%" "src\engine\testing\SelfPlayMatch.java" || exit /b 1
 goto :done
 
 :statsTarget
-call :buildSuite "stats" "engine.forTesting.SearchStatisticsRun" "src\engine\forTesting\SearchStatisticsRun.java" || exit /b 1
+call :buildSuite "stats" "engine.testing.SearchStatisticsRun" "src\engine\testing\SearchStatisticsRun.java" || exit /b 1
 goto :done
 
 :datagenTarget
-call :buildSuite "datagen" "engine.forTesting.TrainingDataRun" "src\engine\forTesting\TrainingDataRun.java" || exit /b 1
+call :buildSuite "datagen" "engine.testing.TrainingDataRun" "src\engine\testing\TrainingDataRun.java" || exit /b 1
 goto :done
 
 :spsaTarget
-call :buildSuite "spsa" "engine.forTesting.SpsaTuner" "src\engine\forTesting\SpsaTuner.java" || exit /b 1
+call :buildSuite "spsa" "engine.testing.SpsaTuner" "src\engine\testing\SpsaTuner.java" || exit /b 1
 goto :done
 
 :docsTarget
@@ -218,7 +218,7 @@ if errorlevel 1 exit /b 1
 set "TEST_JAR=!SIDE_JAR!"
 set "TEST_LABEL=!SIDE_LABEL!"
 
-call :buildSuite "match" "%MATCH_MAIN%" "src\engine\forTesting\SelfPlayMatch.java" || exit /b 1
+call :buildSuite "match" "%MATCH_MAIN%" "src\engine\testing\SelfPlayMatch.java" || exit /b 1
 echo [compare] engine A is !BASE_LABEL!
 echo [compare] engine B is !TEST_LABEL!
 echo [compare] the engines run under !JAVA_LINE!
@@ -315,7 +315,7 @@ exit /b 0
 
 :buildUci
 echo [uci] compiling
-call :compile "uci" "src\engine\forUCI\UciEngine.java" || exit /b 1
+call :compile "uci" "src\engine\uci\UciEngine.java" || exit /b 1
 call :copyLegalNotices "uci" || exit /b 1
 call :copyNetwork "uci" || exit /b 1
 echo [uci] packaging %UCI_JAR%
