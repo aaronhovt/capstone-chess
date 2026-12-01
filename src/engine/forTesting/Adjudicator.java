@@ -1,7 +1,7 @@
 package engine.forTesting;
 
 /**
- * The Adjudicator class decides whether the scores the engines report have settled a game before
+ * Decides whether the scores the engines report have settled a game before
  * the position itself settles it. One adjudicator holds the state of one game, and is given every
  * reply of that game in the order the moves were played.
  * <p>
@@ -47,7 +47,7 @@ public class Adjudicator {
   private int quietPlies;
 
   /**
-   * Constructs an adjudicator for one game.
+   * Creates an adjudicator for one game.
    *
    * @param enabled {@code true} if the game may be adjudicated at all.
    * @param resignScore The score a side must be ahead by for a ply to count towards a win.
@@ -150,7 +150,7 @@ public class Adjudicator {
   }
 
   /**
-   * The Verdict enum names what the reported scores have settled, from White's point of view.
+   * What the reported scores have settled, from White's point of view.
    */
   public enum Verdict {
 
@@ -170,7 +170,7 @@ public class Adjudicator {
     private final String reason;
 
     /**
-     * Constructs a verdict.
+     * Creates a verdict.
      *
      * @param reason Why a game ending on this verdict ended, or {@code null} for a verdict that
      *               ends no game.

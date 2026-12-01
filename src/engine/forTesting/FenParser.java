@@ -15,18 +15,15 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * The FenParser class converts Forsyth-Edwards Notation strings into Board instances.
- * It exists so that arbitrary test positions can be loaded without playing a game up to them,
- * which is a prerequisite for move generation testing against published node counts.
- * The parser reads the piece placement, side to move, castling rights, en passant, halfmove
- * clock, and fullmove number fields. The two counter fields are optional, since a position may
- * be given without them, and default to a freshly started game when absent.
+ * Reads a position in Forsyth-Edwards Notation into a {@link Board}: piece placement, side to
+ * move, castling rights, en passant target, halfmove clock and fullmove number. The two counters
+ * may be left out, and then default to those of a game that has just started.
  * <p>
- * Castling rights and pawn double-step rights are expressed in this engine through the first
- * move status of the pieces involved rather than through a dedicated rights field, so the parser
- * translates the FEN castling field into the first move status of each king and rook, and marks
- * a pawn as unmoved only when it stands on its home rank. This class is designed as a
- * non-instantiable utility class with static methods.
+ * A board records castling rights and a pawn's right to advance two squares through whether the
+ * pieces have moved, which the notation does not record. So the castling field decides whether
+ * each king and rook has moved, a pawn is unmoved only on its home rank, a knight, bishop or queen
+ * is unmoved only on a square it starts the game on, and a king with no castling right standing
+ * where castling would put it is taken to have castled.
  *
  * @author Aaron Ho
  */
@@ -224,12 +221,10 @@ public class FenParser {
   }
 
   /**
-   * Determines whether a pawn of the given alliance standing on the given coordinate is still
-   * on its home rank. The engine permits a two square advance only for a pawn whose first move
-   * status is set and which stands on its home rank, so a pawn placed anywhere else is created
-   * as having already moved.
+   * Returns whether a pawn of the given side standing on the given square is on its home rank.
+   * A pawn anywhere else is created as having moved.
    *
-   * @param alliance The alliance of the pawn being placed.
+   * @param alliance The side of the pawn being placed.
    * @param coordinate The board coordinate the pawn occupies.
    * @return {@code true} if the pawn stands on its home rank, {@code false} otherwise.
    */
@@ -238,11 +233,10 @@ public class FenParser {
   }
 
   /**
-   * Determines whether a knight, bishop, or queen of the given alliance stands on a square it
-   * begins the game on. Forsyth-Edwards Notation does not record whether these pieces have moved,
-   * so their first move status is inferred from the square they occupy.
+   * Returns whether a knight, bishop, or queen of the given side stands on a square it begins the
+   * game on. A piece anywhere else is created as having moved.
    *
-   * @param alliance The alliance of the piece being placed.
+   * @param alliance The side of the piece being placed.
    * @param coordinate The board coordinate the piece occupies.
    * @param symbol The lowercase placement symbol describing the piece.
    * @return {@code true} if the piece stands on one of its starting squares, {@code false}
@@ -262,13 +256,11 @@ public class FenParser {
   }
 
   /**
-   * Determines whether a king of the given alliance stands on a square that a castling move would
-   * have placed it on. Forsyth-Edwards Notation does not record whether a king has castled, so a
-   * king that has forfeited both castling rights and stands on such a square is taken to have
-   * castled. Only a king on its own home rank can satisfy this, since the file arithmetic falls
-   * outside the range of a rank for any other coordinate.
+   * Returns whether a king of the given side stands on its own home rank on a square a castling
+   * move would have placed it on. A king with neither castling right standing on such a square is
+   * created as having castled.
    *
-   * @param alliance The alliance of the king being placed.
+   * @param alliance The side of the king being placed.
    * @param coordinate The board coordinate the king occupies.
    * @return {@code true} if the king stands on a castled king square, {@code false} otherwise.
    */
@@ -278,11 +270,11 @@ public class FenParser {
   }
 
   /**
-   * Determines whether a rook of the given alliance standing on the given coordinate retains
+   * Returns whether a rook of the given side standing on the given coordinate retains
    * a castling right according to the castling rights field. Only a rook standing on its original
    * corner square can retain a right, and only when the corresponding character is present.
    *
-   * @param alliance The alliance of the rook being placed.
+   * @param alliance The side of the rook being placed.
    * @param coordinate The board coordinate the rook occupies.
    * @param castlingRights The castling rights field of the notation string.
    * @return {@code true} if the rook retains a castling right, {@code false} otherwise.
@@ -299,13 +291,13 @@ public class FenParser {
   }
 
   /**
-   * Resolves the pawn that may be captured en passant from the en passant target square.
-   * The target square names the square the capturing pawn moves to, so the vulnerable pawn stands
-   * one rank beyond it, on the far side from the player about to move. The pawn instance returned
-   * is the same instance placed on the board, since the engine compares en passant pawns by identity.
+   * Returns the pawn that may be captured en passant, given the en passant target square, the
+   * square the capturing pawn moves to. The pawn stands one rank beyond that square, away from the
+   * side about to move. The pawn returned is the one placed on the board, which the board compares
+   * by identity.
    *
    * @param targetSquare The en passant target square in algebraic notation.
-   * @param nextMoveMaker The alliance of the player about to move.
+   * @param nextMoveMaker The side about to move.
    * @param placedPawns A map of every placed pawn by coordinate.
    * @return The pawn that may be captured en passant.
    * @throws IllegalArgumentException If the target square is unrecognised or no pawn stands beside it.
@@ -331,7 +323,7 @@ public class FenParser {
    * Parses the side to move field of a Forsyth-Edwards Notation string.
    *
    * @param field The side to move field of the notation string.
-   * @return The alliance of the player about to move.
+   * @return The side about to move.
    * @throws IllegalArgumentException If the field does not denote a side to move.
    */
   private static Alliance parseMoveMaker(final String field) {

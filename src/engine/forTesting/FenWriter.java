@@ -7,14 +7,14 @@ import engine.forPiece.Pawn;
 import engine.forPiece.Piece;
 
 /**
- * The FenWriter class converts Board instances into Forsyth-Edwards Notation strings, the inverse
- * of {@link FenParser}. It writes all six fields: piece placement, side to move, castling rights,
+ * Writes a {@link Board} as a Forsyth-Edwards Notation string, the inverse of {@link FenParser}.
+ * It writes all six fields: piece placement, side to move, castling rights,
  * en passant target, halfmove clock, and fullmove number.
  * <p>
  * A castling right is written when {@link ZobristHashing#canCastle} reports it held. The en passant
  * target is written whenever the board holds an en passant pawn, which is after every pawn double
  * step whether or not a capture is available. The fullmove number is derived from the board's ply
- * count. This class is designed as a non-instantiable utility class with static methods.
+ * count.
  *
  * @author Aaron Ho
  */

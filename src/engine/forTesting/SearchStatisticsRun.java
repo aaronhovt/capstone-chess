@@ -23,7 +23,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The SearchStatisticsRun class plays self-play games under the conditions of a node-limited
+ * Plays self-play games under the conditions of a node-limited
  * match and reports the {@link SearchStatistics} of every search played in them.
  * <p>
  * Each game starts from a book opening, drawn from a shuffle of the book seeded from the
@@ -32,10 +32,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * insufficient material, the fifty move rule, threefold repetition, the ply cap, or adjudication
  * on score with a match's default thresholds.
  * <p>
- * The statistics are counted only because this class sets the system property
- * {@value SearchStatistics#PROPERTY} before the search is first used. A run that finds counting
- * off refuses to play. The searches print their iteration reports to standard output, so standard
- * output is silenced while games are played and the report is written once they are finished.
+ * This class sets the system property {@value SearchStatistics#PROPERTY}, which turns counting
+ * on, before the search is first used. A run that finds counting off refuses to play. The searches
+ * print their iteration reports to standard output, so standard output is silenced while games
+ * are played and the report is written once they are finished.
  * <p>
  * Usage: {@code SearchStatisticsRun [--games n] [--workers n] [--nodes n] [--seed n]
  * [--book path] [--hash megabytes] [--report path]}

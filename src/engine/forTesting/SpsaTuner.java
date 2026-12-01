@@ -20,7 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The SpsaTuner class tunes the search constants that {@link Tunable} reads, by simultaneous
+ * Tunes the search constants that {@link Tunable} reads, by simultaneous
  * perturbation stochastic approximation over self-play games.
  * <p>
  * Each iteration perturbs every parameter at once, up or down by its perturbation size, plays one

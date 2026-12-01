@@ -20,26 +20,14 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * The Perft class counts the leaf nodes reachable from a position within a fixed number of plies.
- * A performance test, universally abbreviated to perft, walks the full legal move tree to a given
- * depth and counts only the positions at that depth. Comparing those counts against published
- * reference values proves whether move generation, move execution, and the special rules for
- * castling, en passant, and promotion are implemented correctly, since a single missing or spurious
- * move changes the count in a way that no amount of testing by inspection reliably reveals.
+ * Counts the leaf nodes of the legal move tree of a position to a given depth (perft), the count
+ * that published reference values check move generation and move making against. It also breaks
+ * a count down by root move (divide), compares the incrementally updated Zobrist hash with one
+ * computed from scratch at every node, runs the other consistency walks {@link PerftSuite} uses,
+ * and writes moves in long algebraic notation.
  * <p>
- * The class also provides a divide operation, which reports the node count contributed by each move
- * available at the root. Divide is the standard debugging tool for a failing perft: comparing the
- * per move subtotals against a reference engine identifies which branch contains the fault, and
- * repeating the process inside that branch narrows the fault to a single position. A Zobrist
- * consistency walk is provided alongside these, since the incrementally updated hash carried by each
- * board can be checked against a hash recalculated from scratch at every node of the same tree.
- * <p>
- * Every walk here mutates a single board in place through {@link Board#makeMove(Move)} and
- * {@link Board#unmakeMove()} rather than building a new board per move, which is the only way a
- * move is applied anywhere in the engine. A node count that matches a published reference value is
- * therefore also evidence that the unmake exactly reverses the make, since an imperfect reversal
- * leaves a corrupted position behind for every sibling move that follows it and the count diverges.
- * This class is designed as a non-instantiable utility class with static methods.
+ * Every walk makes and unmakes moves on the one board it is given, through
+ * {@link Board#makeMove(Move)} and {@link Board#unmakeMove()}, and leaves it as it was.
  *
  * @author Aaron Ho
  */
@@ -58,17 +46,11 @@ public class Perft {
   }
 
   /**
-   * Counts the leaf nodes reachable from the given position at exactly the given depth.
-   * Positions at intermediate depths are not counted, and terminal positions reached before the
-   * requested depth contribute nothing, which matches the convention used by published reference
-   * counts. A depth of zero counts the given position itself as a single node.
-   * <p>
-   * Legality is established by applying each generated move and rejecting it if it leaves the
-   * player who just moved in check, because the engine generates moves pseudo-legally. The walk
-   * mutates a single board in place through {@link Board#makeMove(Move)} and
-   * {@link Board#unmakeMove()} rather than building a new board per move, and the given board is
-   * restored to its original state before this method returns, whether it completes normally or
-   * throws, since every unmake happens in a finally block.
+   * Returns the number of leaf nodes of the legal move tree of the given position at exactly the
+   * given depth. Positions at smaller depths are not counted, a position with no legal move before
+   * that depth contributes nothing, and a depth of zero counts the position itself as one node.
+   * Each generated move is made and counted only if it does not leave the mover in check. The board
+   * is left as it was, also when the walk throws.
    *
    * @param board The position from which to count. Mutated during the walk and restored before
    *              this method returns.
@@ -166,9 +148,7 @@ public class Perft {
   }
 
   /**
-   * Counts the legal moves available in the given position, which is the perft value at depth one.
-   * This is provided separately because a wrong move count in the position under examination is the
-   * most common cause of a failing perft, and reading it directly avoids a recursive walk.
+   * Returns the number of legal moves in the given position, the perft value at depth one.
    *
    * @param board The position whose legal moves are to be counted. Mutated during the count and
    *              restored before this method returns.
@@ -185,14 +165,8 @@ public class Perft {
   }
 
   /**
-   * Walks the legal move tree and returns the first position whose incrementally updated Zobrist
-   * hash disagrees with a hash recalculated from scratch. The two values must agree at every node,
-   * because the transposition table treats equal hashes as equal positions, and an incremental
-   * update that drifts from the true hash silently corrupts every table lookup that follows.
-   *
-   * The divergent position is returned as a copy rather than as the walked board itself, because
-   * the walk mutates one board in place and unwinds it on the way out, so the board handed back to
-   * the caller would otherwise have been restored to the root by the time it was read.
+   * Walks the legal move tree to the given depth and returns a copy of the first position whose
+   * incrementally updated Zobrist hash differs from the hash computed from scratch.
    *
    * @param board The position from which to begin the walk. Mutated during the walk and restored
    *              before this method returns.
@@ -675,7 +649,7 @@ public class Perft {
 
   /**
    * Checks that the given board's bitboards, occupancies and piece lists agree with the piece on
-   * every square. Each piece list must hold that alliance's pieces in ascending square order.
+   * every square. Each piece list must hold that side's pieces in ascending square order.
    *
    * @param board The board to check.
    * @return A description of the first disagreement found, or {@code null} if they all agree.
@@ -722,8 +696,8 @@ public class Perft {
   }
 
   /**
-   * Checks that a copy of the given board reproduces it exactly. Pieces are compared by identity
-   * rather than equality, because a copy is expected to share the source's piece objects.
+   * Checks that a copy of the given board reproduces it exactly. A copy shares its source's
+   * pieces, so pieces are compared by identity.
    *
    * @param board The board to copy and compare against.
    * @return A description of the first difference found, or {@code null} if the copy is faithful.
@@ -822,10 +796,8 @@ public class Perft {
   }
 
   /**
-   * Renders a move in the long algebraic notation used by reference engines and divide output,
-   * consisting of the origin square, the destination square, and for a promotion the lowercase
-   * letter of the promoted piece. The promoted piece is read from the resulting board rather than
-   * from the move itself, so that every promotion variant produces a distinct notation.
+   * Returns a move in long algebraic notation: the origin square, the destination square, and for
+   * a promotion the lowercase letter of the piece promoted to, read from the board after the move.
    *
    * @param move The move to render.
    * @param resultingBoard The board produced by executing the move.
