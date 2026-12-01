@@ -1,6 +1,6 @@
 /**
  * A chess engine with a graphical game and a Universal Chess Interface front end. This package
- * holds {@link engine.Alliance}, which names the two sides, and {@link engine.engineDriver}, the
+ * holds {@link engine.Alliance}, which names the two sides, and {@link engine.EngineDriver}, the
  * entry point of the graphical game.
  * <p>
  * The subpackages are:

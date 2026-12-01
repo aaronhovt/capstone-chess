@@ -87,8 +87,8 @@ On a platform without the batch script, compile an entry point directly. `javac`
 path from there, so no file list is needed.
 
 ```
-javac --release 25 --add-modules jdk.incubator.vector -nowarn -cp "lib/*" -sourcepath src -d out/gui src/engine/engineDriver.java
-java --add-modules jdk.incubator.vector -cp "out/gui:lib/*" engine.engineDriver
+javac --release 25 --add-modules jdk.incubator.vector -nowarn -cp "lib/*" -sourcepath src -d out/gui src/engine/EngineDriver.java
+java --add-modules jdk.incubator.vector -cp "out/gui:lib/*" engine.EngineDriver
 ```
 
 Substitute another entry point for a different target: `src/engine/forUCI/UciEngine.java` for the UCI

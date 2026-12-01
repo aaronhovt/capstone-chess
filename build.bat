@@ -15,7 +15,7 @@ set "WORKTREE=%OUT%\compare-worktree"
 set "UCI_JAR=capstone-chess-uci.jar"
 set "GUI_JAR=CapstoneChess.jar"
 set "UCI_MAIN=engine.forUCI.UciEngine"
-set "GUI_MAIN=engine.engineDriver"
+set "GUI_MAIN=engine.EngineDriver"
 set "MATCH_MAIN=engine.forTesting.SelfPlayMatch"
 set "CONT=  "
 
@@ -325,7 +325,7 @@ exit /b 0
 
 :buildGui
 echo [gui] compiling
-call :compile "gui" "src\engine\engineDriver.java" || exit /b 1
+call :compile "gui" "src\engine\EngineDriver.java" || exit /b 1
 call :copyLegalNotices "gui" || exit /b 1
 call :copyNetwork "gui" || exit /b 1
 echo [gui] writing the manifest

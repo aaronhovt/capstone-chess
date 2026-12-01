@@ -1,6 +1,6 @@
 /**
  * The game window, a Swing interface for playing against the engine. {@link engine.forGUI.Table}
- * is the only public class; {@link engine.engineDriver} opens it through
+ * is the only public class; {@link engine.EngineDriver} opens it through
  * {@link engine.forGUI.Table#open()}.
  * <p>
  * The window shows the board, the move list and the latest search report, and its Options menu
