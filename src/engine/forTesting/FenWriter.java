@@ -129,7 +129,7 @@ public class FenWriter {
    * Writes the fullmove number field, which starts at one and grows after each Black move.
    *
    * @param board The board to describe.
-   * @param whiteToMove True if White is to move.
+   * @param whiteToMove {@code true} if White is to move.
    * @return The fullmove number, at least one.
    */
   private static int fullMoveNumberOf(final Board board, final boolean whiteToMove) {

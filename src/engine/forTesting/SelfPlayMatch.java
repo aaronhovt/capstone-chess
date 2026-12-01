@@ -409,9 +409,10 @@ public class SelfPlayMatch {
    * settled it, now or after an earlier pair. A match holding no test is never settled this way
    * and reports nothing.
    *
-   * @param test The hypotheses the games are weighed between, or null if the match holds no test.
+   * @param test The hypotheses the games are weighed between, or {@code null} if the match holds no
+   *     test.
    * @param accumulator What the pairs played so far have come to.
-   * @return True if the match should stop before its remaining pairs are played.
+   * @return {@code true} if the match should stop before its remaining pairs are played.
    */
   private static boolean settled(final MatchStatistics.SequentialTest test,
                                  final Accumulator accumulator) {
@@ -430,12 +431,14 @@ public class SelfPlayMatch {
    * Plays one game between two engine processes, starting a new game on each of them first.
    *
    * @param settings The settings the game is played under.
-   * @param opening The opening the game starts from, or null to start from the standard starting
-   *                position.
+   * @param opening The opening the game starts from, or {@code null} to start from the standard
+   *                starting position.
    * @param white The engine playing White.
    * @param black The engine playing Black.
-   * @param whiteLimit What stops a search by White, or null if the settings hold a time control.
-   * @param blackLimit What stops a search by Black, or null if the settings hold a time control.
+   * @param whiteLimit What stops a search by White, or {@code null} if the settings hold a time
+   *     control.
+   * @param blackLimit What stops a search by Black, or {@code null} if the settings hold a time
+   *     control.
    * @param whiteTotals The totals the searches White carries out are folded into.
    * @param blackTotals The totals the searches Black carries out are folded into.
    * @param report The lines reporting the pair, which this method appends to when the match is
@@ -486,8 +489,10 @@ public class SelfPlayMatch {
    * @param moves The moves played so far, which this method appends to.
    * @param white The engine playing White.
    * @param black The engine playing Black.
-   * @param whiteLimit What stops a search by White, or null if the settings hold a time control.
-   * @param blackLimit What stops a search by Black, or null if the settings hold a time control.
+   * @param whiteLimit What stops a search by White, or {@code null} if the settings hold a time
+   *     control.
+   * @param blackLimit What stops a search by Black, or {@code null} if the settings hold a time
+   *     control.
    * @param whiteTotals The totals the searches White carries out are folded into.
    * @param blackTotals The totals the searches Black carries out are folded into.
    * @param report The lines reporting the pair, which this method appends to when the match is
@@ -587,7 +592,7 @@ public class SelfPlayMatch {
    *
    * @param board The position to judge.
    * @param moves The moves played so far.
-   * @return The result of the game, or null if the game has not ended.
+   * @return The result of the game, or {@code null} if the game has not ended.
    */
   private static Result terminalResult(final Board board, final List<String> moves) {
     final boolean whiteToMove = board.currentPlayer().getAlliance().isWhite();
@@ -734,10 +739,10 @@ public class SelfPlayMatch {
    *
    * @param report The lines reporting the pair, which this method appends to.
    * @param game The number of the game within its pair, counting from one.
-   * @param engineAIsWhite True if engine A played White.
+   * @param engineAIsWhite {@code true} if engine A played White.
    * @param result How the game ended.
    * @param elapsedMillis The time the game took, in milliseconds.
-   * @param verbose True to report the moves the game held.
+   * @param verbose {@code true} to report the moves the game held.
    */
   private static void reportGame(final List<String> report, final int game,
                                  final boolean engineAIsWhite, final Result result,
@@ -756,7 +761,7 @@ public class SelfPlayMatch {
    *
    * @param report The lines reporting the pair, which this method appends to.
    * @param ply The number of the ply just played, counting the moves of the opening.
-   * @param whiteMoved True if White played the move.
+   * @param whiteMoved {@code true} if White played the move.
    * @param reply What the engine reported.
    */
   private static void reportMove(final List<String> report, final int ply,
@@ -772,7 +777,7 @@ public class SelfPlayMatch {
    * reported with a Black move is negated here.
    *
    * @param reply What the engine reported.
-   * @param whiteMoved True if White played the move the score was reported with.
+   * @param whiteMoved {@code true} if White played the move the score was reported with.
    * @return The distance to mate, the score in centipawns, or a dash if the engine reported
    *         neither, each from White's point of view.
    */
@@ -797,7 +802,8 @@ public class SelfPlayMatch {
    * @param pairs The number of pairs the match was to hold.
    * @param workers The number of pairs the match played at once.
    * @param elapsedMillis The time the whole match took, in milliseconds.
-   * @param test The hypotheses the games are weighed between, or null if the match held no test.
+   * @param test The hypotheses the games are weighed between, or {@code null} if the match held no
+   *     test.
    */
   private static void printTally(final Tally tally, final int pairs, final int workers,
                                  final long elapsedMillis,
@@ -1025,8 +1031,9 @@ public class SelfPlayMatch {
    * @param outcome How the game ended from White's point of view.
    * @param reason Why the game ended.
    * @param moves The moves the game held, including the moves of the opening.
-   * @param adjudicated True if the game ended on the reported scores rather than on the board.
-   * @param lostOnTime True if the side that lost ran out of time on its clock.
+   * @param adjudicated {@code true} if the game ended on the reported scores rather than on the
+   *     board.
+   * @param lostOnTime {@code true} if the side that lost ran out of time on its clock.
    */
   public record Result(Outcome outcome, String reason, List<String> moves, boolean adjudicated,
                        boolean lostOnTime) {
@@ -1044,7 +1051,8 @@ public class SelfPlayMatch {
      * @param outcome How the game ended from White's point of view.
      * @param reason Why the game ended.
      * @param moves The moves the game held, including the moves of the opening.
-     * @param adjudicated True if the game ended on the reported scores rather than on the board.
+     * @param adjudicated {@code true} if the game ended on the reported scores rather than on the
+     *     board.
      */
     public Result(final Outcome outcome, final String reason, final List<String> moves,
                   final boolean adjudicated) {
@@ -1077,8 +1085,8 @@ public class SelfPlayMatch {
    * @param engineBTotals What the searches of the second engine came to.
    * @param gameMillis The time the games that reached a result took, in milliseconds, summed.
    * @param settlement What the games had come to when they first settled the sequential test, or
-   *                   null if they never settled it.
-   * @param failure What stopped the match, or null if every game reached a result.
+   *                   {@code null} if they never settled it.
+   * @param failure What stopped the match, or {@code null} if every game reached a result.
    */
   public record Tally(int engineAWins, int engineBWins, int draws, int played, int adjudicated,
                       int engineATimeLosses, int engineBTimeLosses, SearchTotals engineATotals,
@@ -1099,7 +1107,7 @@ public class SelfPlayMatch {
    * @param engineATotals What the searches of the first engine came to.
    * @param engineBTotals What the searches of the second engine came to.
    * @param gameMillis The time the games that reached a result took, in milliseconds, summed.
-   * @param failure What stopped the pair, or null if both games reached a result.
+   * @param failure What stopped the pair, or {@code null} if both games reached a result.
    * @param report The lines reporting the pair, in the order they are written out.
    */
   private record PairResult(int engineAWins, int engineBWins, int draws, int played,
@@ -1211,7 +1219,7 @@ public class SelfPlayMatch {
     /** The time the games that reached a result took, in milliseconds, summed. */
     private long gameMillis;
 
-    /** What the games had come to when they first settled the sequential test, or null. */
+    /** What the games had come to when they first settled the sequential test, or {@code null}. */
     private MatchStatistics settlement;
 
     /**
@@ -1237,7 +1245,7 @@ public class SelfPlayMatch {
      * time they settle it. Games counted after that do not change what is kept.
      *
      * @param test The hypotheses the games are weighed between.
-     * @return True if the games have settled the test, on this call or an earlier one.
+     * @return {@code true} if the games have settled the test, on this call or an earlier one.
      */
     private boolean settle(final MatchStatistics.SequentialTest test) {
       if (this.settlement == null) {
@@ -1253,7 +1261,7 @@ public class SelfPlayMatch {
     /**
      * Names what the pairs played so far have come to.
      *
-     * @param failure What stopped the match, or null if every game reached a result.
+     * @param failure What stopped the match, or {@code null} if every game reached a result.
      * @return The tally the match is reported from.
      */
     private Tally tally(final String failure) {
@@ -1273,7 +1281,7 @@ public class SelfPlayMatch {
     /** The openings the match is played from, one for each pair. */
     private final List<BookLine> lines;
 
-    /** The hypotheses the games are weighed between, or null if the match holds no test. */
+    /** The hypotheses the games are weighed between, or {@code null} if the match holds no test. */
     private final MatchStatistics.SequentialTest test;
 
     /** What the pairs finished so far have come to. */
@@ -1288,10 +1296,10 @@ public class SelfPlayMatch {
     /** The next pair to hand out, unless it has already reached a result. */
     private int cursor;
 
-    /** What stopped the match, or null if nothing has. */
+    /** What stopped the match, or {@code null} if nothing has. */
     private String failure;
 
-    /** True once no further pair is to be handed out. */
+    /** {@code true} once no further pair is to be handed out. */
     private boolean stopped;
 
     /**
@@ -1300,8 +1308,8 @@ public class SelfPlayMatch {
      * out no pair.
      *
      * @param lines The openings the match is played from, one for each pair.
-     * @param test The hypotheses the games are weighed between, or null if the match holds no
-     *             test.
+     * @param test The hypotheses the games are weighed between, or {@code null} if the match holds
+     *             no test.
      * @param results The results file the finished pairs are recorded in.
      */
     private Coordinator(final List<BookLine> lines, final MatchStatistics.SequentialTest test,
@@ -1317,7 +1325,8 @@ public class SelfPlayMatch {
     /**
      * Reports whether a pair remains to be handed out.
      *
-     * @return True if the match is not stopped and holds a pair that has not reached a result.
+     * @return {@code true} if the match is not stopped and holds a pair that has not reached a
+     *     result.
      */
     private synchronized boolean hasPairsLeft() {
       skipFinished();
@@ -1518,8 +1527,8 @@ public class SelfPlayMatch {
      * @param line The line to read.
      * @param pairs The number of pairs the match holds.
      * @param finished Whether each pair has already been read, indexed by pair.
-     * @return What the pair came to, or null if the line is incomplete, names no pair of the match,
-     *         or repeats a pair already read.
+     * @return What the pair came to, or {@code null} if the line is incomplete, names no pair of
+     *         the match, or repeats a pair already read.
      */
     private static PairResult parsePair(final String line, final int pairs,
                                         final boolean[] finished) {
@@ -1571,7 +1580,8 @@ public class SelfPlayMatch {
      * @param recordedPairs The number of pairs read back.
      * @param skippedLines The number of pair lines passed over.
      * @param accumulator What the pairs read back came to.
-     * @param test The hypotheses the games are weighed between, or null if the match holds no test.
+     * @param test The hypotheses the games are weighed between, or {@code null} if the match holds
+     *     no test.
      */
     private static void reportResumption(final Path path, final int recordedPairs,
                                          final int skippedLines, final Accumulator accumulator,
@@ -1697,7 +1707,7 @@ public class SelfPlayMatch {
    *
    * @param index The position of the opening in the book, or minus one for the standard starting
    *              position.
-   * @param opening The opening, or null for the standard starting position.
+   * @param opening The opening, or {@code null} for the standard starting position.
    */
   private record BookLine(int index, OpeningBook.Opening opening) {
   }
@@ -1768,31 +1778,32 @@ public class SelfPlayMatch {
    *
    * @param engineACommand The command line starting the first engine.
    * @param engineBCommand The command line starting the second engine.
-   * @param limitA What stops a search by the first engine, or null under a time control.
-   * @param limitB What stops a search by the second engine, or null under a time control.
-   * @param timeControl The game clock both engines play on, or null if each search is held to a
-   *                    limit instead.
+   * @param limitA What stops a search by the first engine, or {@code null} under a time control.
+   * @param limitB What stops a search by the second engine, or {@code null} under a time control.
+   * @param timeControl The game clock both engines play on, or {@code null} if each search is held
+   *                    to a limit instead.
    * @param tableSizeMB The transposition table size in megabytes given to each engine.
    * @param bookPath The path of the opening book.
    * @param pairs The number of openings played, each of them played twice.
    * @param seed The seed the book shuffle uses.
    * @param openingIndex The only book line to play, or minus one to draw lines from the shuffle.
-   * @param useBook False to play every game from the standard starting position.
+   * @param useBook {@code false} to play every game from the standard starting position.
    * @param plyCap The largest number of plies a game may reach.
-   * @param adjudicate True to end a game the engines agree is decided or is level.
+   * @param adjudicate {@code true} to end a game the engines agree is decided or is level.
    * @param resignScore The score a side must be ahead by for a ply to count towards a win.
    * @param resignPlies The number of consecutive plies at the resign score that win a game.
    * @param drawScore The score a position must be within for a ply to count towards a draw.
    * @param drawPlies The number of consecutive plies within the draw score that draw a game.
    * @param drawAfter The ply a game must have reached before it may be drawn on score.
-   * @param sequentialTest The hypotheses the games are weighed between, or null to play every
-   *                       pair asked for.
+   * @param sequentialTest The hypotheses the games are weighed between, or {@code null} to play
+   *                       every pair asked for.
    * @param concurrency The number of pairs played at once.
    * @param timeoutSeconds The longest an engine may take to answer.
    * @param logDirectory The directory the engine logs are written to.
    * @param resultsPath The file every finished pair is appended to.
-   * @param resume True to continue the match the results file records rather than start anew.
-   * @param verbose True to report every move and the moves of every game.
+   * @param resume {@code true} to continue the match the results file records rather than start
+   *     anew.
+   * @param verbose {@code true} to report every move and the moves of every game.
    */
   public record Settings(String engineACommand, String engineBCommand, EngineProcess.Limit limitA,
                          EngineProcess.Limit limitB, TimeControl timeControl, int tableSizeMB,
@@ -1813,7 +1824,8 @@ public class SelfPlayMatch {
      * --no-adjudication is given, and the sequential test is off unless --sprt is given.
      *
      * @param args The command line arguments, as described by the usage text.
-     * @return The settings the arguments describe, or null if they asked for the usage text.
+     * @return The settings the arguments describe, or {@code null} if they asked for the usage
+     *     text.
      * @throws IllegalArgumentException If an argument is unrecognised, names no value, holds a
      *                                  value that is not a number, if either engine command line
      *                                  is missing, if fewer than one pair is asked for, if

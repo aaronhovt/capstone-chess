@@ -68,7 +68,7 @@ public class EngineProcess implements AutoCloseable {
   /** The time a single read is allowed to wait for the next protocol line, in milliseconds. */
   private final long timeoutMillis;
 
-  /** True once the process has closed its standard output. */
+  /** {@code true} once the process has closed its standard output. */
   private volatile boolean outputEnded;
 
   /**
@@ -238,7 +238,7 @@ public class EngineProcess implements AutoCloseable {
   /**
    * Reports whether the process is still running.
    *
-   * @return True if the process has not exited.
+   * @return {@code true} if the process has not exited.
    */
   public boolean isAlive() {
     return this.process.isAlive();
@@ -380,7 +380,7 @@ public class EngineProcess implements AutoCloseable {
   /**
    * Takes the next protocol line from the queue if one arrives within a single poll slice.
    *
-   * @return The next protocol line, or null if none arrived.
+   * @return The next protocol line, or {@code null} if none arrived.
    * @throws Fault If the wait is interrupted.
    */
   private String poll() {
@@ -397,7 +397,8 @@ public class EngineProcess implements AutoCloseable {
    *
    * @param tokens The whitespace separated tokens of the line.
    * @param index The position the number is read from.
-   * @return The number at that position, or null if the line ends before it or it is not a number.
+   * @return The number at that position, or {@code null} if the line ends before it or it is not a
+   *     number.
    */
   private static Integer readNumber(final String[] tokens, final int index) {
     if (index >= tokens.length) {
@@ -535,12 +536,13 @@ public class EngineProcess implements AutoCloseable {
    * distance to mate is held, since a search reports a position as either an evaluation or a mate.
    *
    * @param move The move the engine chose, in long algebraic notation.
-   * @param depth The depth the engine reported its search reached, or null if it reported nothing.
-   * @param score The score the engine reported in centipawns, or null if it reported a mate or
-   *              reported nothing.
+   * @param depth The depth the engine reported its search reached, or {@code null} if it reported
+   *     nothing.
+   * @param score The score the engine reported in centipawns, or {@code null} if it reported a mate
+   *              or reported nothing.
    * @param mateIn The number of moves to the mate the engine reported, positive when the engine
-   *               delivers the mate and negative when it is mated, or null if it reported a score
-   *               in centipawns or reported nothing.
+   *               delivers the mate and negative when it is mated, or {@code null} if it reported a
+   *               score in centipawns or reported nothing.
    * @param elapsedMillis The time the search took, in milliseconds.
    */
   public record Reply(String move, Integer depth, Integer score, Integer mateIn,

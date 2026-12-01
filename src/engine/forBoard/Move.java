@@ -28,13 +28,13 @@ public final class Move {
   /** The packed form of this move, or {@link MoveCode#NONE} for the null move. */
   private final int code;
 
-  /** The piece that moves, or null for the null move. */
+  /** The piece that moves, or {@code null} for the null move. */
   private final Piece movedPiece;
 
-  /** The piece this move captures, or null if it captures nothing. */
+  /** The piece this move captures, or {@code null} if it captures nothing. */
   private final Piece attackedPiece;
 
-  /** The piece a pawn becomes by this move, or null if this move is not a promotion. */
+  /** The piece a pawn becomes by this move, or {@code null} if this move is not a promotion. */
   private final Piece promotionPiece;
 
   /**
@@ -43,8 +43,8 @@ public final class Move {
    * @param board The board the move was created on.
    * @param code The packed move.
    * @param movedPiece The piece that moves.
-   * @param attackedPiece The piece captured, or null.
-   * @param promotionPiece The piece promoted to, or null.
+   * @param attackedPiece The piece captured, or {@code null}.
+   * @param promotionPiece The piece promoted to, or {@code null}.
    */
   private Move(final Board board, final int code, final Piece movedPiece,
                final Piece attackedPiece, final Piece promotionPiece) {
@@ -139,11 +139,11 @@ public final class Move {
   }
 
   /**
-   * Returns the piece a pawn is promoted to by this move, or null if this move is not a promotion.
-   * Promotion is part of move identity, since four distinct legal moves can otherwise share the
-   * same pair of squares.
+   * Returns the piece a pawn is promoted to by this move, or {@code null} if this move is not a
+   * promotion. Promotion is part of move identity, since four distinct legal moves can otherwise
+   * share the same pair of squares.
    *
-   * @return The promotion piece, or null if this move is not a promotion.
+   * @return The promotion piece, or {@code null} if this move is not a promotion.
    */
   public Piece getPromotionPiece() {
     return this.promotionPiece;
@@ -156,7 +156,7 @@ public final class Move {
    * excluded, so the same move compares equal across two positions.
    *
    * @param other The other object to compare to.
-   * @return True if the moves are equal, false otherwise.
+   * @return {@code true} if the moves are equal, {@code false} otherwise.
    */
   @Override
   public boolean equals(final Object other) {
@@ -180,9 +180,9 @@ public final class Move {
   }
 
   /**
-   * Returns the type of the promotion piece, or null when this move is not a promotion.
+   * Returns the type of the promotion piece, or {@code null} when this move is not a promotion.
    *
-   * @return The promotion piece type, or null.
+   * @return The promotion piece type, or {@code null}.
    */
   private Piece.PieceType promotionType() {
     return this.promotionPiece != null ? this.promotionPiece.getPieceType() : null;
@@ -209,7 +209,7 @@ public final class Move {
   /**
    * Gets the piece that is being moved.
    *
-   * @return The moved piece, or null for the null move.
+   * @return The moved piece, or {@code null} for the null move.
    */
   public Piece getMovedPiece() {
     return this.movedPiece;
@@ -218,7 +218,7 @@ public final class Move {
   /**
    * Checks whether this move captures a piece.
    *
-   * @return True if the move captures, false otherwise.
+   * @return {@code true} if the move captures, {@code false} otherwise.
    */
   public boolean isAttack() {
     return this.attackedPiece != null;
@@ -227,7 +227,7 @@ public final class Move {
   /**
    * Checks whether this move castles.
    *
-   * @return True if the move castles, false otherwise.
+   * @return {@code true} if the move castles, {@code false} otherwise.
    */
   public boolean isCastlingMove() {
     return this.code != MoveCode.NONE && MoveCode.isCastle(this.code);
@@ -236,7 +236,7 @@ public final class Move {
   /**
    * Gets the piece this move captures.
    *
-   * @return The captured piece, or null if the move captures nothing.
+   * @return The captured piece, or {@code null} if the move captures nothing.
    */
   public Piece getAttackedPiece() {
     return this.attackedPiece;

@@ -205,7 +205,7 @@ public final class AttackDetector {
    * @param square The square to test.
    * @param attackerAlliance The side whose pieces are the candidate attackers.
    * @param board The current board.
-   * @return True if the given side attacks the square, false otherwise.
+   * @return {@code true} if the given side attacks the square, {@code false} otherwise.
    */
   public static boolean isSquareAttacked(final int square, final Alliance attackerAlliance,
                                          final Board board) {
@@ -233,7 +233,7 @@ public final class AttackDetector {
    *
    * @param board The board in the position before the move.
    * @param move The packed move to test, one {@link MoveGenerator} generates in that position.
-   * @return True if the move would give check, false otherwise.
+   * @return {@code true} if the move would give check, {@code false} otherwise.
    */
   public static boolean givesCheck(final Board board, final int move) {
     final int origin = MoveCode.origin(move);
@@ -324,7 +324,7 @@ public final class AttackDetector {
    * @param board The board in the position before the move.
    * @param move The packed move to test, one {@link MoveGenerator} generates in that position.
    * @param checkSquares The array {@link #writeCheckSquares} wrote for that position.
-   * @return True if the move would give check, false otherwise.
+   * @return {@code true} if the move would give check, {@code false} otherwise.
    */
   public static boolean givesCheck(final Board board, final int move, final long[] checkSquares) {
     final int origin = MoveCode.origin(move);
@@ -424,7 +424,8 @@ public final class AttackDetector {
    *
    * @param origin One square.
    * @param other The other square.
-   * @return True if the squares are distinct and share a rank or a file, false otherwise.
+   * @return {@code true} if the squares are distinct and share a rank or a file, {@code false}
+   *     otherwise.
    */
   public static boolean onOrthogonalLine(final int origin, final int other) {
     return (ORTHOGONAL_LINES[origin] & (1L << other)) != 0L;
@@ -491,7 +492,7 @@ public final class AttackDetector {
    * @param occupancy The occupied squares, as one bit per tile.
    * @param diagonalSliders The squares of the bishops and queens looked for, as one bit per tile.
    * @param orthogonalSliders The squares of the rooks and queens looked for, as one bit per tile.
-   * @return True if such a slider bears on the square, false otherwise.
+   * @return {@code true} if such a slider bears on the square, {@code false} otherwise.
    */
   private static boolean sliderBears(final int square, final long occupancy,
                                      final long diagonalSliders, final long orthogonalSliders) {

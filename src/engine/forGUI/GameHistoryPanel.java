@@ -84,7 +84,7 @@ final class GameHistoryPanel extends JPanel {
     /** The column headings. */
     private static final String[] COLUMNS = { "White", "Black" };
 
-    /** The rows, each holding white's and black's move text, null where there is none. */
+    /** The rows, each holding white's and black's move text, {@code null} where there is none. */
     private List<String[]> rows = List.of();
 
     /**

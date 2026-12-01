@@ -17,7 +17,7 @@ public final class VectorModule {
   /** The name of the module the network's arithmetic needs. */
   public static final String NAME = "jdk.incubator.vector";
 
-  /** The system property set to true in a process started by {@link #relaunchIfMissing}. */
+  /** The system property set to {@code true} in a process started by {@link #relaunchIfMissing}. */
   private static final String RELAUNCHED_PROPERTY = "engine.forNetwork.relaunched";
 
   private VectorModule() {
@@ -26,7 +26,7 @@ public final class VectorModule {
   /**
    * Returns whether the module {@value #NAME} is in the boot layer.
    *
-   * @return True if it is.
+   * @return {@code true} if it is.
    */
   public static boolean isPresent() {
     return ModuleLayer.boot().findModule(NAME).isPresent();

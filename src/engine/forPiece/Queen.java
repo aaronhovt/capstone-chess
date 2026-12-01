@@ -32,7 +32,7 @@ public final class Queen extends Piece {
    *
    * @param alliance The alliance (color) of the queen piece.
    * @param piecePosition The initial position of the queen on the board.
-   * @param isFirstMove True if this is the queen's first move, false otherwise.
+   * @param isFirstMove {@code true} if this is the queen's first move, {@code false} otherwise.
    * @param numMoves The number of moves made by the queen.
    */
   public Queen(final Alliance alliance,

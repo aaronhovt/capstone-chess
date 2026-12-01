@@ -197,8 +197,8 @@ public class Perft {
    * @param board The position from which to begin the walk. Mutated during the walk and restored
    *              before this method returns.
    * @param depth The number of plies to walk.
-   * @return A copy of the first position whose hash is inconsistent, or null if every position
-   *         agrees.
+   * @return A copy of the first position whose hash is inconsistent, or {@code null} if every
+   *         position agrees.
    */
   public static Board findZobristDivergence(final Board board, final int depth) {
     if (board.getZobristHash() != ZobristHashing.calculateBoardHash(board)) {
@@ -233,7 +233,7 @@ public class Perft {
    * @param board The position from which to begin the walk. Mutated during the walk and restored
    *              before this method returns.
    * @param depth The number of plies to walk.
-   * @return A description of the first fault found, or null if every position checks out.
+   * @return A description of the first fault found, or {@code null} if every position checks out.
    */
   public static String findFenDivergence(final Board board, final int depth) {
     final String fenFault = describeFenFault(board);
@@ -269,7 +269,7 @@ public class Perft {
    * @param board The position from which to begin the walk. Mutated during the walk and restored
    *              before this method returns.
    * @param depth The number of plies to walk.
-   * @return A description of the first fault found, or null if every position checks out.
+   * @return A description of the first fault found, or {@code null} if every position checks out.
    */
   public static String findNetworkDivergence(final Board board, final int depth) {
     if (!Arrays.equals(board.getNetworkAccumulators(), board.computeNetworkAccumulators())) {
@@ -316,7 +316,8 @@ public class Perft {
    *
    * @param board The board to check. Mutated while its legal moves are counted and restored before
    *              this method returns.
-   * @return A description of the first difference found, or null if the round trip is exact.
+   * @return A description of the first difference found, or {@code null} if the round trip is
+   *     exact.
    */
   private static String describeFenFault(final Board board) {
     final String fen = FenWriter.write(board);
@@ -361,7 +362,7 @@ public class Perft {
    * @param board The position from which to begin the walk. Mutated during the walk and restored
    *              before this method returns.
    * @param depth The number of plies to walk.
-   * @return A description of the first fault found, or null if every position checks out.
+   * @return A description of the first fault found, or {@code null} if every position checks out.
    */
   public static String findMutationDivergence(final Board board, final int depth) {
     final String bitboardFault = describeBitboardFault(board);
@@ -428,7 +429,7 @@ public class Perft {
    * the captures and queen promotions among its moves, in order.
    *
    * @param board The board to check.
-   * @return A description of the first difference found, or null if the lists agree.
+   * @return A description of the first difference found, or {@code null} if the lists agree.
    */
   private static String describeGeneratorFault(final Board board) {
     final int[] generated = new int[MoveGenerator.MAX_MOVES];
@@ -486,7 +487,7 @@ public class Perft {
    *              method returns.
    * @param move The move.
    * @param code The packed move equal to it.
-   * @return A description of the first difference found, or null if every check passes.
+   * @return A description of the first difference found, or {@code null} if every check passes.
    */
   private static String describeIntMoveFault(final Board board, final Move move, final int code) {
     final Snapshot before = Snapshot.of(board);
@@ -527,9 +528,9 @@ public class Perft {
   /**
    * The observable state of a board at one moment.
    *
-   * @param pieces The piece on each square, or null.
+   * @param pieces The piece on each square, or {@code null}.
    * @param hash The Zobrist hash.
-   * @param enPassantPawn The en passant pawn, or null.
+   * @param enPassantPawn The en passant pawn, or {@code null}.
    * @param halfMoveClock The halfmove clock.
    * @param plyCount The ply count.
    * @param repetitionCount The repetition count.
@@ -569,7 +570,7 @@ public class Perft {
      * the en passant pawn, the transition move and the players by identity.
      *
      * @param other The other state.
-     * @return A description of the difference, or null if there is none.
+     * @return A description of the difference, or {@code null} if there is none.
      */
     String describeIdentityDifference(final Snapshot other) {
       for (int square = 0; square < BoardUtils.NUM_TILES; square++) {
@@ -597,7 +598,7 @@ public class Perft {
      * this one's.
      *
      * @param other The other state.
-     * @return A description of the difference, or null if there is none.
+     * @return A description of the difference, or {@code null} if there is none.
      */
     private String describeCountDifference(final Snapshot other) {
       if (this.hash != other.hash) {
@@ -621,7 +622,7 @@ public class Perft {
    *
    * @param move The move.
    * @param code The packed move generated in its place.
-   * @return A description of the first difference found, or null if they agree.
+   * @return A description of the first difference found, or {@code null} if they agree.
    */
   private static String describeCodeFault(final Move move, final int code) {
     final Piece promotion = move.getPromotionPiece();
@@ -655,7 +656,8 @@ public class Perft {
    * @param whitePlayer The white player the board must have.
    * @param blackPlayer The black player the board must have.
    * @param currentPlayer The player to move the board must have.
-   * @return A description of the first difference found, or null if the players are the same.
+   * @return A description of the first difference found, or {@code null} if the players are the
+   *     same.
    */
   private static String describePlayerFault(final Board board, final Player whitePlayer,
                                             final Player blackPlayer, final Player currentPlayer) {
@@ -676,7 +678,7 @@ public class Perft {
    * every square. Each piece list must hold that alliance's pieces in ascending square order.
    *
    * @param board The board to check.
-   * @return A description of the first disagreement found, or null if they all agree.
+   * @return A description of the first disagreement found, or {@code null} if they all agree.
    */
   private static String describeBitboardFault(final Board board) {
     for (final Alliance alliance : Alliance.values()) {
@@ -724,7 +726,7 @@ public class Perft {
    * rather than equality, because a copy is expected to share the source's piece objects.
    *
    * @param board The board to copy and compare against.
-   * @return A description of the first difference found, or null if the copy is faithful.
+   * @return A description of the first difference found, or {@code null} if the copy is faithful.
    */
   private static String describeCopyFault(final Board board) {
     final Board clone = board.copy();
@@ -766,7 +768,7 @@ public class Perft {
    * holds real moves to.
    *
    * @param board The board to null move and restore. Restored before this method returns.
-   * @return A description of the first fault found, or null if the round trip is exact.
+   * @return A description of the first fault found, or {@code null} if the round trip is exact.
    */
   private static String describeNullMoveFault(final Board board) {
     final Pawn priorEnPassantPawn = board.getEnPassantPawn();

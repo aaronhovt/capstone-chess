@@ -11,7 +11,7 @@ import engine.forBoard.BoardUtils;
  * <p>
  * The class maintains separate tables for pawns, knights, bishops, rooks, and queens, indexed by
  * alliance and then by destination coordinate. All stored pieces are configured as having been
- * moved (isFirstMove = false) with a move count of 1.
+ * moved ({@code isFirstMove = false}) with a move count of 1.
  *
  * @author dareTo81
  * @author Aaron Ho

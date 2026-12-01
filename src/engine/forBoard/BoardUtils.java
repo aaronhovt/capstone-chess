@@ -34,8 +34,8 @@ public final class BoardUtils {
    * method is for the game being played, not for the search.
    *
    * @param board The current state of the board.
-   * @return True if the position is drawn by repetition, the fifty-move rule, or insufficient
-   *         material.
+   * @return {@code true} if the position is drawn by repetition, the fifty-move rule, or
+   *         insufficient material.
    */
   public static boolean isDrawnPosition(final Board board) {
     return board.isThreefoldRepetition() || board.isFiftyMoveRule() ||
@@ -47,7 +47,7 @@ public final class BoardUtils {
    * Valid coordinates range from 0 to 63 inclusive.
    *
    * @param coordinate The tile coordinate to check.
-   * @return True if the coordinate is valid, false otherwise.
+   * @return {@code true} if the coordinate is valid, {@code false} otherwise.
    */
   public static boolean isValidTileCoordinate(final int coordinate) {
     return coordinate >= 0 && coordinate < NUM_TILES;
@@ -100,7 +100,7 @@ public final class BoardUtils {
    * An endgame state means the game is over.
    *
    * @param board The current state of the board.
-   * @return True if the game is in an endgame state, false otherwise.
+   * @return {@code true} if the game is in an endgame state, {@code false} otherwise.
    */
   public static boolean isEndOfGame(final Board board) {
     return board.currentPlayer().isInCheckMate() ||

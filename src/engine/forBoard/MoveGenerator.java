@@ -406,8 +406,8 @@ public final class MoveGenerator {
   /**
    * Determines whether the given piece is a rook that has not moved, of either alliance.
    *
-   * @param piece The piece on a rook's home square, or null.
-   * @return True if the piece is an unmoved rook, false otherwise.
+   * @param piece The piece on a rook's home square, or {@code null}.
+   * @return {@code true} if the piece is an unmoved rook, {@code false} otherwise.
    */
   private static boolean isUnmovedRook(final Piece piece) {
     return piece != null && piece.isFirstMove() && piece.getPieceType() == Piece.PieceType.ROOK;
