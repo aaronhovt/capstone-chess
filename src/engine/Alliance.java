@@ -6,16 +6,15 @@ import engine.forPlayer.Player;
 import engine.forPlayer.WhitePlayer;
 
 /**
- * The Alliance enum represents the two player alliances in a game of chess: White and Black.
- * Each alliance has its own set of characteristics, such as movement direction and pawn promotion criteria.
- * This enum encapsulates the behavior and attributes associated with each alliance, providing a structured
- * way to handle alliance-specific logic within a chess engine.
+ * One of the two sides in a game of chess, with the rules that differ between them: the direction
+ * its pawns advance, the row they promote on, and which of a board's two players plays it.
+ * {@link #toString()} returns "White" or "Black".
  *
  * @author Aaron Ho
  */
 public enum Alliance {
 
-  /** An enumeration representing white in a game of chess. */
+  /** The side that moves first, whose pawns advance toward row 0, the eighth rank. */
   WHITE {
     @Override
     public int getDirection() {
@@ -53,7 +52,7 @@ public enum Alliance {
     }
   },
 
-  /** An enumeration representing black in a game of chess. */
+  /** The side that moves second, whose pawns advance toward row 7, the first rank. */
   BLACK {
     @Override
     public int getDirection() {
@@ -91,54 +90,56 @@ public enum Alliance {
     }
   };
 
-  /** A constant that represents the upward direction. */
+  /** The change in row of a pawn that advances one square toward row 0, as White's pawns do. */
   private static final int UP_DIRECTION = -1;
 
-  /** A constant that represents the downward direction. */
+  /** The change in row of a pawn that advances one square toward row 7, as Black's pawns do. */
   private static final int DOWN_DIRECTION = 1;
 
   /**
-   * Gets the direction in which the pieces of this alliance move on the board.
+   * Returns the change in row of a pawn of this side that advances one square: -1 for White and 1
+   * for Black. A square index changes by this times eight when the pawn advances.
    *
-   * @return The direction.
+   * @return -1 for White, 1 for Black.
    */
   public abstract int getDirection();
 
   /**
-   * Gets the opposite direction to the one in which the pieces of this alliance move on the board.
+   * Returns the negation of {@link #getDirection()}: 1 for White and -1 for Black.
    *
-   * @return The opposite direction.
+   * @return 1 for White, -1 for Black.
    */
   public abstract int getOppositeDirection();
 
   /**
-   * Checks if the alliance is white.
+   * Returns whether this side is White.
    *
-   * @return {@code true} if white, {@code false} otherwise.
+   * @return {@code true} for {@link #WHITE}, {@code false} for {@link #BLACK}.
    */
   public abstract boolean isWhite();
 
   /**
-   * Checks if the alliance is black.
+   * Returns whether this side is Black.
    *
-   * @return {@code true} if black, {@code false} otherwise.
+   * @return {@code true} for {@link #BLACK}, {@code false} for {@link #WHITE}.
    */
   public abstract boolean isBlack();
 
   /**
-   * Checks if a given position on the board is a square where a pawn of this alliance can be promoted.
+   * Returns whether a pawn of this side promotes on reaching the given square, which is any square
+   * of row 0 for White and of row 7 for Black.
    *
-   * @param position The position to check.
-   * @return {@code true} if it is a pawn promotion square, {@code false} otherwise.
+   * @param position The square, 0 to 63.
+   * @return {@code true} if the square is on this side's promotion row.
    */
   public abstract boolean isPawnPromotionSquare(final int position);
 
   /**
-   * Chooses the player object that represents this alliance.
+   * Returns whichever of the two given players plays this side.
    *
-   * @param whitePlayer The WhitePlayer object.
-   * @param blackPlayer The BlackPlayer object.
-   * @return The chosen player object.
+   * @param whitePlayer The player of White.
+   * @param blackPlayer The player of Black.
+   * @return {@code whitePlayer} for {@link #WHITE}, {@code blackPlayer} for {@link #BLACK}.
    */
   public abstract Player choosePlayerByAlliance(final WhitePlayer whitePlayer, final BlackPlayer blackPlayer);
 }
