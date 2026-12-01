@@ -10,10 +10,10 @@ import engine.forNetwork.VectorModule;
  *
  * @author Aaron Ho
  */
-public class engineDriver {
+public class EngineDriver {
 
   /** Prevents instantiation. */
-  private engineDriver() {
+  private EngineDriver() {
   }
 
   /**
@@ -25,7 +25,7 @@ public class engineDriver {
    * @param args Command line arguments, which are ignored.
    */
   public static void main(String[] args) {
-    VectorModule.relaunchIfMissing(engineDriver.class, args);
+    VectorModule.relaunchIfMissing(EngineDriver.class, args);
     Table.open();
   }
 }
