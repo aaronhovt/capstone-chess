@@ -96,12 +96,17 @@ public class PerftSuite {
                   "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
                   new long[] { 46L, 2079L, 89890L, 3894594L, 164075551L }));
 
+  /** Prevents instantiation. */
+  private PerftSuite() {
+  }
+
   /**
    * Runs the suite from the command line. With no arguments every position is tested to the default
    * depth. A single numeric argument raises or lowers that depth, the verify hash flag adds a Zobrist
    * consistency walk, the verify mutation flag adds a copy and null move round trip walk, the verify
    * FEN flag adds a FEN writer and parser round trip walk, the verify NNUE flag adds a network
-   * accumulator walk, and the divide keyword breaks a single position down by root move instead of running the suite.
+   * accumulator walk, and the divide keyword breaks a single position down by root move instead of
+   * running the suite.
    *
    * @param args The command line arguments, as described by the usage text.
    */

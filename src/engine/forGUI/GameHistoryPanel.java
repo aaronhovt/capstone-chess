@@ -87,6 +87,10 @@ final class GameHistoryPanel extends JPanel {
     /** The rows, each holding White's and Black's move text, {@code null} where there is none. */
     private List<String[]> rows = List.of();
 
+    /** Creates the model with no rows. */
+    private MoveRows() {
+    }
+
     /**
      * Replaces every row of the table.
      *
