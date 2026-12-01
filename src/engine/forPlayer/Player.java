@@ -12,8 +12,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
-import static engine.forPiece.Piece.PieceType.KING;
-
 /**
  * One side's view of a board's position: its king, its pseudo-legal moves, and whether it is in
  * check, checkmate or stalemate. {@link WhitePlayer} and {@link BlackPlayer} are the two sides.
