@@ -52,7 +52,10 @@ final class BoardView extends JComponent {
   /** The width and height a piece is drawn at, in pixels. */
   private static final int PIECE_SIZE = 40;
 
-  /** The directory holding the piece images, one SVG file per piece such as "WN.svg". */
+  /**
+   * The directory holding the piece images, relative to the working directory, one SVG file per
+   * side and piece type such as "WN.svg".
+   */
   private static final String PIECE_IMAGE_DIRECTORY = "art/simple/";
 
   /** The colour of the frame around the squares. */
@@ -94,7 +97,7 @@ final class BoardView extends JComponent {
   /** The square the computer's last move arrived on, or -1. */
   private int engineDestination = -1;
 
-  /** Whether the board is shown from black's side. */
+  /** Whether the board is shown from Black's side. */
   private boolean flipped;
 
   /**
@@ -117,7 +120,8 @@ final class BoardView extends JComponent {
   }
 
   /**
-   * Shows the given position, on the event dispatch thread.
+   * Shows the given position, on the event dispatch thread. May be called from any thread. The
+   * view keeps the board and reads it whenever it repaints.
    *
    * @param position The position to show.
    * @param selected The square to outline as selected, or -1 for none.
@@ -221,7 +225,8 @@ final class BoardView extends JComponent {
 
   /**
    * Returns the image of the given piece, rendering it from its SVG file the first time it is
-   * needed.
+   * needed. A file that cannot be rendered is reported on {@link System#out} once and its piece is
+   * not drawn.
    *
    * @param piece The piece.
    * @return The image, or {@code null} if the file could not be rendered.

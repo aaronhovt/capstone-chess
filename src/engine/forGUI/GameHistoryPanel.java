@@ -10,9 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The move list beside the board: one row per move number, with white's move in the first column
- * and black's in the second, each cell reading "N. move". The last move carries "+" or "#" when
- * it gives check or mate.
+ * The move list beside the board: one row per move number, with White's move in the first column
+ * and Black's in the second, each cell reading "N. move" with N the row number. The last move
+ * carries "+" or "#" when it gives check or mate.
  *
  * @author Aaron Ho
  */
@@ -41,8 +41,8 @@ final class GameHistoryPanel extends JPanel {
   }
 
   /**
-   * Rebuilds the move table from the given log and scrolls to its end. A black move with no white
-   * move before it in its row, as when a game starts with black to move, is shown in a row of its
+   * Rebuilds the move table from the given log and scrolls to its end. A Black move with no White
+   * move before it in its row, as when a game starts with Black to move, is shown in a row of its
    * own.
    *
    * @param board The board in the position after the last logged move.
@@ -84,7 +84,7 @@ final class GameHistoryPanel extends JPanel {
     /** The column headings. */
     private static final String[] COLUMNS = { "White", "Black" };
 
-    /** The rows, each holding white's and black's move text, {@code null} where there is none. */
+    /** The rows, each holding White's and Black's move text, {@code null} where there is none. */
     private List<String[]> rows = List.of();
 
     /**

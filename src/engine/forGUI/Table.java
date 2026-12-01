@@ -59,7 +59,8 @@ public final class Table {
   private boolean restartEngineAfterSearch;
 
   /**
-   * The engine that plays the computer's moves, created on the first search and reused for the
+   * The engine that plays the computer's moves, created on the first search, with the default
+   * transposition table size and one search thread per available processor, and reused for the
    * rest of the session.
    */
   private AlphaBeta engine;
@@ -129,8 +130,8 @@ public final class Table {
   /**
    * Brings every panel up to date with the position and moves the game on: reports the end of
    * the game if it has ended, or starts a search if the computer is to move. While a search is
-   * still running, moving the game on waits until it finishes, so that two searches never run at
-   * once.
+   * still running, the game is moved on only once that search finishes, so one search runs at a
+   * time. Starting a search prints a line to {@link System#out}.
    */
   private void afterPositionChange() {
     this.historyPanel.redo(this.board, this.moveLog);
@@ -369,8 +370,7 @@ public final class Table {
 
     /**
      * The position the search runs against, copied from the game board when this search is
-     * created. The search and the event dispatch thread must not share a board, since boards carry
-     * no synchronization.
+     * created, so that the background thread never touches the game board.
      */
     private final Board searchBoard;
 
@@ -393,8 +393,8 @@ public final class Table {
     private final long zobristHashAtStart;
 
     /**
-     * Creates the search, taking everything it needs on the event dispatch thread, since none of
-     * it may be read from {@link #doInBackground}.
+     * Creates the search on the event dispatch thread, reading there everything the search needs
+     * from the game and the Setup Game dialog.
      */
     private EngineSearch() {
       this.gameBoard = Table.this.board;
@@ -406,9 +406,9 @@ public final class Table {
     }
 
     /**
-     * Searches this search's private copy of the position.
+     * Searches this search's copy of the position, on a background thread.
      *
-     * @return The move found.
+     * @return The move found, or the null move if the side to move has no legal move.
      */
     @Override
     protected Move doInBackground() {
@@ -431,7 +431,8 @@ public final class Table {
 
     /**
      * Plays the move the search found and moves the game on, unless the position the search was
-     * run against has since changed.
+     * run against has since changed or the search found no move, either of which it reports on
+     * {@link System#out}. Runs on the event dispatch thread.
      */
     @Override
     protected void done() {
