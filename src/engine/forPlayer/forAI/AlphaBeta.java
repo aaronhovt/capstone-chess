@@ -20,24 +20,27 @@ import java.util.function.Consumer;
 
 
 /**
- * The AlphaBeta class implements a chess engine using the alpha-beta search algorithm
- * with Lazy SMP parallel search optimization. This implementation employs advanced chess
- * engine techniques including iterative deepening, aspiration windows, transposition tables,
- * quiescence search, null move pruning, late move reductions, and various move ordering
- * heuristics to achieve high-performance chess move selection.
+ * The search: an iterative deepening principal variation search with aspiration windows and a
+ * quiescence search at its leaves, run on one or more threads that share a transposition table.
+ * Every thread searches its own copy of the position. The calling thread's result is the one
+ * returned, and the helper threads contribute only the entries they store in the table.
  * <p>
- * The engine searches on several threads at once. Every thread runs its own iterative deepening
- * over a private copy of the position and shares nothing but the transposition table, so a helper
- * thread contributes by filling that table rather than by returning a move. It incorporates modern
- * pruning techniques and evaluation caching to reduce the search space and improve performance.
+ * An engine keeps its transposition table, evaluation cache, history, continuation history and
+ * countermove tables, and each search thread's killer moves, from one search to the next; the
+ * history tables are halved at the start of each search. An engine runs one search at a time,
+ * and {@link #shutdown()} ends it.
+ * <p>
+ * A position is scored zero when {@link #isDrawnByMaterial}, by {@link #mopUpScore} when one side
+ * has a bare king against mating material, and otherwise by the evaluation network. The search
+ * constants read through {@link Tunable} can be set by system properties.
  *
  * @author Aaron Ho
  */
 public class AlphaBeta implements MoveStrategy {
 
   /**
-   * The squares of one colour, a8 among them, as one bit per tile. Two bishops stand on squares of
-   * the same colour when both or neither are in it.
+   * The squares of one colour, a8 among them, as one bit per square. Two bishops stand on squares
+   * of the same colour when both or neither are in it.
    */
   private static final long A8_COLOURED_SQUARES = 0xAA55AA55AA55AA55L;
 
@@ -59,7 +62,10 @@ public class AlphaBeta implements MoveStrategy {
   /** The depth used by {@link #execute(Board)} when a caller supplies no depth of its own. */
   private final int maxDepth;
 
-  /** The count of boards evaluated during the search process. */
+  /**
+   * The nodes the finished main search and helper iterations of the current search entered, as
+   * {@link #getBoardsEvaluated()} returns them.
+   */
   private final AtomicLong boardsEvaluated = new AtomicLong(0);
 
   /**
@@ -95,32 +101,31 @@ public class AlphaBeta implements MoveStrategy {
   /** The number of search threads, including the thread that calls the search. */
   private final int threadCount;
 
-  /** Flag indicating whether the search should be stopped. */
+  /**
+   * Whether the current search has been stopped, by a limit or by {@link #shutdown()}. Every
+   * search thread reads it.
+   */
   private volatile boolean searchStopped;
 
-  /** Thread pool holding this engine's helper search threads. */
+  /** The pool of this engine's helper search threads. */
   private final ExecutorService searchThreadPool;
 
-  /** Thread-safe transposition table for storing previously evaluated positions. */
+  /** The transposition table every search thread of this engine shares. */
   private final LocklessTranspositionTable transpositionTable;
 
-  /** Cache of board evaluations belonging to this engine, kept from one search to the next. */
+  /** The cache of static evaluations every search thread of this engine shares. */
   private final EvaluationCache evaluationCache = new EvaluationCache();
 
   /**
-   * History heuristic table for move ordering, indexed by the side that plays the move, its
-   * origin square, and its destination square. The two sides are kept apart because a pair of
-   * squares that both sides can traverse would otherwise mix their cutoff evidence into one score.
+   * The history heuristic scores of moves, indexed by the side that plays the move, its origin
+   * square, and its destination square. Every score stays within HISTORY_MAX of zero.
    */
   private final int[][][] historyHeuristic = new int[2][64][64];
 
   /**
-   * The bound on the magnitude of a history heuristic score. An entry approaches this value, and
-   * its negation, without passing either, because each update moves the entry by an amount scaled
-   * down by how little headroom it has left in the direction it is moving. The bound sits within
-   * reach of what a single search accumulates, which is what makes that scaling take effect. It
-   * also keeps the score a packed ordering key subtracts from Integer.MAX_VALUE inside the 32 bits
-   * that key reserves for it.
+   * The bound on the magnitude of a history or continuation history score, which
+   * {@link #historyAfter} keeps every score within. Three times this bound must fit in the 32 bits
+   * a packed ordering key holds a quiet score in.
    */
   private static final int HISTORY_MAX = Tunable.intValue("HISTORY_MAX", 974);
 
@@ -134,11 +139,11 @@ public class AlphaBeta implements MoveStrategy {
   private static final int NO_PIECE_DESTINATION = -1;
 
   /**
-   * Continuation history table for move ordering, indexed by the piece and destination of an
-   * earlier move on the search path times {@link #PIECE_DESTINATIONS}, plus the piece and
-   * destination of the move being scored. The opponent move one ply earlier and the side to move's
-   * own move two plies earlier are both looked up in this one table. Every score stays within
-   * HISTORY_MAX of zero.
+   * The continuation history scores of moves, indexed by the piece and destination of an earlier
+   * move on the search path times {@link #PIECE_DESTINATIONS}, plus the piece and destination of
+   * the move being scored. The opponent move one ply earlier and the side to move's own move two
+   * plies earlier are both looked up in this one table. Every score stays within HISTORY_MAX of
+   * zero.
    */
   private final short[] continuationHistory = new short[PIECE_DESTINATIONS * PIECE_DESTINATIONS];
 
@@ -184,8 +189,10 @@ public class AlphaBeta implements MoveStrategy {
     final NegamaxBuffers negamaxBuffers = new NegamaxBuffers();
 
     /**
-     * Killer moves table storing the {@link MoveCode#tableCode codes} of good non-capture
-     * moves for each search ply, with {@link TranspositionTable#NO_MOVE} where none is held.
+     * The {@link MoveCode#tableCode codes} of the two most recent distinct moves that failed high
+     * without capturing at each ply, the most recent first, with
+     * {@link TranspositionTable#NO_MOVE} where none is held. They are kept from one search to the
+     * next.
      */
     final short[][] killers = new short[2][MAX_SEARCH_DEPTH];
 
@@ -263,9 +270,9 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Countermove table holding, for each origin and destination square of an opponent move at
-   * index origin * 64 + destination, the {@link MoveCode#tableCode code} of the quiet
-   * move recorded in response, or {@link TranspositionTable#NO_MOVE} if none is recorded.
+   * The countermove of each opponent move, at index origin * 64 + destination of that move: the
+   * {@link MoveCode#tableCode code} of the last quiet move that failed high in reply to it, or
+   * {@link TranspositionTable#NO_MOVE} if none is recorded.
    */
   private final AtomicIntegerArray counterMoves = new AtomicIntegerArray(64 * 64);
 
@@ -306,7 +313,7 @@ public class AlphaBeta implements MoveStrategy {
   /** The number of distinct move table codes, the size of a root move node table. */
   private static final int ROOT_MOVE_SLOTS = 1 << 15;
 
-  /** Maximum search depth supported by data structures. */
+  /** The number of plies the per ply arrays of a search thread hold. */
   private static final int MAX_SEARCH_DEPTH = 100;
 
   /** The ply at which a node is evaluated rather than searched, bounding search recursion. */
@@ -487,13 +494,19 @@ public class AlphaBeta implements MoveStrategy {
   private static final double ROOK_CAPTURE_DELTA_MARGIN =
           Tunable.doubleValue("ROOK_CAPTURE_DELTA_MARGIN", -40);
 
-  /** The evaluation margin for razoring pruning technique. */
+  /**
+   * The margin by which the static evaluation of a node at depth one must fall below alpha for the
+   * node to be searched by quiescence search instead.
+   */
   private static final double RAZOR_MARGIN = Tunable.doubleValue("RAZOR_MARGIN", 159);
 
   /** The starting half-width of the aspiration window at the root. */
   private static final double ASPIRATION_WINDOW = Tunable.doubleValue("ASPIRATION_WINDOW", 42);
 
-  /** The static exchange evaluation threshold for pruning bad captures. */
+  /**
+   * The static exchange score below which a capture is pruned, at shallow main search nodes and in
+   * quiescence search.
+   */
   private static final int SEE_PRUNING_THRESHOLD = Tunable.intValue("SEE_PRUNING_THRESHOLD", -96);
 
   /** The greatest remaining depth at which bad captures are pruned by static exchange score. */
@@ -559,7 +572,7 @@ public class AlphaBeta implements MoveStrategy {
   /** The lowest magnitude at which a score is a checkmate score rather than an evaluation. */
   public static final double MATE_THRESHOLD = MATE_VALUE - MAX_SEARCH_DEPTH;
 
-  /** Reference to the static exchange evaluator for move evaluation. */
+  /** The static exchange evaluator. */
   private final StaticExchangeEvaluator seeEvaluator = StaticExchangeEvaluator.get();
 
   /**
@@ -587,9 +600,6 @@ public class AlphaBeta implements MoveStrategy {
       order[i] = i;
     }
 
-    // The sort is stable, so moves that compare equal keep generation order. The two score
-    // comparisons take their operands reversed, so that a higher static exchange score and a
-    // higher history score each sort first.
     Arrays.sort(order, (first, second) -> {
       int comparison = Boolean.compare(givesCheck[second], givesCheck[first]);
       if (comparison == 0) {
@@ -636,10 +646,10 @@ public class AlphaBeta implements MoveStrategy {
    * move buffer, in generation order, and the packed ordering key of each to the same index of the
    * ply's row of the ordering key buffer. Ascending key order is search order: good captures
    * first, then killer moves, the countermove and the other quiet moves by {@link #quietScoreOf
-   * quiet score}, then bad captures; captures are ordered by static exchange score. The keys are
-   * distinct, and {@link #moveIndexOf} and {@link #exchangeScoreOf} read a key's move and exchange
-   * score. When the side to move is in check, only the moves that {@link #answersCheck} keeps are
-   * written.
+   * quiet score}, then bad captures; captures are ordered by static exchange score. Moves that
+   * compare equal keep generation order. The keys are distinct, and {@link #moveIndexOf} and
+   * {@link #exchangeScoreOf} read a key's move and exchange score. When the side to move is in
+   * check, only the moves that {@link #answersCheck} keeps are written.
    *
    * @param state The state of the calling thread.
    * @param board The current board position.
@@ -672,17 +682,6 @@ public class AlphaBeta implements MoveStrategy {
     final int previous = earlierMovedPiece(state, ply, 1);
     final int ownPrevious = earlierMovedPiece(state, ply, 2);
 
-    // Bits 42 through 45 hold the tier. Its upper bits hold the capture rank, so that a good
-    // capture outranks a quiet move and a quiet move outranks a bad capture. Its two lowest
-    // bits are set on a quiet move that is not a killer move and on one that is not the
-    // countermove, so that among quiet moves a killer move sorts first and a countermove
-    // next. Bits 10 through 41 hold the static exchange score of a capture or the quiet score of a
-    // quiet move, negated against Integer.MAX_VALUE so that higher scores sort first. A quiet
-    // score is a sum of three scores that each stay within HISTORY_MAX of zero, so that
-    // difference stays within those bits instead of carrying into the tier above them. Bits 0
-    // through 9 hold the source index, so equal keys keep move generation order and a list of
-    // more than ORDER_INDEX_MASK moves cannot be packed. Every key is non-negative, so sorting
-    // the packed values ascending yields the intended move order.
     for (int i = 0; i < count; i++) {
       final int move = generated[i];
       final boolean capture = MoveCode.isCapture(move);
@@ -706,15 +705,15 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Determines whether a move of a side in check can answer the check: a king move, an en passant
+   * Returns whether a move of a side in check can answer the check: a king move, an en passant
    * capture, or a move that lands on one of the given evasion targets. A move this rejects is
    * illegal. A move this keeps may still be illegal if it is one of those three kinds or moves a
    * pinned piece.
    *
    * @param move The packed move.
-   * @param king The square of the moving side's king, as one bit per tile.
+   * @param king The square of the moving side's king, as one bit per square.
    * @param evasionTargets The {@link AttackDetector#evasionTargets} of the moving side.
-   * @return {@code true} if the move can answer the check, {@code false} if it cannot.
+   * @return {@code true} if the move can answer the check.
    */
   private static boolean answersCheck(final int move, final long king,
                                       final long evasionTargets) {
@@ -904,8 +903,8 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Constructs an AlphaBeta chess engine with the given default search depth and a transposition
-   * table of the default size.
+   * Creates an engine with the given default search depth, a transposition table of the default
+   * size, and one search thread per available processor.
    *
    * @param maxDepth The depth used by {@link #execute(Board)} when no depth is supplied per search.
    */
@@ -914,8 +913,8 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Constructs an AlphaBeta chess engine with the given default search depth and transposition
-   * table size, searching on one thread per available processor.
+   * Creates an engine with the given default search depth and transposition table size, and one
+   * search thread per available processor.
    *
    * @param maxDepth The depth used by {@link #execute(Board)} when no depth is supplied per search.
    * @param tableSizeMB The size of the transposition table in megabytes, at least one.
@@ -926,12 +925,11 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Constructs an AlphaBeta chess engine with the given default search depth, transposition table
-   * size, and search thread count. The count includes the thread that calls
-   * {@link #execute(Board, int)}, so a count of one searches on the calling thread alone and makes
-   * the search reproducible, since a search with helper threads reaches different results on
-   * different runs of the same position. The table is allocated once here and serves every search
-   * this engine runs.
+   * Creates an engine with the given default search depth, transposition table size, and search
+   * thread count. The count includes the thread that calls {@link #execute}, so a count of one
+   * searches on the calling thread alone; only then does a search of a position give the same
+   * result every time. The table is allocated here, which prints a line describing it to
+   * {@link System#out}, and serves every search this engine runs.
    *
    * @param maxDepth The depth used by {@link #execute(Board)} when no depth is supplied per search.
    * @param tableSizeMB The size of the transposition table in megabytes, at least one.
@@ -954,9 +952,9 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Returns a string representation of this chess engine.
+   * Returns the engine's name.
    *
-   * @return A string identifying this engine implementation.
+   * @return "StockAB with Lazy SMP".
    */
   @Override
   public String toString() {
@@ -964,47 +962,54 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Executes the alpha-beta search to this engine's default depth.
+   * Searches the given position to this engine's default depth with no node or time limit, as
+   * {@link #execute(Board, int, long, long, long)} does.
    *
-   * @param board The current chess board position.
-   * @return The best move determined by the search algorithm.
+   * @param board The position to search, which is left unchanged.
+   * @return The best move found, or the null move if the side to move has no legal move.
    */
   @Override
   public Move execute(final Board board) {
     return execute(board, this.maxDepth);
   }
 
+  /**
+   * Searches the given position to the given depth with no node or time limit, as
+   * {@link #execute(Board, int, long, long, long)} does.
+   *
+   * @param board The position to search, which is left unchanged.
+   * @param searchDepth The depth of the last iteration.
+   * @return The best move found, or the null move if the side to move has no legal move.
+   */
   public Move execute(final Board board, final int searchDepth) {
     return execute(board, searchDepth, UNLIMITED_NODES);
   }
 
   /**
-   * Executes the alpha-beta search algorithm with iterative deepening to find the best move for
-   * the current player, to the given depth and under no time limit.
+   * Searches the given position to the given depth under a node limit and no time limit, as
+   * {@link #execute(Board, int, long, long, long)} does.
    *
-   * @param board The current chess board position.
-   * @param searchDepth The maximum depth for iterative deepening on this search.
-   * @param nodeLimit The number of positions to evaluate before the search is stopped, or
-   *                  UNLIMITED_NODES to run every iteration to its end.
-   * @return The best move determined by the search algorithm.
+   * @param board The position to search, which is left unchanged.
+   * @param searchDepth The depth of the last iteration.
+   * @param nodeLimit The number of nodes the calling thread may enter before the search is
+   *                  stopped, or {@link #UNLIMITED_NODES}.
+   * @return The best move found, or the null move if the side to move has no legal move.
    */
   public Move execute(final Board board, final int searchDepth, final long nodeLimit) {
     return execute(board, searchDepth, nodeLimit, UNLIMITED_TIME);
   }
 
   /**
-   * Executes the alpha-beta search algorithm with iterative deepening to find the best move for
-   * the current player, to the given depth, under one time limit that both stops the search and
-   * ends the iterations, as {@link #execute(Board, int, long, long, long)} does with both of its
-   * time limits equal.
+   * Searches the given position to the given depth under a node limit and one time limit, as
+   * {@link #execute(Board, int, long, long, long)} does with both of its time limits equal.
    *
-   * @param board The current chess board position.
-   * @param searchDepth The maximum depth for iterative deepening on this search.
-   * @param nodeLimit The number of positions to evaluate before the search is stopped, or
-   *                  UNLIMITED_NODES to run every iteration to its end.
+   * @param board The position to search, which is left unchanged.
+   * @param searchDepth The depth of the last iteration.
+   * @param nodeLimit The number of nodes the calling thread may enter before the search is
+   *                  stopped, or {@link #UNLIMITED_NODES}.
    * @param timeLimitMillis The milliseconds to search for before the search is stopped, or
-   *                        UNLIMITED_TIME to run every iteration to its end.
-   * @return The best move determined by the search algorithm.
+   *                        {@link #UNLIMITED_TIME}.
+   * @return The best move found, or the null move if the side to move has no legal move.
    */
   public Move execute(final Board board, final int searchDepth, final long nodeLimit,
                       final long timeLimitMillis) {
@@ -1012,16 +1017,19 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Executes the alpha-beta search algorithm with iterative deepening to find the best move for
-   * the current player, to the given depth.
+   * Searches the given position by iterative deepening, from depth one to the given depth, and
+   * returns the best move found. The board is left unchanged: every thread searches a copy.
    * <p>
    * The calling thread is the main search thread and its result is the one returned. Every other
-   * search thread runs its own independent iterative deepening over a private copy of the position
-   * and its results are discarded, so the only thing those threads contribute is the entries they
-   * leave in the shared transposition table. They are stopped as soon as the main search finishes,
-   * and this method does not return until they have.
+   * search thread runs its own iterative deepening over its own copy of the position and its
+   * results are discarded, so those threads contribute only the entries they leave in the shared
+   * transposition table. They are stopped as soon as the main search finishes, and this method
+   * does not return until they have. It must not be called while another call on the same engine
+   * is running.
    * <p>
-   * A search that reaches the node limit or the time limit is stopped where it stands. If the
+   * The node limit counts the nodes the calling thread enters, main search and quiescence, so the
+   * helper threads search further nodes beyond it. A search that reaches the node limit or the
+   * time limit is stopped where it stands. If the
    * iteration it was in the middle of finished searching a root move whose score landed inside
    * that iteration's window, the move and score returned are that iteration's best so far;
    * otherwise they are those of the deepest iteration that finished. The first iteration is held
@@ -1030,25 +1038,26 @@ public class AlphaBeta implements MoveStrategy {
    * factor from {@link #SOFT_TIME_SCALES} and by {@link #NODE_SHARE_BASE} less the best move's
    * share of the root nodes searched so far, times {@link #NODE_SHARE_FACTOR}, has passed. The
    * first factor shrinks as more finished iterations in a row return the same best move, and the
-   * second as more of the search is spent on that move, so the search starts fewer iterations when
-   * the move is settled and more when it has just changed or other moves needed long searches.
-   * When the side to move has only one legal move, the soft time limit is multiplied by
-   * {@link #SINGLE_MOVE_SOFT_SCALE} alone.
+   * second as more of the search is spent on that move. When the side to move has only one legal
+   * move, the soft time limit is multiplied by {@link #SINGLE_MOVE_SOFT_SCALE} alone.
    * <p>
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
+   * <p>
+   * After each finished iteration the main search prints a report line to {@link System#out} and
+   * passes it to the {@link #setReportListener report listener}.
    *
-   * @param board The current chess board position.
-   * @param searchDepth The maximum depth for iterative deepening on this search.
-   * @param nodeLimit The number of positions to evaluate before the search is stopped, or
-   *                  UNLIMITED_NODES to run every iteration to its end.
+   * @param board The position to search, which is left unchanged.
+   * @param searchDepth The depth of the last iteration.
+   * @param nodeLimit The number of nodes the calling thread may enter before the search is
+   *                  stopped, or {@link #UNLIMITED_NODES}.
    * @param softTimeLimitMillis The milliseconds after which no further iteration is started,
    *                            before it is scaled by the stability of the best move, or
-   *                            UNLIMITED_TIME to start iterations until another limit ends the
-   *                            search.
+   *                            {@link #UNLIMITED_TIME} to start iterations until another limit
+   *                            ends the search.
    * @param timeLimitMillis The milliseconds to search for before the search is stopped, or
-   *                        UNLIMITED_TIME to run every iteration to its end.
-   * @return The best move determined by the search algorithm.
+   *                        {@link #UNLIMITED_TIME}.
+   * @return The best move found, or the null move if the side to move has no legal move.
    */
   public Move execute(final Board board, final int searchDepth, final long nodeLimit,
                       final long softTimeLimitMillis, final long timeLimitMillis) {
@@ -1149,7 +1158,6 @@ public class AlphaBeta implements MoveStrategy {
     assert mainBoard.getZobristHash() == rootHash :
             "The main search left its board somewhere other than the root position.";
 
-    // Adding zero turns the negative zero that negating a drawn score can produce into zero.
     this.lastScore = (mainBoard.currentPlayer().getAlliance().isWhite() ? bestScore : -bestScore) + 0.0;
     this.lastDepth = bestDepth;
 
@@ -1268,10 +1276,9 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Runs one helper's iterative deepening over its own copy of the position, discarding the moves
-   * it finds. The ladder starts one ply higher for odd numbered helpers so that helpers do not all
-   * repeat the main search, and never runs past the depth the main search was asked for, so no
-   * entry deeper than that depth reaches the transposition table.
+   * Runs one helper's iterative deepening over its own copy of the position with a full window at
+   * every depth, discarding the moves it finds. Odd-numbered helpers start at depth two and the
+   * others at depth one, and no helper searches past the depth the main search was asked for.
    *
    * @param board The helper's private copy of the root position.
    * @param searchDepth The maximum depth for iterative deepening on this search.
@@ -1296,8 +1303,8 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Raises the stop flag and shuts this engine's search thread pool down. The engine cannot
-   * search after this returns.
+   * Stops any search running and shuts down this engine's helper search threads. The engine must
+   * not search after this is called.
    */
   public void shutdown() {
     this.searchStopped = true;
@@ -1317,7 +1324,8 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Returns the root score of the most recent search, from White's point of view.
+   * Returns the root score of the most recent search, from White's point of view. A draw is
+   * {@code 0.0}, never {@code -0.0}.
    *
    * @return The score of the move the last search returned.
    */
@@ -1326,9 +1334,9 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Returns the depth of the deepest iteration the most recent search finished. An iteration the
-   * node limit aborted is not counted, and the depth is the one the calling thread reached rather
-   * than the one any helper thread reached.
+   * Returns the depth of the deepest iteration the most recent search finished. An iteration a
+   * limit stopped is not counted, and the depth is the one the calling thread reached rather than
+   * the one any helper thread reached.
    *
    * @return The depth the last search finished, or zero if it finished no iteration.
    */
@@ -1337,10 +1345,10 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Returns the number of positions the most recent search evaluated, counting every thread that
-   * took part in it. The count is reset at the start of each search.
+   * Returns the number of nodes the most recent search entered, main search and quiescence,
+   * counting every thread that took part in it. The count is reset at the start of each search.
    *
-   * @return The number of positions the last search evaluated.
+   * @return The number of nodes the last search entered.
    */
   public long getBoardsEvaluated() {
     return this.boardsEvaluated.get();
@@ -1359,9 +1367,10 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Retrieves a cached board evaluation or computes a new evaluation if not found in cache. A
-   * position {@link #isDrawnByMaterial} is scored zero; any other is scored by the evaluation
-   * network. The lookup is counted as a hit or a miss in the given statistics.
+   * Returns the static evaluation of a position, from the evaluation cache if it holds the
+   * position and otherwise computed and stored there: zero for a position
+   * {@link #isDrawnByMaterial}, the {@link #mopUpScore} of a bare king ending, and otherwise the
+   * evaluation network's score. The lookup is counted as a hit or a miss in the given statistics.
    *
    * @param stats The statistics of the calling thread's search.
    * @param board The board position to evaluate.
@@ -1685,8 +1694,8 @@ public class AlphaBeta implements MoveStrategy {
    * Returns whether the position at a node below the root is to be scored as a draw without
    * being searched. A position that has already been reached once on the path to this node, or
    * that has reached the fifty-move limit without the side to move being checkmated, is drawn.
-   * A position reached through a null move is never treated as drawn, since it was never reached
-   * in a real game.
+   * The position just after a null move is never drawn, and no position is drawn by repetition
+   * while a null move is applied, since {@link Board#repetitionCount()} then returns one.
    *
    * @param board The board at the current node.
    * @return {@code true} if the node is to be scored as a draw.
@@ -1754,10 +1763,9 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Scores a position in which the side to move has no legal moves. A checkmate scores
-   * {@link #MATE_VALUE} against the mated side, reduced by the ply at which it occurs so that
-   * shorter mates outrank longer ones, and a stalemate scores as a draw. The caller must already
-   * know that the side to move has no legal moves.
+   * Returns the score of a position in which the side to move has no legal move. A checkmate
+   * scores {@link #MATE_VALUE} less the ply at which it occurs, against the mated side, and a
+   * stalemate scores zero. The caller must already know that the side to move has no legal move.
    *
    * @param inCheck Whether the side to move is in check.
    * @param ply The current search ply, counted from the root.
@@ -1769,9 +1777,8 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Converts a score into the form the transposition table stores. A checkmate score counts plies
-   * from the root, which makes it a property of the path to the position rather than of the
-   * position, so it is rewritten to count plies from this node before it is stored.
+   * Converts a score into the form the transposition table stores. A checkmate score, which
+   * counts plies from the root, is rewritten to count plies from this node.
    *
    * @param score The score as the search produced it.
    * @param ply The current search ply, counted from the root.
@@ -1987,8 +1994,7 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Stores an entry in the transposition table unless the search has been stopped. A score
-   * produced after the stop flag is raised is not the result of a completed search.
+   * Stores an entry in the transposition table unless the search has been stopped.
    *
    * @param zobristHash The Zobrist hash of the board position.
    * @param score The score to store, already converted by {@link #scoreToTable}.
@@ -2011,7 +2017,7 @@ public class AlphaBeta implements MoveStrategy {
    * {@link #answersCheck} keeps.
    *
    * @param board The board in the position before the move.
-   * @return The origins, as one bit per tile.
+   * @return The origins, as one bit per square.
    */
   private static long testedOrigins(final Board board) {
     final Alliance side = board.currentPlayer().getAlliance();
@@ -2020,14 +2026,14 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Determines whether the move just made left the side that made it in check. A move that is not
-   * an en passant capture and whose origin is not among the given origins cannot, so it is recorded
+   * Returns whether the move just made left the side that made it in check. A move that is not an
+   * en passant capture and whose origin is not among the given origins cannot, so it is recorded
    * as legal without testing.
    *
    * @param board The board in the position after the move.
    * @param move The packed move just made.
    * @param testedOrigins The origins {@link #testedOrigins} returned before the move.
-   * @return {@code true} if the side that made the move is in check, {@code false} otherwise.
+   * @return {@code true} if the side that made the move is in check.
    */
   private static boolean moverInCheck(final Board board, final int move,
                                       final long testedOrigins) {
@@ -2052,10 +2058,89 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Searches a position with alpha-beta search and the pruning techniques and search extensions
-   * of this engine. Scores, bounds and the returned value are all from the point of view of the
-   * side to move. A returned score at or below alpha is an upper bound on the score of the
-   * position and one at or above beta a lower bound, and either may lie outside the window.
+   * Searches a position to the given remaining depth and returns its score. Scores, bounds and
+   * the returned value are all from the point of view of the side to move. A returned score at or
+   * below alpha is an upper bound on the score of the position and one at or above beta a lower
+   * bound, and either may lie outside the window. A window wider than twice
+   * {@link #ZERO_WINDOW} is open, and a narrower one is a zero window.
+   * <p>
+   * A node below the root that {@link #isDrawnByRule} scores zero. At depth zero or below the node
+   * is a quiescence search, and at {@link #MAX_PLY}, or once the search has been stopped, it
+   * returns its static evaluation. Otherwise it takes these steps in order, of which the second to
+   * the fifth are skipped when the side to move is in check:
+   * <ol>
+   *   <li>A transposition table entry at least as deep as the node returns its score if exact, and
+   *       narrows the window if a bound. The node's returned score is kept within the bounds the
+   *       entry proves.
+   *   <li>At depth one, a static evaluation more than {@link #RAZOR_MARGIN} below alpha sends the
+   *       node to quiescence search, unless alpha is a winning mate score.
+   *   <li>A zero-window node at {@link #FUTILITY_PRUNING_DEPTH} or less whose static evaluation is
+   *       at least {@link #FUTILITY_MARGIN} per ply of depth above beta, one ply fewer when the
+   *       node {@link #isImproving is improving}, returns that evaluation, unless beta is a mate
+   *       score against the side to move.
+   *   <li>A zero-window node at {@link #NULL_MOVE_DEPTH} or more whose static evaluation reaches
+   *       beta, whose beta is not a winning mate score, and whose side to move has a piece other
+   *       than pawns and its king, searches a null move to a reduced depth. If that reaches beta,
+   *       and a reduced search of the node confirms it from {@link #NULL_MOVE_VERIFICATION_DEPTH}
+   *       on, the node returns the null move's score, or beta in place of a winning mate score.
+   *   <li>A zero-window node at {@link #PROBCUT_DEPTH} or more whose beta is not a mate score
+   *       tries {@link #probCut}, unless a table entry at most {@link #PROBCUT_TABLE_DEPTH_MARGIN}
+   *       plies shallower than the node scores below ProbCut's bound.
+   *   <li>A node with no table move is searched one ply shallower from
+   *       {@link #INTERNAL_REDUCTION_DEPTH} on, or {@link #ZERO_WINDOW_INTERNAL_REDUCTION_DEPTH} on
+   *       at a zero-window node.
+   *   <li>At {@link #SINGULAR_DEPTH} or more, below twice the root depth in plies, a node whose
+   *       table entry is not an upper bound, has a move, scores no mate, and is at most
+   *       {@link #SINGULAR_TABLE_DEPTH_MARGIN} plies shallower than the node, tests whether the
+   *       table move is singular: every other move is searched to half the depth against a zero
+   *       window at the table score less {@link #SINGULAR_MARGIN} per ply. If every other move
+   *       fails low, the table move is singular and is extended one ply; at a zero-window node it
+   *       is extended two plies instead when a second such test against a bound
+   *       {@link #DOUBLE_EXTENSION_MARGIN} lower also fails low and fewer than
+   *       {@link #MAX_DOUBLE_EXTENSIONS} moves on the path were extended two plies. If the test
+   *       fails high and its bound is at or above beta, the node returns the test's score, or the
+   *       bound in place of a winning mate score. If it fails high below beta and the table score
+   *       is at or above beta, the table move is searched one ply shallower. Neither of those two
+   *       is done when beta is a mate score against the side to move.
+   * </ol>
+   * <p>
+   * The table move is searched first and the other moves after it in the order
+   * {@link #writeOrderKeys} gives them. When the side to move is in check, only the moves
+   * {@link #answersCheck} keeps are searched. Before it is made, a move is skipped if it is:
+   * <ul>
+   *   <li>a capture at {@link #SEE_PRUNING_DEPTH} or less, after more than
+   *       {@link #SEE_PRUNING_MOVES} legal moves, whose static exchange score is below
+   *       {@link #SEE_PRUNING_THRESHOLD};
+   *   <li>a quiet move that does not give check and that late move pruning skips
+   *       ({@link #isLateMovePrunable}, unless alpha is a losing mate score) or quiet move futility
+   *       skips ({@link #isFutileQuietMove}, unless the best score so far is a winning mate score);
+   *       a move futility skips counts toward the node's score as the static evaluation plus
+   *       {@link #QUIET_FUTILITY_MARGIN} per ply;
+   *   <li>a move that neither captures nor gives check, other than the first legal move, at a
+   *       node not in check at {@link #QUIET_EXCHANGE_PRUNING_DEPTH} or less, whose
+   *       {@link StaticExchangeEvaluator#evaluateQuiet} is below minus
+   *       {@link #QUIET_EXCHANGE_MARGIN} per ply, unless alpha is a losing mate score.
+   * </ul>
+   * <p>
+   * A move is extended one ply when it is the singular table move or gives check at a node not in
+   * check, two plies when it is the table move the second singular test extended, and searched one
+   * ply shallower when it is the table move the singular test shortened. The first legal move is
+   * searched against the node's window, and every later one against a zero window at alpha. A
+   * later move that does not capture, at a node not in check at
+   * {@link #LATE_MOVE_REDUCTION_DEPTH} or more, after {@link #LATE_MOVE_REDUCTION_MOVES} legal
+   * moves, is reduced by {@link #lateMoveReduction}: one ply more when the node's table move is a
+   * singular quiet move, one ply less when its quiet score is above
+   * {@link #LATE_MOVE_REDUCTION_HISTORY_THRESHOLD}, and one ply less at an open-window node. A
+   * reduced search that raises alpha is searched again unreduced, and a zero-window search that
+   * lands inside the window is searched again against the window.
+   * <p>
+   * A node whose move reaches beta stores its score in the table as a lower bound and returns it.
+   * When that move does not capture, it becomes a killer move and the countermove of the move
+   * before the node, its history and continuation history are raised, and those of the quiet moves
+   * searched before it are lowered. A node with no legal move returns the {@link #terminalScore}.
+   * Otherwise
+   * the node stores its score, raised to the lower bound the table entry proves, as exact or as a
+   * bound, with its best move.
    * <p>
    * A node whose ply holds an excluded move in the thread state searches every move but that one.
    * It neither reads nor writes the transposition table, is not pruned by its static evaluation
@@ -2092,15 +2177,12 @@ public class AlphaBeta implements MoveStrategy {
       return evaluateForSideToMove(stats, board);
     }
 
-    // Read before the transposition probe narrows the window. A zero window built by adding
-    // ZERO_WINDOW to a score can come out slightly wider than ZERO_WINDOW.
     final boolean openWindow = beta - alpha > 2 * ZERO_WINDOW;
     final short excludedMove = state.excludedMoves[ply];
     final boolean excluding = excludedMove != TranspositionTable.NO_MOVE;
 
     long zobristHash = board.getZobristHash();
     TranspositionTable.Entry entry = excluding ? null : transpositionTable.get(zobristHash);
-    // The bounds a table entry at this depth proves. A score this node returns is kept within them.
     double tableLower = -Double.MAX_VALUE;
     double tableUpper = Double.MAX_VALUE;
     if (entry != null && entry.depth >= depth) {
@@ -2131,8 +2213,6 @@ public class AlphaBeta implements MoveStrategy {
     evals[ply] = staticEval;
     final boolean improving = !inCheckAtNode && isImproving(evals, ply, staticEval);
 
-    // No static evaluation reaches a mate score, so razoring against a mate bound would send every
-    // such node to quiescence, which cannot find a shorter mate that ends in a quiet move.
     if (depth == 1 && !inCheckAtNode && !excluding && alpha < MATE_THRESHOLD) {
       if (staticEval + RAZOR_MARGIN < alpha) {
         if (COLLECT_STATISTICS) {
@@ -2142,9 +2222,6 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
-    // An improving node is pruned with the margin of one ply less. A node whose beta is a mate
-    // against the side to move is not pruned, because every static evaluation clears that beta and
-    // would cut off a shorter mate.
     if (depth <= FUTILITY_PRUNING_DEPTH && !openWindow && !inCheckAtNode && !excluding
             && beta > -MATE_THRESHOLD) {
       if (staticEval >= beta + (improving ? depth - 1 : depth) * FUTILITY_MARGIN) {
@@ -2178,8 +2255,6 @@ public class AlphaBeta implements MoveStrategy {
         if (COLLECT_STATISTICS && depth >= NULL_MOVE_VERIFICATION_DEPTH) {
           statistics().verification(!verified);
         }
-        // The node fails high with the null move's score, except that a mate score is not
-        // returned, because passing is not a legal move and cannot show a mate.
         if (verified) {
           if (COLLECT_STATISTICS) {
             statistics().nullMoveCutoff();
@@ -2189,9 +2264,6 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
-    // A capture or promotion whose reduced search reaches PROBCUT_MARGIN above beta cuts the node
-    // off with that search's score. A table entry deep enough whose score is below that bound
-    // keeps the node from trying.
     if (depth >= PROBCUT_DEPTH && !openWindow && !inCheckAtNode && !excluding
             && Math.abs(beta) < MATE_THRESHOLD) {
       final double probCutBeta = beta + PROBCUT_MARGIN;
@@ -2205,7 +2277,6 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
-    // A node with no move to search first is searched one ply shallower.
     final short ttMoveCode = entry != null ? entry.moveCode : TranspositionTable.NO_MOVE;
     if (COLLECT_STATISTICS && !excluding) {
       statistics().movesReached(depth, openWindow, ttMoveCode != TranspositionTable.NO_MOVE);
@@ -2218,18 +2289,6 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
-    // The table move is singular when a shallower search of every other move fails low against a
-    // bound below the table score, and is then searched one ply deeper. When that search fails
-    // high instead and the bound it fails high against is at or above beta, more than one move
-    // reaches beta and the node returns that search's score without searching its moves, or the
-    // bound when that score is a mate, which a shallow search without the table move cannot show.
-    // That cutoff is not taken against a beta that is a mate for the opponent, because a shallow
-    // search cannot show that the side to move escapes the mate. When that search fails high
-    // against a bound below beta and the table score is at or above beta, the table move is
-    // searched one ply shallower, under the same guard on beta. A singular table move at a
-    // zero-window node is searched two plies deeper instead when a second search of every other
-    // move also fails low against a bound DOUBLE_EXTENSION_MARGIN lower, while fewer than
-    // MAX_DOUBLE_EXTENSIONS moves on the path to the node were.
     boolean singularMove = false;
     boolean doubleExtended = false;
     boolean tableMoveShortened = false;
@@ -2302,9 +2361,6 @@ public class AlphaBeta implements MoveStrategy {
     final long[] checkSquares = state.checkSquares[ply];
     AttackDetector.writeCheckSquares(board, checkSquares);
 
-    // The transposition table move is searched first and the other moves follow in ascending key
-    // order. Most nodes that have the move cut off on it, so the other moves are generated and
-    // keyed only when the search moves past it, and until then it is the only move in the buffers.
     final boolean ttMoveFirst = ttMoveCode != TranspositionTable.NO_MOVE &&
             placeTableMove(board, ttMoveCode, generatedMoves, orderKeys, evasionTargets);
     int moveCount = ttMoveFirst ? 1 : writeOrderKeys(state, board, ply, evasionTargets);
@@ -2318,7 +2374,6 @@ public class AlphaBeta implements MoveStrategy {
       if (!othersKeyed && moveIndex == 1) {
         moveCount = writeOrderKeys(state, board, ply, evasionTargets);
         othersKeyed = true;
-        // The keys are still in generation order here, so the move's index is its key's index.
         final int ttIndex = indexOfMoveCode(generatedMoves, moveCount, ttMoveCode);
         final long ttKey = orderKeys[ttIndex];
         orderKeys[ttIndex] = orderKeys[0];
@@ -2327,10 +2382,6 @@ public class AlphaBeta implements MoveStrategy {
           break;
         }
       }
-      // Most nodes cut off within their first few moves, so those are selected one at a time and
-      // the keys left after them are sorted only when the search reaches them. Once every quiet
-      // move left that does not give check is going to be skipped, the order among those moves
-      // cannot matter, so their keys are dropped and only the keys left are put in order.
       if (quietPruning && !quietsDropped && quietMovesPrunedFromHere(depth, movesSearched,
               inCheckAtNode, alpha, beta, currentAlpha, staticEval)) {
         final int keptCount = dropQuietNonChecks(board, generatedMoves, orderKeys, moveIndex,
@@ -2371,10 +2422,6 @@ public class AlphaBeta implements MoveStrategy {
         continue;
       }
 
-      // A quiet move cannot find a shorter mate once a mate is the bound, so futility is not
-      // applied against a winning mate bound. A pruned move is skipped before it is made, legal
-      // or not, so whether it gives check is answered without making it. A futile move counts
-      // toward the best score as the static evaluation plus the futility margin.
       final boolean givesCheck = AttackDetector.givesCheck(board, move, checkSquares);
       final boolean lateMoveSkip = isLateMovePrunable(move, depth, movesSearched, inCheckAtNode)
               && alpha > -MATE_THRESHOLD;
@@ -2394,9 +2441,6 @@ public class AlphaBeta implements MoveStrategy {
         continue;
       }
 
-      // A quiet move that does not give check is skipped before it is made, legal or not, when the
-      // exchange on its destination square loses more than the quiet exchange margin for the
-      // remaining depth. A promotion scores zero and is never skipped here.
       if (depth <= QUIET_EXCHANGE_PRUNING_DEPTH && movesSearched > 0 && !inCheckAtNode
               && !capture && !givesCheck && alpha > -MATE_THRESHOLD
               && seeEvaluator.evaluateQuiet(board, move) < -depth * QUIET_EXCHANGE_MARGIN) {
@@ -2421,10 +2465,6 @@ public class AlphaBeta implements MoveStrategy {
       double currentValue;
       try {
         int newDepth = depth - 1;
-        // A move is extended by one ply at most, except the table move the singular tests extend
-        // by two: the singular table move, or a check that does not evade a check. A chain of
-        // checks by both sides therefore loses depth. A table move that the singular test
-        // shortened is searched one ply shallower unless it is extended.
         final boolean tableMove = MoveCode.tableCode(move) == ttMoveCode;
         if (singularMove && tableMove && !capture) {
           singularQuietTableMove = true;
@@ -2449,25 +2489,18 @@ public class AlphaBeta implements MoveStrategy {
           if (depth >= LATE_MOVE_REDUCTION_DEPTH && movesSearched >= LATE_MOVE_REDUCTION_MOVES
                   && !capture && !inCheckAtNode) {
             reduction = lateMoveReduction(depth, movesSearched + 1);
-            // A move at a node whose quiet table move was singular is reduced one ply more.
             if (singularQuietTableMove) {
               reduction++;
               if (COLLECT_STATISTICS) {
                 statistics().singularReductionIncreased();
               }
             }
-            // A quiet move whose quiet score, its history score plus its continuation history
-            // scores after the two moves before this node, is above
-            // LATE_MOVE_REDUCTION_HISTORY_THRESHOLD is reduced one ply less. The
-            // scores are read for the side that played the move and the piece it moved, both
-            // captured before the move was made.
             if (reduction > 0 && historyOf(move, historySide) +
                     continuationOf(previous, movedPiece) +
                     continuationOf(ownPrevious, movedPiece)
                     > LATE_MOVE_REDUCTION_HISTORY_THRESHOLD) {
               reduction--;
             }
-            // A move at an open-window node is reduced one ply less.
             if (reduction > 0 && openWindow) {
               reduction--;
             }
@@ -2479,10 +2512,6 @@ public class AlphaBeta implements MoveStrategy {
           currentValue = -negamax(state, board, newDepth - reduction,
                   -(currentAlpha + ZERO_WINDOW), -currentAlpha, ply + 1, true);
 
-          // A reduced search that raises alpha is not evidence at this node's depth, so the move
-          // is searched again against the same window at its unreduced depth before its score is
-          // allowed to raise alpha or cut this node off. Without this the node would store a
-          // bound at its own depth on the strength of a search shallower than that depth.
           if (reduction > 0 && currentValue > currentAlpha) {
             if (COLLECT_STATISTICS) {
               statistics().reductionReSearch();
@@ -2548,9 +2577,6 @@ public class AlphaBeta implements MoveStrategy {
       movesSearched++;
     }
 
-    // No legal move was searched. Neither the static exchange skip nor late move pruning in the
-    // loop can fire until three legal moves have been counted, so this can only mean the
-    // position has no legal move, or no legal move but the one this node leaves out.
     if (movesSearched == 0) {
       return excluding ? alpha : terminalScore(inCheckAtNode, ply);
     }
@@ -2665,17 +2691,26 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Implements quiescence search to handle tactical sequences involving captures
-   * and checks to avoid the horizon effect in evaluation.
+   * Searches the captures and promotions of a position, those
+   * {@link MoveGenerator#generateQuiescence} generates, and returns its score. Scores, bounds and
+   * the returned value are all from the point of view of the side to move. A returned score at or
+   * below alpha is an upper bound on the quiescence score and one at or above beta a lower bound,
+   * and either may lie outside the window.
    * <p>
-   * The moves searched are captures and quiet promotions to a queen.
+   * At {@link #MAX_PLY}, or once the search has been stopped, the node returns its static
+   * evaluation. A transposition table entry of any depth returns its score if exact, and narrows
+   * the window if a bound; the node's returned score is kept within the bounds the entry proves.
+   * A node in check is searched by {@link #negamax} at depth one at the same ply, which scores a
+   * checkmate as a mate. Otherwise the static evaluation is a lower bound on the node's score, and
+   * the node returns it at once when it reaches beta. A stalemate is not detected and scores as the
+   * static evaluation.
    * <p>
-   * A checkmate is scored as a mate by the evasion search this node delegates to when the side to
-   * move is in check. A stalemate is not detected here and scores as the static evaluation.
-   *
-   * Scores, bounds and the returned value are all from the point of view of the side to move. A
-   * returned score at or below alpha is an upper bound on the quiescence score and one at or above
-   * beta a lower bound, and either may lie outside the window.
+   * The moves are searched in descending order of static exchange score. Before it is made, a move
+   * that does not give check is skipped when its static exchange score is below
+   * {@link #SEE_PRUNING_THRESHOLD}, or when it does not promote and the static evaluation plus its
+   * static exchange score and its {@link #deltaMarginOf delta margin} does not exceed alpha; that
+   * sum then counts toward the node's score. The node stores its score in the table at depth
+   * zero.
    *
    * @param state The state of the calling thread.
    * @param board The current board position.
@@ -2705,7 +2740,6 @@ public class AlphaBeta implements MoveStrategy {
 
     long zobristHash = board.getZobristHash();
     TranspositionTable.Entry entry = transpositionTable.get(zobristHash);
-    // The bounds the table entry proves. A score this node returns is kept within them.
     double tableLower = -Double.MAX_VALUE;
     double tableUpper = Double.MAX_VALUE;
     if (entry != null) {
@@ -2730,9 +2764,6 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
-    // A side that is in check cannot decline to move, so the static score is not a bound on what
-    // this node can reach and must not narrow the window or cut the node off. Evasions are searched
-    // at the ply of this node rather than the next one, because no move was made on the way in.
     if (board.currentPlayer().isInCheck()) {
       if (COLLECT_STATISTICS) {
         statistics().quiescenceInCheck();
@@ -2770,14 +2801,6 @@ public class AlphaBeta implements MoveStrategy {
       AttackDetector.writeCheckSquares(board, checkSquares);
     }
 
-    // The static exchange score is resolved once per capture here. Each evaluator call walks every
-    // piece on the board, so reading it from inside a comparator costs O(n log n) board scans per
-    // node, and the loop below would then scan again for every capture it searches.
-    //
-    // Bits 30 through 61 of an ordering key hold the static exchange score negated against
-    // Integer.MAX_VALUE so higher scores sort first, and bits 0 through 29 hold the source index so
-    // equal keys keep move generation order. Every key is non-negative, so sorting the packed
-    // values ascending yields the intended move order.
     for (int i = 0; i < captureCount; i++) {
       captureSeeScores[i] = seeEvaluator.evaluate(board, captures[i]);
       final long descendingSee = (long) Integer.MAX_VALUE - (long) captureSeeScores[i];
@@ -2789,17 +2812,11 @@ public class AlphaBeta implements MoveStrategy {
       final int index = (int) (orderKeys[order] & INDEX_MASK);
       final int move = captures[index];
       final int seeScore = captureSeeScores[index];
-      // The exchange score does not count a promotion, so a capture that promotes is never
-      // judged by it here, and every other move searched here is a capture.
       final boolean promotion = MoveCode.promotionType(move) != null;
       final double deltaMargin = promotion ? 0 : deltaMarginOf(MoveCode.isEnPassant(move) ?
               Piece.PieceType.PAWN :
               board.getPiece(MoveCode.destination(move)).getPieceType());
 
-      // A capture that gives check is never pruned. A pruned capture is skipped before it is made,
-      // legal or not, so whether it gives check is answered without making it. A capture pruned
-      // by delta counts toward the best score as the stand-pat score plus its exchange score and
-      // delta margin.
       final boolean prunedByExchange = seeScore < SEE_PRUNING_THRESHOLD;
       final double deltaScore = standPat + seeScore + deltaMargin;
       final boolean prunedByDelta = !promotion && deltaScore <= alpha;
@@ -2886,13 +2903,12 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Checks whether a player has non-pawn material remaining on the board.
-   * Used to determine if null move pruning is safe to apply.
+   * Returns whether the given side has a piece other than its pawns and its king. A side without
+   * one is not given a null move.
    *
-   * @param board The current board.
-   * @param alliance The alliance of the player to check for non-pawn material.
-   * @return {@code true} if the player has pieces other than pawns and king, {@code false}
-   *     otherwise.
+   * @param board The board.
+   * @param alliance The side.
+   * @return {@code true} if the side has a knight, bishop, rook or queen.
    */
   private boolean hasNonPawnMaterial(final Board board, final Alliance alliance) {
     return (board.getOccupancy(alliance) & ~board.getPieces(alliance, Piece.PieceType.PAWN)
@@ -2912,8 +2928,8 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Credits a packed move that was found to be good in the history heuristic table, so that later
-   * searches order it earlier.
+   * Raises the history heuristic score of a move by the square of the given depth, as
+   * {@link #addHistory} adds.
    *
    * @param board The position the move is played from, whose side to move plays it.
    * @param move The packed move to record in the history heuristic.
@@ -2925,10 +2941,9 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Penalizes in the history heuristic table, and in the continuation history table after each of
-   * the two earlier moves given, each of the given quiet moves, which were searched at a node that
-   * a later quiet move cut off, so that later searches order them after the quiet moves that have
-   * yet to be refuted.
+   * Lowers by the square of the given depth the history heuristic score, and the continuation
+   * history scores after each of the two earlier moves given, of each of the given quiet moves,
+   * which were searched at a node before a later quiet move failed high there.
    *
    * @param board The position the moves are played from, whose side to move plays them.
    * @param quiets The {@link MoveCode#tableCode codes} of the quiet moves searched at the
@@ -2981,10 +2996,8 @@ public class AlphaBeta implements MoveStrategy {
   /**
    * Adds the given amount to the history heuristic score of a move between the given squares,
    * less that amount's share of the distance the entry has already travelled toward the bound it
-   * is moving toward. An entry near the bound therefore barely moves further, while one at the
-   * opposite bound takes the amount close to whole, so a move that has been passed over many
-   * times can still be rehabilitated by the cutoffs it does produce. The amount is clamped to
-   * HISTORY_MAX first, which is what holds an entry within HISTORY_MAX of zero.
+   * is moving toward, so an entry near the bound barely moves further. The amount is clamped to
+   * HISTORY_MAX first, which holds an entry within HISTORY_MAX of zero.
    *
    * @param historySide The index of the side that plays the move within the history table.
    * @param origin The square the move leaves.
@@ -3011,10 +3024,8 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Halves every score in the history heuristic and continuation history tables toward zero,
-   * which is how evidence gathered earlier in the game gives way to evidence from the position
-   * being searched now. Called at the start of a search, before any helper thread of that search
-   * is started.
+   * Halves every score in the history heuristic and continuation history tables toward zero.
+   * Called at the start of a search, before any helper thread of that search is started.
    */
   private void halveHistoryHeuristic() {
     for (final int[][] origins : historyHeuristic) {
@@ -3030,11 +3041,11 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * The SearchStats class tracks performance statistics for individual search threads
-   * during parallel search operations.
+   * The node and cache counts and the limits of one search thread's current search or helper
+   * iteration.
    */
   private static class SearchStats {
-    /** The number of board positions evaluated by this thread. */
+    /** The nodes this thread has entered, main search and quiescence. */
     long boardsEvaluated;
     /** The number of evaluation cache lookups by this thread that found the position. */
     long cacheHits;
@@ -3047,8 +3058,9 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * The LocklessTranspositionTable class implements a transposition table that every search
-   * thread probes and stores into without locking. Each slot is two consecutive words of one
+   * The transposition table, which every search thread probes and stores into without locking. It
+   * holds buckets of two slots, and a position's bucket is chosen by its hash. Each slot is two
+   * consecutive words of one
    * array: a check word and a data word packing the score, move code, depth, node type and age.
    * The check word is the key combined by exclusive or with the data word, so a probe accepts a
    * slot only when both words were written by the same store. A slot left mixed by two threads
@@ -3087,15 +3099,16 @@ public class AlphaBeta implements MoveStrategy {
 
     /** The words of every slot, all zero for an empty slot. */
     private final long[] words;
-    /** The bit mask for indexing into the hash table. */
+    /** The mask reducing a Zobrist hash to a slot index. */
     private final int mask;
-    /** The current age counter for entry replacement decisions. */
+    /** The age stamped on entries stored in the current search, from 1 to {@link #AGE_MASK}. */
     private volatile byte currentAge;
 
     /**
-     * Constructs a new transposition table with the specified size.
+     * Creates an empty table of the largest power of two of slots that fits in the given size,
+     * and prints a line describing it to {@link System#out}.
      *
-     * @param sizeMB The size of the transposition table in megabytes.
+     * @param sizeMB The size of the table in megabytes, at least one.
      */
     public LocklessTranspositionTable(int sizeMB) {
       long bytes = (long) sizeMB * 1024 * 1024;
@@ -3223,7 +3236,9 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     /**
-     * Increments the age counter for entry replacement decisions.
+     * Advances the age stamped on entries stored from now on, which marks every entry stored
+     * before as left by an earlier search. The age runs from 1 to {@link #AGE_MASK} and then
+     * wraps to 1.
      */
     public synchronized void incrementAge() {
       currentAge = (byte) ((currentAge + 1) & AGE_MASK);
@@ -3233,11 +3248,12 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     /**
-     * Retrieves a transposition table entry for the given board hash.
+     * Returns the entry stored for the given position. The score is the one stored, rounded to a
+     * float.
      *
-     * @param zobristHash The Zobrist hash of the board position.
-     * @return A new entry holding the values of the matching slot, or {@code null} if no slot
-     *     matches.
+     * @param zobristHash The Zobrist hash of the position.
+     * @return A new entry holding the values of the slot that holds the position, or
+     *         {@code null} if neither slot of its bucket does or the hash is zero.
      */
     public TranspositionTable.Entry get(long zobristHash) {
       int index = (int) (zobristHash & mask) & ~1;
@@ -3300,7 +3316,7 @@ public class AlphaBeta implements MoveStrategy {
     }
 
     /**
-     * Determines which slot of a bucket a store should be written to. A slot already holding the
+     * Returns the slot of a bucket a store should be written to. A slot already holding the
      * key is taken over any other, so a key occupies at most one slot of its bucket. Otherwise an
      * empty slot is taken, then a slot left by an earlier search, then the shallower slot, an
      * exact entry being kept over a bound of the same depth.
