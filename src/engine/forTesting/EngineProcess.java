@@ -16,20 +16,17 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The EngineProcess class drives one chess engine running as a separate process and speaking the
- * Universal Chess Interface over a pipe. It starts the process, carries out the handshake, sends
- * the commands a self play game needs, and reads the replies. Running each engine as its own
- * process is what lets two builds of this engine, or two entirely different engines, play each
- * other without either one knowing the other exists.
+ * Drives one chess engine running as a separate process and speaking the Universal Chess
+ * Interface over a pipe: it starts the process, carries out the handshake, sends the commands a
+ * self play game needs, and reads the replies. The engine may be any program that speaks the
+ * protocol.
  * <p>
- * Standard output of the process is the protocol channel and is read by a thread of this class
- * into a queue, so that every read can carry a deadline. Standard error is drained by a second
- * thread into a log file, since an engine that writes a stack trace and stops must not be able to
- * block by filling its error pipe. Both threads run as daemons and end when the process ends.
+ * Standard output of the process is read by a daemon thread into a queue, so every read has a
+ * deadline, and standard error is drained by a second daemon thread into a log file. Both threads
+ * end when the process ends.
  * <p>
- * Every failure is reported as a {@link Fault}, including the ones that arrive as an
- * {@link IOException}, so that a caller playing a game has one thing to catch. A faulted process is
- * not usable afterwards and should be closed.
+ * Every failure, including an {@link IOException}, is reported as a {@link Fault}. A faulted
+ * process cannot be used again and should be closed.
  *
  * @author Aaron Ho
  */
@@ -254,8 +251,8 @@ public class EngineProcess implements AutoCloseable {
   }
 
   /**
-   * Asks the process to quit, kills it if it does not, and closes the log file. Does nothing that
-   * can throw, so that it is safe to call while handling a fault.
+   * Asks the process to quit, kills it if it does not, and closes the log file. It throws
+   * nothing, so it may be called while handling a fault.
    */
   @Override
   public void close() {
@@ -278,7 +275,7 @@ public class EngineProcess implements AutoCloseable {
 
   /**
    * Splits an engine command line into its arguments. Whitespace separates arguments except inside
-   * double quotes, which are removed, so that a path holding a space can be given as one argument.
+   * double quotes, which hold one argument together and are removed.
    *
    * @param commandLine The command line to split.
    * @return The arguments the command line holds.
@@ -362,7 +359,7 @@ public class EngineProcess implements AutoCloseable {
 
   /**
    * Describes how the process ended, for a fault message reporting that it stopped answering. The
-   * process is given a moment to exit first, since its output ends before it does.
+   * process is given a moment to exit first.
    *
    * @return The exit status of the process if it has exited, followed by the path of its log file.
    */
@@ -455,7 +452,7 @@ public class EngineProcess implements AutoCloseable {
   }
 
   /**
-   * The Limit record holds what stops one search. A limit names a node count, a move time, or
+   * What stops one search. A limit names a node count, a move time, or
    * both, and a search under both is stopped by whichever is reached first.
    *
    * @param nodes The largest number of nodes the search may visit, or UNLIMITED to hold the
@@ -469,7 +466,7 @@ public class EngineProcess implements AutoCloseable {
     public static final long UNLIMITED = Long.MAX_VALUE;
 
     /**
-     * Constructs a limit naming a node count, a move time, or both.
+     * Creates a limit naming a node count, a move time, or both.
      *
      * @throws IllegalArgumentException If the limit names neither a node count nor a move time.
      */
@@ -515,7 +512,7 @@ public class EngineProcess implements AutoCloseable {
     }
 
     /**
-     * Renders this limit as the fields following a go command, each led by a space.
+     * Returns this limit as the fields following a go command, each led by a space.
      *
      * @return The fields naming this limit.
      */
@@ -532,8 +529,8 @@ public class EngineProcess implements AutoCloseable {
   }
 
   /**
-   * The Reply record holds what one search command returned. At most one of the score and the
-   * distance to mate is held, since a search reports a position as either an evaluation or a mate.
+   * What one search command returned. At most one of the score and the
+   * distance to mate is held.
    *
    * @param move The move the engine chose, in long algebraic notation.
    * @param depth The depth the engine reported its search reached, or {@code null} if it reported
@@ -550,13 +547,12 @@ public class EngineProcess implements AutoCloseable {
   }
 
   /**
-   * The Fault class reports that an engine process failed. A fault names the engine it came from,
-   * so that a caller holding two of them can tell which one failed.
+   * The exception thrown when an engine process fails. Its message names the engine that failed.
    */
   public static class Fault extends RuntimeException {
 
     /**
-     * Constructs a fault naming the engine it came from.
+     * Creates a fault naming the engine it came from.
      *
      * @param name The name of the engine that failed.
      * @param detail What the engine did, written to follow the name.

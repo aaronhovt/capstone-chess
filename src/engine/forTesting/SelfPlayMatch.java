@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The SelfPlayMatch class plays a match between two chess engines running as separate processes
+ * Plays a match between two chess engines running as separate processes
  * and reports the result. It is the arbiter as well as the runner: it holds the only board that
  * counts, decides the outcome, and accepts a move only after resolving it against its own legal
  * moves, so an engine cannot end a game by claiming one.
@@ -30,28 +30,23 @@ import java.util.concurrent.Executors;
  * them before every game, so the transposition table and the heuristic tables an engine holds
  * never carry from one game into the next.
  * <p>
- * Openings are drawn from a shuffle of the book seeded from the command line, since the book is
- * grouped by opening classification and taking its lines in order would play a match out of one
- * corner of it. The same seed draws the same openings, so a match can be repeated.
+ * Openings are drawn from a shuffle of the book seeded from the command line. The same seed draws
+ * the same openings, so a match can be repeated.
  * <p>
  * Both engines are told the position as the standard starting position followed by every move
  * played so far, including the moves of the opening, rather than as a position in
- * Forsyth-Edwards Notation. Replaying the whole game is what gives each engine the repetition
- * history a game actually has, which its own draw detection depends on.
+ * Forsyth-Edwards Notation, so each engine has the game's repetition history.
  * <p>
  * Each engine searches under its own limit, a node count or a move time, which the command line
  * sets for both engines at once or for one engine at a time, or both engines play on a game clock
- * under one time control. A match is played under one kind of limit throughout, since a node
- * count, a move time and a clock do not measure the same thing.
+ * under one time control. A match is played under one kind of limit throughout.
  * <p>
  * Under a time control the arbiter keeps both clocks. The time a search takes, from sending the
  * search command to reading the move, is taken off the clock of the side that moved, and the
  * increment is added once the move is made. A side whose search takes longer than its clock held
  * loses the game on time.
  * <p>
- * Search threads are fixed at one for both engines. A node limit is only a meaningful measure of
- * equal effort while one thread is searching, since helper threads contribute nodes that the limit
- * does not account for.
+ * Search threads are fixed at one for both engines.
  * <p>
  * A game that the engines agree is decided, or agree is level, is adjudicated rather than played
  * out, on the rules {@link Adjudicator} holds. A position that has already ended is judged on the
@@ -60,13 +55,10 @@ import java.util.concurrent.Executors;
  * <p>
  * A match may also be stopped by the sequential test {@link MatchStatistics} holds, which ends it
  * as soon as the games have settled on one of two hypotheses rather than playing every pair asked
- * for. The test is weighed at the end of a pair rather than after a game, since the pair is what
- * balances the colours and a test read between the two games of one pair is read on a match that
- * gave one engine White more often than the other.
+ * for. The test is weighed only at the end of a pair.
  * <p>
- * The arbiter uses the move generation of the build it was compiled from, not that of either
- * engine, so a move generation fault shared by both engines would be invisible here. That is what
- * {@link PerftSuite} covers.
+ * The arbiter judges moves with the move generation of the build it was compiled from, not that
+ * of either engine; {@link PerftSuite} checks that move generation.
  * <p>
  * Every pair that reaches a result is appended to a results file as soon as it ends, after a line
  * recording the settings that decide the games. A match stopped part way, by a crash or by hand,
@@ -287,8 +279,8 @@ public class SelfPlayMatch {
   }
 
   /**
-   * Names how many workers a match is played on. A match is never given more workers than it has
-   * pairs, since a worker with no pair to play would still start two engine processes.
+   * Returns how many workers a match is played on: the concurrency the settings give, but never
+   * more than the match has pairs.
    *
    * @param settings The settings the match is played under.
    * @param lines The openings the match is played from.
@@ -586,7 +578,8 @@ public class SelfPlayMatch {
   }
 
   /**
-   * Decides whether the game has ended in the given position. Conditions are checked in the order
+   * Returns how the game has ended in the given position, if it has. Conditions are checked in the
+   * order
    * checkmate, stalemate, insufficient material, the fifty move rule, then threefold repetition,
    * so that a mate delivered on the fiftieth move is a mate.
    *
@@ -795,8 +788,7 @@ public class SelfPlayMatch {
    * Reports what the games of the match came to and the Elo difference they measure. A match the
    * sequential test stopped reports the test as it stood when it settled, then the ratio over every
    * game counted. The mean time a game took is reported alongside the number of pairs played at
-   * once, since a game played beside others shares the machine with them and is only comparable
-   * with a game timed the same way.
+   * once.
    *
    * @param tally What the games came to.
    * @param pairs The number of pairs the match was to hold.
@@ -1008,7 +1000,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The Outcome enum names how a game ended from White's point of view.
+   * How a game ended from White's point of view.
    */
   public enum Outcome {
 
@@ -1026,7 +1018,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The Result record holds how one game ended.
+   * How one game ended.
    *
    * @param outcome How the game ended from White's point of view.
    * @param reason Why the game ended.
@@ -1039,14 +1031,14 @@ public class SelfPlayMatch {
                        boolean lostOnTime) {
 
     /**
-     * Constructs a result holding a copy of the moves given.
+     * Creates a result holding a copy of the moves given.
      */
     public Result {
       moves = List.copyOf(moves);
     }
 
     /**
-     * Constructs a result for a game that was not lost on time.
+     * Creates a result for a game that was not lost on time.
      *
      * @param outcome How the game ended from White's point of view.
      * @param reason Why the game ended.
@@ -1060,7 +1052,7 @@ public class SelfPlayMatch {
     }
 
     /**
-     * Constructs a result for a game that ended on the board.
+     * Creates a result for a game that ended on the board.
      *
      * @param outcome How the game ended from White's point of view.
      * @param reason Why the game ended.
@@ -1072,7 +1064,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The Tally record holds what the games of a match came to.
+   * What the games of a match came to.
    *
    * @param engineAWins The games engine A won.
    * @param engineBWins The games engine B won.
@@ -1095,7 +1087,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The PairResult record holds what the games of one pair came to and the lines reporting them.
+   * What the games of one pair came to and the lines reporting them.
    *
    * @param engineAWins The games engine A won.
    * @param engineBWins The games engine B won.
@@ -1117,7 +1109,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The SearchTotals class holds the depths a set of searches by one engine reached. A search
+   * The depths a set of searches by one engine reached. A search
    * reporting no depth is counted and left out of the depth, so a mean depth is a mean over the
    * searches that reported one.
    */
@@ -1185,7 +1177,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The Accumulator class holds what the pairs played so far have come to.
+   * What the pairs played so far have come to.
    */
   private static final class Accumulator {
 
@@ -1272,7 +1264,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The Coordinator class hands pairs out to the workers of a match and holds what they came to.
+   * Hands pairs out to the workers of a match and holds what they came to.
    * Every method is synchronised, so a pair is reported and counted as one step and the lines of
    * two pairs never interleave.
    */
@@ -1303,7 +1295,7 @@ public class SelfPlayMatch {
     private boolean stopped;
 
     /**
-     * Constructs a coordinator over the pairs of a match, starting from the pairs the results file
+     * Creates a coordinator over the pairs of a match, starting from the pairs the results file
      * already records. A match whose recorded games have already settled the sequential test hands
      * out no pair.
      *
@@ -1405,7 +1397,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The ResultsFile class records the pairs of a match in a file as they finish, and reads a file
+   * Records the pairs of a match in a file as they finish, and reads a file
    * back to resume the match it records. The file holds a title line, a line naming the settings
    * that decide the games, and one line for each finished pair. A line left incomplete by a crash
    * is passed over when the file is read.
@@ -1425,7 +1417,7 @@ public class SelfPlayMatch {
     private final boolean[] finished;
 
     /**
-     * Constructs a results file that has been opened for writing.
+     * Creates a results file that has been opened for writing.
      *
      * @param path The file.
      * @param writer The writer each finished pair is appended through.
@@ -1703,7 +1695,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The BookLine record pairs an opening with the place it was read from in the book.
+   * Pairs an opening with the place it was read from in the book.
    *
    * @param index The position of the opening in the book, or minus one for the standard starting
    *              position.
@@ -1713,7 +1705,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The TimeControl record holds the game clock both engines play on: a base time each side
+   * The game clock both engines play on: a base time each side
    * starts with and an increment added to a side's clock after each of its moves.
    *
    * @param baseMillis The time each side starts the game with, in milliseconds.
@@ -1774,7 +1766,7 @@ public class SelfPlayMatch {
   }
 
   /**
-   * The Settings record holds what a match is played under.
+   * What a match is played under.
    *
    * @param engineACommand The command line starting the first engine.
    * @param engineBCommand The command line starting the second engine.

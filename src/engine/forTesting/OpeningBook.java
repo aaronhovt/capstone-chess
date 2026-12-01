@@ -15,23 +15,20 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * The OpeningBook class reads the opening book used to start self play games and replays its lines
- * on a board. A book line is a sequence of moves from the standard starting position rather than a
- * position in Forsyth-Edwards Notation, so replaying it leaves a board carrying the same first move
- * status, castled status, repetition counts, and ply count that a game reaching the position would
- * carry. Loading the same position through {@link FenParser} cannot reproduce all of that, since
- * Forsyth-Edwards Notation does not record whether a knight, bishop, or queen has moved.
+ * Reads the opening book that self play games start from, and replays its lines on a board. A
+ * book line is a sequence of moves from the standard starting position, so replaying it gives the
+ * board the first move status, castled status, repetition history and ply count a game reaching
+ * the position would have, which a position read through {@link FenParser} does not fully have.
  * <p>
  * Each book line holds the moves in long algebraic notation, the ECO code, and the opening name,
- * separated by tabs. Blank lines and lines beginning with a hash are ignored, which is how the book
- * carries its provenance. Moves are resolved against the board they are played on rather than
- * parsed, so the notation this class accepts is exactly the notation
+ * separated by tabs. Blank lines and lines beginning with a hash are ignored. Moves are resolved
+ * against the board they are played on, so the notation accepted is exactly the notation
  * {@link Perft#longAlgebraicNotation(Move, Board)} produces.
  * <p>
  * Run from the command line, this class verifies a book: every line must replay legally from the
- * standard starting position, leave White to move in a position that is neither check nor terminal,
- * and reach a position no other line reaches. This class is designed as a non-instantiable utility
- * class with static methods.
+ * standard starting position, leave White to move in a position that is neither check nor
+ * terminal, and reach a position no other line reaches. It exits with status 1 if any line
+ * fails.
  *
  * @author Aaron Ho
  */
@@ -139,10 +136,8 @@ public class OpeningBook {
   }
 
   /**
-   * Finds the legal move the given long algebraic notation names in the given position. Each legal
-   * move is applied and reversed so that its notation can be read from the position it produces,
-   * which is what distinguishes the promotion variants of one move from each other. The board is
-   * restored before this method returns.
+   * Returns the legal move the given long algebraic notation names in the given position. Each
+   * legal move is made and unmade to read its notation, and the board is left as it was.
    *
    * @param board The position the move is played from.
    * @param notation The long algebraic notation naming the move.
@@ -259,7 +254,7 @@ public class OpeningBook {
   }
 
   /**
-   * The Opening record pairs the moves of one book line with the ECO code and name recorded
+   * Pairs the moves of one book line with the ECO code and name recorded
    * against it.
    *
    * @param moves The moves of the opening, in long algebraic notation.
@@ -269,7 +264,7 @@ public class OpeningBook {
   public record Opening(List<String> moves, String eco, String name) {
 
     /**
-     * Constructs an opening, holding its moves in a list that cannot be modified afterwards.
+     * Creates an opening, holding its moves in a list that cannot be modified afterwards.
      *
      * @param moves The moves of the opening, in long algebraic notation.
      * @param eco The ECO code of the opening.

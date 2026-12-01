@@ -22,29 +22,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * The TacticalSuite class runs the engine's search against positions whose winning move and
- * expected score are known and reports whether the engine produced both. This tests the
- * evaluation, move ordering, and pruning layers that a perft cannot reach, since a perft counts
- * nodes and is blind to which move is picked. A position is solved only when the engine both
- * chooses an accepted move and returns a score the position accepts, so a search that finds the
- * mate but reports the wrong distance to it fails.
+ * Runs the search on positions whose winning move and expected score are known, and reports
+ * whether the engine produced both. A position is solved only when the engine chooses an accepted
+ * move and returns a score the position accepts, so a search that finds the mate but reports the
+ * wrong distance to it fails.
  * <p>
- * A position may record moves to replay onto the board before the search begins, which is how a
- * position whose result depends on the moves that preceded it, such as a repetition, is expressed.
+ * A position may record moves to replay onto the board before the search, for a position whose
+ * result depends on the moves that led to it, such as a repetition.
  * <p>
- * Each position is searched to a fixed depth rather than for a fixed time, so a run does not depend
- * on how fast the host is. Every position is searched by a freshly constructed engine that is shut
- * down once the position is finished, because the transposition table, evaluation cache, history
- * heuristic, and countermove table all survive a search and would otherwise make a result depend on
- * the order the positions are listed in.
+ * Each position is searched to a fixed depth by a new single-threaded engine, which is shut down
+ * once the position is finished, so a position's result depends neither on the host's speed nor
+ * on the positions searched before it. Positions are searched on several worker threads at once,
+ * and a run reports the same result for every position whatever order the workers finish in.
  * <p>
- * Positions are searched on several worker threads at once, each running a single-threaded engine.
- * Nothing is shared between those engines, so a run reports the same result for every position
- * whatever order the workers happen to finish in. The engines themselves are single-threaded
- * because a parallel search reaches different results on different runs of the same position.
- * <p>
- * This class is designed to be run from the command line and its entry point returns a non-zero
- * exit status when any position is failed.
+ * Run from the command line, it exits with status 1 when any position fails.
  *
  * @author Aaron Ho
  */
@@ -55,8 +46,8 @@ public class TacticalSuite {
   private static final int TABLE_SIZE_MB = 64;
 
   /**
-   * The number of search threads given to each engine. This is one so that a run is reproducible:
-   * a parallel search reaches different results on different runs of the same position.
+   * The number of search threads given to each engine, one so that a position gives the same
+   * result on every run.
    */
   private static final int SEARCH_THREADS = 1;
 
@@ -106,10 +97,8 @@ public class TacticalSuite {
 
   /**
    * The positions the suite tests, each paired with the moves that win and the depth to search to.
-   * The depth recorded against a position keeps its tactic inside the search horizon with a margin
-   * and is deep enough for the engine to return the position's expected score, not merely its
-   * expected move. The shallowest depth that solves a position is not used, because the move a
-   * search returns is not monotonic in depth.
+   * The depth recorded against a position is deep enough for the engine to return the position's
+   * expected score as well as its expected move, and is not the shallowest depth that solves it.
    */
   private static final List<TacticalPosition> STANDARD_POSITIONS = List.of(
           new TacticalPosition("Back rank mate", Category.MATE,
@@ -300,8 +289,8 @@ public class TacticalSuite {
   }
 
   /**
-   * Searches every selected position and prints a report of the results. Overriding the depth
-   * downwards is expected to fail positions whose tactic no longer fits inside the horizon.
+   * Searches every selected position and prints a report of the results. A depth override below a
+   * position's recorded depth may fail it.
    * Results are reported grouped by category, and in list order within a category, however the
    * workers are scheduled. A verbose run uses a single worker so the engine's output stays
    * readable.
@@ -433,10 +422,8 @@ public class TacticalSuite {
   /**
    * Searches a single position and builds a report of whether the engine chose a move the position
    * accepts and returned a score the position accepts. Any moves the position records are replayed
-   * onto the board before the search, so that the search sees the history they leave behind. The score is reported from the point of
-   * view of the side to move rather than from White's. Nothing is printed from here, so that
-   * reports can be shown in the order the positions are listed in rather than the order the
-   * workers finish in.
+   * onto the board before the search. The score is reported from the point of view of the side to
+   * move. Nothing is printed here; the caller prints the reports in list order.
    *
    * @param position The position to search.
    * @param depthOverride The depth to search to, or zero to use the position's recorded depth.
@@ -513,9 +500,8 @@ public class TacticalSuite {
   }
 
   /**
-   * Renders the move the engine chose in long algebraic notation. The move is applied to the board
-   * to name a promotion after the piece left on the destination square, and the board is restored
-   * before this method returns.
+   * Returns the move the engine chose in long algebraic notation. The move is made and unmade to
+   * name a promotion, and the board is left as it was.
    *
    * @param board The position the move was chosen in.
    * @param move The move the engine chose, which may be a null move.
@@ -563,7 +549,7 @@ public class TacticalSuite {
   }
 
   /**
-   * The PositionOutcome record pairs the result of a position's search with the report to print
+   * Pairs the result of a position's search with the report to print
    * for it.
    *
    * @param solved Whether the engine chose a move and returned a score the position accepts.
@@ -573,7 +559,7 @@ public class TacticalSuite {
   private record PositionOutcome(boolean solved, long nodes, String report) { }
 
   /**
-   * The ScoreBand record holds the range of root scores a position accepts, from the point of view
+   * The range of root scores a position accepts, from the point of view
    * of the side to move rather than from White's.
    *
    * @param minimum The lowest score the position accepts.
@@ -627,7 +613,7 @@ public class TacticalSuite {
   }
 
   /**
-   * The TacticalPosition record pairs a position with the moves that solve it and the depth to
+   * Pairs a position with the moves that solve it and the depth to
    * search it to. More than one move is accepted only where a position genuinely has more than one
    * winning move.
    *
@@ -646,7 +632,7 @@ public class TacticalSuite {
                                  ScoreBand expectedScore, List<String> acceptedMoves) {
 
     /**
-     * Constructs a position with no moves to replay, whose accepted moves are given one after
+     * Creates a position with no moves to replay, whose accepted moves are given one after
      * another.
      *
      * @param name The tactic the position illustrates.
@@ -664,7 +650,7 @@ public class TacticalSuite {
     }
 
     /**
-     * Constructs a position with moves to replay before the search, whose accepted moves are given
+     * Creates a position with moves to replay before the search, whose accepted moves are given
      * one after another.
      *
      * @param name The tactic the position illustrates.

@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The TrainingDataRun class plays node-limited self-play games and writes the positions searched
+ * Plays node-limited self-play games and writes the positions searched
  * in them, with the search score and the game result, as training data for an evaluation network.
  * <p>
  * Each game starts from a book opening, drawn from a shuffle of the book seeded from the

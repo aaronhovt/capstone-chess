@@ -8,24 +8,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The PerftSuite class runs the engine's move generation against published reference node counts.
- * It holds a set of positions whose leaf node counts are known and independently verified, walks the
- * legal move tree of each position to a requested depth, and reports whether the counts produced by
- * this engine match. The positions are the standard debugging set: the initial position, which
- * exercises ordinary movement, and six positions chosen by the wider chess programming community
- * because each one isolates rules that engines commonly implement incorrectly, including castling
- * through attacked squares, en passant captures that expose the king, and underpromotion.
+ * Checks move generation against published perft counts for seven positions: the starting
+ * position and the six standard test positions that exercise castling through attacked squares,
+ * en passant captures that expose the king, underpromotion and other rules engines commonly get
+ * wrong. A failing count is followed by a divide of the position, the count under each root move.
  * <p>
- * A failing count is reported alongside a divide breakdown, which lists the node count contributed
- * by each move at the root so the faulty branch can be found by comparing against a reference engine.
- * The suite can also verify that the incrementally updated Zobrist hash carried by each board agrees
- * with a hash recalculated from scratch, since a hash that drifts corrupts transposition table
- * lookups without changing any node count. Alongside that it can verify the board copy and null move
- * round trips, which likewise change no node count and so would otherwise go unchecked by a perft,
- * the round trip of every position through {@link FenWriter} and {@link FenParser}, and the
- * evaluation network accumulators the board keeps from move to move.
- * This class is designed to be run from the command line and its entry point returns a non-zero exit
- * status when any check fails.
+ * It can also check, at every node to a small depth, the incrementally updated Zobrist hash
+ * against one computed from scratch, the board copy and null move round trips, the round trip of
+ * each position through {@link FenWriter} and {@link FenParser}, and the evaluation network
+ * accumulators the board keeps. Run from the command line, it exits with status 1 when any check
+ * fails.
  *
  * @author Aaron Ho
  */
@@ -35,16 +27,16 @@ public class PerftSuite {
   /** The depth every position is tested to when no depth is requested on the command line. */
   private static final int DEFAULT_MAX_DEPTH = 4;
 
-  /** The depth the Zobrist consistency walk is limited to, since it recalculates a hash at every node. */
+  /** The depth the Zobrist consistency walk is limited to. */
   private static final int HASH_VERIFICATION_DEPTH = 3;
 
-  /** The depth the mutation round trip walk is limited to, since it copies a board at every node. */
+  /** The depth the mutation round trip walk is limited to. */
   private static final int MUTATION_VERIFICATION_DEPTH = 3;
 
-  /** The depth the FEN round trip walk is limited to, since it parses a board at every node. */
+  /** The depth the FEN round trip walk is limited to. */
   private static final int FEN_VERIFICATION_DEPTH = 3;
 
-  /** The depth the network accumulator walk is limited to, since it recomputes them at every node. */
+  /** The depth the network accumulator walk is limited to. */
   private static final int NETWORK_VERIFICATION_DEPTH = 3;
 
   /** The command line flag requesting a Zobrist consistency walk alongside the node counts. */
@@ -78,9 +70,8 @@ public class PerftSuite {
   private static final double NANOSECONDS_PER_SECOND = 1_000_000_000.0;
 
   /**
-   * The reference positions the suite tests, each paired with its published node counts.
-   * The counts are those given by the chess programming community's perft results table, which have
-   * been confirmed independently by several engines, and they are listed from depth one upward.
+   * The reference positions the suite tests, each paired with its published node counts from depth
+   * one upward.
    */
   private static final List<PerftPosition> STANDARD_POSITIONS = List.of(
           new PerftPosition("Initial Position",
@@ -160,8 +151,8 @@ public class PerftSuite {
   }
 
   /**
-   * Tests every reference position up to the requested depth without the mutation round trip walk.
-   * This form is preserved so that callers written before that walk existed continue to work.
+   * Tests every reference position up to the requested depth without the mutation round trip walk,
+   * as {@link #run(int, boolean, boolean)} does with that walk turned off.
    *
    * @param maxDepth The greatest depth to test, limited per position by the depths with known counts.
    * @param verifyHashes Whether to walk each position checking Zobrist hash consistency.
@@ -173,8 +164,7 @@ public class PerftSuite {
 
   /**
    * Tests every reference position up to the requested depth and prints a report of the results.
-   * A position is abandoned as soon as one of its depths fails, because a fault that changes the
-   * count at one depth changes it at every greater depth and the deeper walks are far more expensive.
+   * A position is abandoned as soon as one of its depths fails.
    *
    * @param maxDepth The greatest depth to test, limited per position by the depths with known counts.
    * @param verifyHashes Whether to walk each position checking Zobrist hash consistency.
@@ -239,11 +229,8 @@ public class PerftSuite {
   /**
    * Tests a single reference position up to the requested depth and prints its results.
    * Each depth reports the expected count, the count this engine produced, the elapsed time, and
-   * the resulting node rate, which doubles as a rough measure of move generation throughput.
-   * <p>
-   * A failing mutation, FEN or network check is counted as a failure but does not abandon the
-   * position, since it says nothing about whether the node counts are right and both answers are
-   * worth having in one report.
+   * the node rate. A failing mutation, FEN or network check is counted as a failure but does not
+   * abandon the position.
    *
    * @param position The reference position to test.
    * @param maxDepth The greatest depth to test, limited by the depths with known counts.
@@ -391,9 +378,8 @@ public class PerftSuite {
   }
 
   /**
-   * Prints the node count contributed by each legal move available in the given position.
-   * The listing is the standard divide output and is intended to be compared move by move against a
-   * reference engine, since the move whose subtotal differs identifies the branch containing the fault.
+   * Prints the node count under each legal move of the given position, the divide output a
+   * reference engine prints for comparison.
    *
    * @param board The position whose root moves are to be broken down.
    * @param depth The depth at which to break the position down.
@@ -489,7 +475,7 @@ public class PerftSuite {
   }
 
   /**
-   * The PerftPosition record pairs a reference position with the node counts it is known to produce.
+   * Pairs a reference position with the node counts it is known to produce.
    * The counts are listed from depth one upward, so the entry at index zero is the number of legal
    * moves available in the position itself.
    *
@@ -525,7 +511,7 @@ public class PerftSuite {
   }
 
   /**
-   * The PositionOutcome record reports how many checks a position ran and how many of them failed.
+   * How many checks a position ran and how many of them failed.
    * A position is abandoned after its first node count failure, so a failing position reports fewer
    * checks run than the requested depth would otherwise imply.
    *

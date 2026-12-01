@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The MatchStatistics record measures what a match came to. It holds the games one side won, lost,
+ * Measures what a match came to. It holds the games one side won, lost,
  * and drew, and turns them into a score rate, an Elo difference, a confidence interval, and the
  * likelihood that the side is the stronger of the two.
  * <p>
@@ -31,6 +31,10 @@ import java.util.List;
  * is the one the match itself measures, so it is an approximation of the ratio rather than the
  * ratio of the trinomial the games really come from. It is stated in {@link SequentialTest} and
  * read through {@link #logLikelihoodRatio} and {@link #conclude}.
+ *
+ * @param wins The games the side won.
+ * @param losses The games the side lost.
+ * @param draws The games drawn.
  *
  * @author Aaron Ho
  */
@@ -59,7 +63,7 @@ public record MatchStatistics(int wins, int losses, int draws) {
   private static final String UNBOUNDED = "unbounded";
 
   /**
-   * Constructs the statistics of a match.
+   * Creates the statistics of a match.
    *
    * @throws IllegalArgumentException If any count is negative or the match holds no games.
    */
@@ -178,13 +182,12 @@ public record MatchStatistics(int wins, int losses, int draws) {
   }
 
   /**
-   * The log likelihood ratio of the alternative hypothesis against the null hypothesis, taken
-   * under a normal model whose variance is the one the match measures. A positive ratio favours
-   * the alternative.
+   * Returns the log likelihood ratio of the alternative hypothesis against the null hypothesis,
+   * taken under a normal model whose variance is the one the match measures. A positive ratio
+   * favours the alternative.
    *
    * @param test The hypotheses the ratio is taken between.
-   * @return The ratio, which is zero for a match whose games all ended the same way, since such a
-   *         match has no variance to take it against.
+   * @return The ratio, which is zero for a match whose games all ended the same way.
    */
   public double logLikelihoodRatio(final SequentialTest test) {
     final double variance = variance();
@@ -354,7 +357,7 @@ public record MatchStatistics(int wins, int losses, int draws) {
   }
 
   /**
-   * The Conclusion enum names what a sequential test has settled on.
+   * What a sequential test has settled on.
    */
   public enum Conclusion {
 
@@ -369,7 +372,7 @@ public record MatchStatistics(int wins, int losses, int draws) {
   }
 
   /**
-   * The SequentialTest record holds the hypotheses a match is weighed between and the error rates
+   * The hypotheses a match is weighed between and the error rates
    * the bounds of the test are taken from.
    * <p>
    * The null hypothesis is that the side gains the null Elo, and the alternative is that it gains
@@ -387,7 +390,7 @@ public record MatchStatistics(int wins, int losses, int draws) {
                                double falseNegativeRate) {
 
     /**
-     * Constructs a sequential test.
+     * Creates a sequential test.
      *
      * @throws IllegalArgumentException If either hypothesis is not a number, if the alternative
      *                                  does not hold a larger Elo difference than the null, or if
