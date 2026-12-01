@@ -3,10 +3,11 @@ package engine.forPlayer.forAI;
 import java.io.PrintWriter;
 
 /**
- * The SearchStatistics class counts what the search does: where its nodes go, how often each
- * pruning and reduction fires, how well its moves are ordered, and how its iterations and
- * aspiration windows behave. Each search thread counts into its own set of counters, which the
- * caller collects with {@link #takeCurrent()} and merges with {@link #addTo(SearchStatistics)}.
+ * Counts what the search does: where its nodes go, how often each pruning and reduction fires,
+ * how well its moves are ordered, and how its iterations and aspiration windows behave. Each
+ * thread counts into its own set of counters, which the caller collects with
+ * {@link #takeCurrent()} on that thread, merges with {@link #addTo(SearchStatistics)}, and writes
+ * with {@link #report}. A set of counters is not safe for use by more than one thread.
  * <p>
  * Nothing is counted unless the system property {@value #PROPERTY} is set to {@code true} before
  * {@link AlphaBeta} is first used, since the search reads it once when that class is loaded.
@@ -45,7 +46,10 @@ public final class SearchStatistics {
   private static final String[] CUT_CLASS_NAMES =
           {"table move", "good capture", "killer", "countermove", "other quiet", "bad capture"};
 
-  /** The number of move numbers the cutoff histogram tells apart; later moves share its last entry. */
+  /**
+   * The number of move numbers the cutoff histogram tells apart; later moves share its last
+   * entry.
+   */
   private static final int CUT_MOVE_NUMBERS = 12;
 
   /** The fail-soft gap kind of a main search node that failed high on a move. */
@@ -77,86 +81,202 @@ public final class SearchStatistics {
   private static final ThreadLocal<SearchStatistics> CURRENT =
           ThreadLocal.withInitial(SearchStatistics::new);
 
-  // Searches and iterations.
+  /** The finished searches. */
   private long searches;
+
+  /** The sum over the finished searches of the depth of the deepest iteration each finished. */
   private long completedDepthSum;
+
+  /** The milliseconds the finished searches took. */
   private long searchMillis;
+
+  /** The nodes the finished searches reported searching on their own thread. */
   private long searchNodes;
+
+  /** The nodes of the finished iterations, by depth bucket. */
   private final long[] iterationNodes = new long[DEPTH_BUCKETS];
+
+  /** The finished iterations, by depth bucket. */
   private final long[] iterations = new long[DEPTH_BUCKETS];
+
+  /** The nodes of the iterations a limit stopped. */
   private long stoppedIterationNodes;
 
-  // Aspiration windows.
+  /** The iterations searched with an aspiration window. */
   private long aspirationIterations;
+
+  /** The aspiration attempts whose root score fell to or below the window. */
   private long aspirationFailLow;
+
+  /** The aspiration attempts whose root score rose to or above the window. */
   private long aspirationFailHigh;
+
+  /** The iterations searched again with no window after their aspiration attempts failed. */
   private long aspirationFullWindow;
+
+  /** The nodes of every aspiration attempt. */
   private long aspirationNodes;
+
+  /** The nodes of the aspiration attempts that failed. */
   private long aspirationFailedNodes;
 
-  // Node entries.
+  /** The main search nodes entered. */
   private long negamaxNodes;
+
+  /** The main search nodes entered, by the depth bucket of their remaining depth. */
   private final long[] negamaxByDepth = new long[DEPTH_BUCKETS];
+
+  /** The quiescence nodes entered. */
   private long quiescenceNodes;
 
-  // Main search pruning and reductions.
+  /** The main search nodes cut off by their transposition table entry. */
   private long tableCutoffs;
+
+  /** The main search nodes razored into quiescence. */
   private long razored;
+
+  /** The main search nodes pruned by reverse futility. */
   private long reverseFutility;
+
+  /** The null moves searched. */
   private long nullMovesTried;
+
+  /** The nodes cut off by their null move. */
   private long nullMoveCutoffs;
+
+  /** The null move cutoffs checked by a verification search. */
   private long verifications;
+
+  /** The verification searches that did not confirm their cutoff. */
   private long verificationsOverturned;
+
+  /** The legal moves ProbCut searched. */
   private long probCutsTried;
+
+  /** The nodes cut off by ProbCut. */
   private long probCutCutoffs;
+
+  /** The nodes searched one ply shallower for having no transposition table move. */
   private long internalReductions;
+
+  /** The tests of whether a table move is singular. */
   private long singularTests;
+
+  /** The singular tests that found the table move singular. */
   private long singularMoves;
+
+  /** The singular tests whose node failed high instead. */
   private long multiCuts;
+
+  /** The table moves searched one ply shallower after their singular test. */
   private long negativeExtensions;
+
+  /** The nodes the singular tests searched. */
   private long singularTestNodes;
+
+  /** The tests of whether a singular table move is searched two plies deeper. */
   private long doubleExtensionTests;
+
+  /** The double extension tests that extended the move two plies. */
   private long doubleExtensions;
+
+  /** The nodes the double extension tests searched. */
   private long doubleExtensionTestNodes;
+
+  /** The late moves reduced one ply more because their node's quiet table move was singular. */
   private long singularReductionsIncreased;
+
+  /** The zero-window nodes that reached their moves, by depth bucket. */
   private final long[] zeroWindowAtMoves = new long[DEPTH_BUCKETS];
+
+  /** The zero-window nodes that reached their moves with no table move, by depth bucket. */
   private final long[] zeroWindowWithoutTableMove = new long[DEPTH_BUCKETS];
+
+  /** The open-window nodes that reached their moves, by depth bucket. */
   private final long[] openWindowAtMoves = new long[DEPTH_BUCKETS];
+
+  /** The open-window nodes that reached their moves with no table move, by depth bucket. */
   private final long[] openWindowWithoutTableMove = new long[DEPTH_BUCKETS];
+
+  /** The captures skipped for losing material in the static exchange. */
   private long exchangeSkips;
+
+  /** The quiet moves skipped for losing material in the static exchange on their square. */
   private long quietExchangeSkips;
+
+  /** The quiet moves skipped by late move pruning. */
   private long lateMoveSkips;
+
+  /** The quiet moves skipped by futility pruning. */
   private long futileMoveSkips;
+
+  /** The main search moves made and unmade for leaving their own king in check. */
   private long illegalMoves;
 
-  // Searches of moves.
+  /** The moves searched against a zero window after the first move of their node. */
   private long zeroWindowSearches;
+
+  /** The zero-window searches that were reduced. */
   private long reducedSearches;
+
+  /** The reduced searches searched again at their unreduced depth. */
   private long reductionReSearches;
+
+  /** The zero-window searches searched again with their node's full window. */
   private long windowReSearches;
 
-  // Node outcomes and ordering.
+  /** The main search nodes that failed high. */
   private long failHigh;
+
+  /** The main search nodes that searched their moves and failed low. */
   private long failLow;
+
+  /** The main search nodes that searched their moves and returned a score inside their window. */
   private long exact;
+
+  /** The legal moves searched by the nodes that failed low. */
   private long movesSearchedAtFailLow;
+
+  /** The nodes that failed high, by depth bucket. */
   private final long[] failHighByDepth = new long[DEPTH_BUCKETS];
+
+  /** The nodes that failed high on their first legal move, by depth bucket. */
   private final long[] firstMoveCutoffsByDepth = new long[DEPTH_BUCKETS];
+
+  /** The nodes that failed high, by the number of legal moves searched before the move that did. */
   private final long[] cutoffsByMoveNumber = new long[CUT_MOVE_NUMBERS];
+
+  /** The nodes that failed high, by the cutoff class of the move that did. */
   private final long[] cutoffsByClass = new long[CUT_CLASS_NAMES.length];
 
-  // Distance of fail-soft scores beyond the bound they failed against.
+  /** The fail-soft gaps, by gap kind and then by gap bucket. */
   private final long[][] gapCounts = new long[GAP_KIND_NAMES.length][GAP_BUCKETS];
+
+  /** The sum of the fail-soft gaps without a mate score, by gap kind. */
   private final double[] gapSums = new double[GAP_KIND_NAMES.length];
 
-  // Quiescence.
+  /** The quiescence nodes cut off by their transposition table entry. */
   private long quiescenceTableCutoffs;
+
+  /** The quiescence nodes in check, handed to the main search. */
   private long quiescenceInCheck;
+
+  /** The quiescence nodes cut off by their static evaluation. */
   private long standPatCutoffs;
+
+  /** The quiescence moves made and unmade for leaving their own king in check. */
   private long capturesIllegal;
+
+  /** The quiescence moves made and unmade for losing material in the static exchange. */
   private long capturesExchangePruned;
+
+  /** The quiescence moves made and unmade by delta pruning. */
   private long capturesDeltaPruned;
+
+  /** The quiescence moves searched. */
   private long capturesSearched;
+
+  /** The quiescence nodes cut off by a move. */
   private long captureCutoffs;
 
   /**

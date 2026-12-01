@@ -4,27 +4,20 @@ import engine.forBoard.Board;
 import engine.forBoard.Move;
 
 /**
- * The MoveStrategy interface defines a contract for AI move selection algorithms used in chess gameplay.
- * Implementations of this interface represent different strategies that AI players can use to determine
- * the best move in a given board position. This interface follows the Strategy pattern, allowing
- * different AI algorithms to be plugged in interchangeably without modifying the client code.
- * <p>
- * Common implementations include minimax, alpha-beta pruning, Monte Carlo Tree Search, and other
- * chess engine algorithms. Each strategy implementation is responsible for analyzing the board
- * position and returning what it considers to be the optimal move for the current player.
+ * A way of choosing the move the side to move plays. {@link AlphaBeta} is the only
+ * implementation.
  *
  * @author Aaron Ho
  */
 public interface MoveStrategy {
 
   /**
-   * Executes the move selection algorithm on the given board position and returns the best move
-   * found according to this strategy's evaluation criteria. The implementation should analyze
-   * the current board state, consider legal moves available to the current player, and apply
-   * its specific algorithm to determine the optimal choice.
+   * Returns the move this strategy chooses for the side to move. The board is left in the
+   * position it was given in.
    *
-   * @param board The current chess board position to analyze for move selection.
-   * @return The best move determined by this strategy, or a null move if no valid moves are available.
+   * @param board The board.
+   * @return The chosen move, a legal move of the side to move, or the null move if that side has
+   *         no legal move.
    */
   Move execute(Board board);
 }

@@ -8,30 +8,24 @@ import engine.forBoard.MoveCode;
 import engine.forPiece.Piece;
 
 /**
- * The StaticExchangeEvaluator class implements Static Exchange Evaluation (SEE) for accurate assessment
- * of capture sequences in chess positions. SEE recursively evaluates the best possible outcome of a
- * capture sequence for each side, providing critical information for move ordering and pruning decisions
- * in search algorithms. This evaluation helps distinguish between profitable and unprofitable exchanges.
+ * Static exchange evaluation: the material a sequence of captures on one square wins or loses,
+ * when each side captures with its least valuable piece and either side may stop when going on
+ * would lose material. Only the pieces bearing on the square are considered, including sliders
+ * that bear on it once a piece in front of them has captured. Pins, checks and promotions are not.
  * <p>
- * The class follows the singleton pattern to ensure consistent evaluation across the chess engine.
- * It uses the evaluation network's piece values and considers factors such as piece defense and
- * attack sequences to determine the material outcome of captures.
- * <p>
- * The attackers are read from the board's bitboards through {@link AttackDetector}, which
- * disregards whatever occupies the target square, so pieces defending it are found as well as
- * pieces that could capture on it.
+ * Piece values are {@link #SEE_PIECE_VALUES}, in the evaluation network's centipawns. The
+ * evaluator holds no state, so the one instance {@link #get()} returns is shared by every thread.
  *
  * @author Aaron Ho
  */
 public class StaticExchangeEvaluator {
 
-  /** The singleton instance of the StaticExchangeEvaluator for global access. */
+  /** The only instance. */
   private static final StaticExchangeEvaluator INSTANCE = new StaticExchangeEvaluator();
 
   /**
-   * The piece values used for SEE calculations, indexed by piece type ordinal. Each is the
-   * evaluation network's average value of the piece, in its centipawns. The king's value exceeds
-   * any exchange.
+   * The piece values, indexed by piece type ordinal. Each is the evaluation network's average
+   * value of the piece, in its centipawns. The king's value exceeds any exchange.
    */
   private static final int[] SEE_PIECE_VALUES = {
           230,
@@ -42,32 +36,31 @@ public class StaticExchangeEvaluator {
           20000
   };
 
-  /** The piece types in ascending order of SEE value. */
+  /** The piece types in ascending order of value. */
   private static final Piece.PieceType[] TYPES_BY_VALUE = Piece.PieceType.values();
 
   /**
-   * Constructs a new StaticExchangeEvaluator instance.
-   * Private constructor enforces the singleton pattern.
+   * Creates the only instance.
    */
   private StaticExchangeEvaluator() {}
 
   /**
-   * Returns the singleton instance of the StaticExchangeEvaluator.
+   * Returns the evaluator, which every caller and thread shares.
    *
-   * @return The singleton StaticExchangeEvaluator instance.
+   * @return The evaluator.
    */
   public static StaticExchangeEvaluator get() {
     return INSTANCE;
   }
 
   /**
-   * Evaluates the material gain or loss from a capture move using static exchange evaluation.
-   * The method simulates the optimal capture sequence for both sides and returns the expected
-   * material outcome. Non-capture moves return a value of zero.
+   * Returns the material the exchange opened by the given capture wins for the side making it. A
+   * move that does not capture returns zero, and an en passant capture returns a pawn's value
+   * without looking at recaptures.
    *
-   * @param board The current chess board state.
-   * @param move The capture move to evaluate.
-   * @return The estimated material gain or loss, positive values favor the side making the initial capture.
+   * @param board The board, standing in the position the move is made from.
+   * @param move A move of the side to move.
+   * @return The material outcome, positive when the capture wins material.
    */
   public int evaluate(final Board board, final Move move) {
     if (!move.isAttack()) {
@@ -89,12 +82,11 @@ public class StaticExchangeEvaluator {
   }
 
   /**
-   * Evaluates the material gain or loss from a packed capture move, giving the value
-   * {@link #evaluate(Board, Move)} gives for the equal move. Non-capture moves return zero.
+   * Returns the value {@link #evaluate(Board, Move)} gives for the equal move.
    *
-   * @param board The current chess board state.
-   * @param move The packed capture move to evaluate, for the side to move.
-   * @return The estimated material gain or loss, positive values favor the side making the initial capture.
+   * @param board The board, standing in the position the move is made from.
+   * @param move A packed move of the side to move.
+   * @return The material outcome, positive when the capture wins material.
    */
   public int evaluate(final Board board, final int move) {
     if (!MoveCode.isCapture(move)) {
@@ -113,13 +105,12 @@ public class StaticExchangeEvaluator {
   }
 
   /**
-   * Evaluates the material a packed quiet move loses to the exchange on its destination square,
-   * using static exchange evaluation. The opponent may open the exchange by capturing the moved
-   * piece, and each side stops when continuing would lose material. A capture, a promotion and a
+   * Returns the material a quiet move loses to the exchange on its destination square, where the
+   * opponent may open the exchange by capturing the moved piece. A capture, a promotion and a
    * castling move return zero.
    *
-   * @param board The current chess board state.
-   * @param move The packed move to evaluate, for the side to move.
+   * @param board The board, standing in the position the move is made from.
+   * @param move A packed move of the side to move.
    * @return The material outcome of the exchange for the side making the move, zero or negative.
    */
   public int evaluateQuiet(final Board board, final int move) {
@@ -141,12 +132,12 @@ public class StaticExchangeEvaluator {
    * standing behind a capturing piece on its line joins the sequence once that piece has captured.
    * Of two attackers of the same type, the one on the lower-numbered square captures first.
    *
-   * @param board The current chess board state.
+   * @param board The board.
    * @param targetSquare The square the exchange takes place on.
    * @param capturedValue The value of the piece taken by the first capture.
    * @param attackerValue The value of the piece making the first capture.
    * @param firstAttackerSquare The square of the piece making the first capture.
-   * @param defendingSide The alliance that recaptures first.
+   * @param defendingSide The side that recaptures first.
    * @return The material outcome of the sequence for the side making the first capture.
    */
   private int swapOffValue(final Board board, final int targetSquare,
@@ -163,9 +154,6 @@ public class StaticExchangeEvaluator {
             slidersThrough(targetSquare, firstAttackerSquare, occupancy, diagonalSliders,
                     orthogonalSliders)) & occupancy;
 
-    // The balance is the material the first capturer has gained so far. Either side may stop
-    // after the other has captured: lower is the best balance the first capturer can stop on,
-    // upper the best its opponent can stop on.
     int balance = capturedValue;
     int lower = Integer.MIN_VALUE;
     int upper = balance;
@@ -220,10 +208,10 @@ public class StaticExchangeEvaluator {
    *
    * @param targetSquare The square the exchange takes place on.
    * @param vacatedSquare The square a piece has just left.
-   * @param occupancy The occupied squares, as one bit per tile.
-   * @param diagonalSliders The bishops and queens of both alliances, as one bit per tile.
-   * @param orthogonalSliders The rooks and queens of both alliances, as one bit per tile.
-   * @return The squares of the sliders, as one bit per tile.
+   * @param occupancy The occupied squares, as one bit per square.
+   * @param diagonalSliders The bishops and queens of both sides, as one bit per square.
+   * @param orthogonalSliders The rooks and queens of both sides, as one bit per square.
+   * @return The squares of the sliders, as one bit per square.
    */
   private static long slidersThrough(final int targetSquare, final int vacatedSquare,
                                      final long occupancy, final long diagonalSliders,
@@ -234,10 +222,10 @@ public class StaticExchangeEvaluator {
   }
 
   /**
-   * Returns the SEE value for a given piece type.
+   * Returns the value of the given piece type, from {@link #SEE_PIECE_VALUES}.
    *
-   * @param pieceType The type of piece to evaluate.
-   * @return The SEE value for the piece type.
+   * @param pieceType The piece type.
+   * @return The value.
    */
   private int getPieceValue(Piece.PieceType pieceType) {
     return switch (pieceType) {

@@ -1,18 +1,19 @@
 package engine.forPlayer.forAI;
 
 /**
- * The EvaluationCache class provides a thread-safe cache for chess board evaluations to avoid redundant calculations
- * during search operations. It is a fixed table of slots indexed by a board's Zobrist hash, so one entry serves every
- * lookup of a position however deep in the search the position is reached. A store overwrites whatever slot the hash
- * indexes, and a lookup that finds another position in that slot reports a miss.
+ * A cache of static evaluations, indexed by a position's Zobrist hash, that any number of threads
+ * may read and write at once. It is a fixed table of 2^20 slots, indexed by the low 20 bits of
+ * the hash. A store overwrites whatever its slot held, and a lookup that finds another
+ * position in the slot reports a miss.
  * <p>
- * Each cache belongs to the engine that constructed it, so two engines running at the same time do not share entries.
- * The cache counts nothing itself: callers count their own hits and misses, and {@link #describe} formats the counts.
+ * Reads and writes take no locks. Each slot records its score twice, once as raw bits and once
+ * combined with the position's hash by exclusive or, and a lookup accepts a slot only when the two
+ * agree, so a lookup that runs while another thread writes the same slot reports a miss rather
+ * than a wrong score. A slot that has never been written agrees for the hash zero and reports a
+ * score of zero for it. Two positions with the same hash share an entry.
  * <p>
- * Reads and writes take no locks. Each slot records its score twice, once as raw bits and once combined with the
- * position's hash by exclusive or, and a lookup accepts a slot only when the two agree. A lookup that runs while
- * another thread writes the same slot therefore reports a miss rather than a wrong score. A slot that has never been
- * written agrees for the hash zero and reports a score of zero for it.
+ * The cache counts nothing itself: callers count their own hits and misses, and {@link #describe}
+ * formats the counts.
  *
  * @author Aaron Ho
  */
@@ -40,18 +41,17 @@ public class EvaluationCache {
   private final long[] words;
 
   /**
-   * Constructs a new empty EvaluationCache. The table is allocated at its full size and never grows.
+   * Creates an empty cache, allocating its whole table, which never grows.
    */
   public EvaluationCache() {
     this.words = new long[CAPACITY * WORDS_PER_SLOT];
   }
 
   /**
-   * Stores an evaluation score in the cache for the specified position, replacing whatever the
-   * position's slot already held.
+   * Stores a score for the given position, replacing whatever the position's slot held.
    *
-   * @param zobristHash The Zobrist hash of the position being evaluated.
-   * @param score The evaluation score to cache.
+   * @param zobristHash The Zobrist hash of the position.
+   * @param score The score.
    */
   public void store(final long zobristHash, final double score) {
     final int base = ((int) zobristHash & INDEX_MASK) * WORDS_PER_SLOT;
@@ -62,10 +62,10 @@ public class EvaluationCache {
   }
 
   /**
-   * Retrieves a cached evaluation score for the specified position.
+   * Returns the score stored for the given position.
    *
-   * @param zobristHash The Zobrist hash of the position to look up.
-   * @return The cached evaluation score, or NaN if the position is not in the table.
+   * @param zobristHash The Zobrist hash of the position.
+   * @return The score, or {@link Double#NaN} if the position's slot holds another position.
    */
   public double probe(final long zobristHash) {
     final int base = ((int) zobristHash & INDEX_MASK) * WORDS_PER_SLOT;
