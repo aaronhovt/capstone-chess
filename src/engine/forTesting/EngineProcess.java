@@ -549,6 +549,7 @@ public class EngineProcess implements AutoCloseable {
   /**
    * The exception thrown when an engine process fails. Its message names the engine that failed.
    */
+  @SuppressWarnings("serial")
   public static class Fault extends RuntimeException {
 
     /**

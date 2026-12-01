@@ -25,6 +25,7 @@ import java.text.ParseException;
  * @author dareTo81
  * @author Aaron Ho
  */
+@SuppressWarnings("serial")
 final class GameSetup extends JDialog {
 
   /** The depth the computer searches to until another is chosen. */

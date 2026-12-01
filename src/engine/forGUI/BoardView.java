@@ -32,6 +32,7 @@ import java.util.Map;
  *
  * @author Aaron Ho
  */
+@SuppressWarnings("serial")
 final class BoardView extends JComponent {
 
   /** Receives the clicks on the board's squares. */

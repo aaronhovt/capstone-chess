@@ -20,6 +20,7 @@ import java.util.List;
  *
  * @author Aaron Ho
  */
+@SuppressWarnings("serial")
 final class GameHistoryPanel extends JPanel {
 
   /** The size the panel asks the window for. */
