@@ -26,20 +26,20 @@ final class GameSetup extends JDialog {
   /** The index of the computer in {@link #PLAYER_CHOICES}. */
   private static final int COMPUTER_CHOICE = 1;
 
-  /** The player choice for white. */
+  /** The player choice for White. */
   private final JComboBox<String> whiteChoice = new JComboBox<>(PLAYER_CHOICES);
 
-  /** The player choice for black. */
+  /** The player choice for Black. */
   private final JComboBox<String> blackChoice = new JComboBox<>(PLAYER_CHOICES);
 
-  /** The search depth choice. */
+  /** The search depth choice, from 0 up. */
   private final JSpinner depthChoice = new JSpinner(
           new SpinnerNumberModel(DEFAULT_SEARCH_DEPTH, 0, Integer.MAX_VALUE, 1));
 
-  /** Whether the computer plays white. */
+  /** Whether the computer plays White. */
   private boolean whiteIsComputer;
 
-  /** Whether the computer plays black. */
+  /** Whether the computer plays Black. */
   private boolean blackIsComputer;
 
   /** The depth the computer searches to. */
@@ -88,12 +88,14 @@ final class GameSetup extends JDialog {
     setVisible(true);
   }
 
-  /** Puts the choices shown in the dialog into effect and hides it. */
+  /**
+   * Puts the choices shown in the dialog into effect and hides it. A depth typed into the spinner
+   * that is not a number leaves the spinner's last valid value in effect.
+   */
   private void confirm() {
     try {
       this.depthChoice.commitEdit();
     } catch (final ParseException unparsable) {
-      // The spinner keeps its last valid value, which is the one used.
     }
     this.whiteIsComputer = this.whiteChoice.getSelectedIndex() == COMPUTER_CHOICE;
     this.blackIsComputer = this.blackChoice.getSelectedIndex() == COMPUTER_CHOICE;
