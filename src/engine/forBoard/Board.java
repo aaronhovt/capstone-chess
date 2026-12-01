@@ -348,6 +348,7 @@ public final class Board {
    * @param halfMoveClock The number of plies since the last pawn move or capture.
    * @param plyCount The number of plies already played.
    * @return The board.
+   * @throws RuntimeException If either side has no king among the pieces.
    */
   public static Board of(final Piece[] squares, final Alliance sideToMove,
                          final Pawn enPassantPawn, final int halfMoveClock, final int plyCount) {

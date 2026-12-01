@@ -4,12 +4,7 @@ import engine.Alliance;
 import engine.forBoard.Board;
 
 /**
- * The WhitePlayer class represents a player controlling the white pieces in a chess game.
- * It extends the abstract Player class and provides functionality specific to white pieces,
- * namely its alliance, its opponent and its pieces.
- * <p>
- * The white player follows standard chess rules where pieces move from the bottom of the board
- * toward the top, with pawns advancing toward the eighth rank for promotion.
+ * The player of White, as {@link Player} describes it.
  *
  * @author Aaron
  * @author dareTo81
@@ -17,22 +12,19 @@ import engine.forBoard.Board;
 public final class WhitePlayer extends Player {
 
   /**
-   * Constructs a WhitePlayer object with the given chessboard. The player is initialized with
-   * access to the current board state. This player's legal moves are computed lazily by
-   * {@link Player#getLegalMoves()} rather than here.
+   * Creates the player of White on the given board. Only {@link Board} creates players.
    *
-   * @param board The current chess board state.
+   * @param board The board.
+   * @throws RuntimeException If the board has no white king.
    */
   public WhitePlayer(final Board board) {
     super(board);
   }
 
   /**
-   * Gets the opponent of the white player, which is the black player in the chess game.
-   * This method provides access to the opposing player for game state evaluation and
-   * move calculation purposes.
+   * Returns the board's current player of Black.
    *
-   * @return The BlackPlayer object representing the opponent.
+   * @return The player of Black.
    */
   @Override
   public BlackPlayer getOpponent() {
@@ -40,10 +32,9 @@ public final class WhitePlayer extends Player {
   }
 
   /**
-   * Gets the alliance of the white player, which is always Alliance.WHITE.
-   * This method identifies the player's color for game logic and rule enforcement.
+   * Returns {@link Alliance#WHITE}.
    *
-   * @return The Alliance enum value representing the white player's alliance.
+   * @return {@link Alliance#WHITE}.
    */
   @Override
   public Alliance getAlliance() {
@@ -51,10 +42,9 @@ public final class WhitePlayer extends Player {
   }
 
   /**
-   * Returns a string representation of the white player's alliance.
-   * The representation matches the alliance's string format for display purposes.
+   * Returns the name of the side.
    *
-   * @return The string "WHITE" to represent the white player.
+   * @return "White".
    */
   @Override
   public String toString() {

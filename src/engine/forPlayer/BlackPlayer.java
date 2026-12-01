@@ -4,9 +4,7 @@ import engine.Alliance;
 import engine.forBoard.Board;
 
 /**
- * The BlackPlayer class represents a chess player controlling the black pieces.
- * It extends the abstract Player class and provides black-specific functionality, namely its
- * alliance, its opponent and its pieces.
+ * The player of Black, as {@link Player} describes it.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -14,21 +12,19 @@ import engine.forBoard.Board;
 public final class BlackPlayer extends Player {
 
   /**
-   * Constructs a new BlackPlayer with the specified board. Initializes the player with access to
-   * the current board state. This player's legal moves are computed lazily by
-   * {@link Player#getLegalMoves()} rather than here.
+   * Creates the player of Black on the given board. Only {@link Board} creates players.
    *
-   * @param board The current chess board state.
+   * @param board The board.
+   * @throws RuntimeException If the board has no black king.
    */
   public BlackPlayer(final Board board) {
     super(board);
   }
 
   /**
-   * Returns the opponent player for the black player.
-   * The opponent of the black player is always the white player.
+   * Returns the board's current player of White.
    *
-   * @return The WhitePlayer instance representing the opponent.
+   * @return The player of White.
    */
   @Override
   public WhitePlayer getOpponent() {
@@ -36,10 +32,9 @@ public final class BlackPlayer extends Player {
   }
 
   /**
-   * Returns the alliance designation for the black player.
-   * The alliance identifies which color pieces this player controls.
+   * Returns {@link Alliance#BLACK}.
    *
-   * @return Alliance.BLACK indicating this player controls black pieces.
+   * @return {@link Alliance#BLACK}.
    */
   @Override
   public Alliance getAlliance() {
@@ -47,10 +42,9 @@ public final class BlackPlayer extends Player {
   }
 
   /**
-   * Returns the string representation of the black player's alliance.
-   * Provides a human-readable identifier for this player type.
+   * Returns the name of the side.
    *
-   * @return String "BLACK" representing this player's alliance.
+   * @return "Black".
    */
   @Override
   public String toString() {

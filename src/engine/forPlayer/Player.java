@@ -15,44 +15,42 @@ import java.util.List;
 import static engine.forPiece.Piece.PieceType.KING;
 
 /**
- * The Player class represents an abstract chess player, providing the foundation for player-specific
- * operations and game state management. Each player is associated with a board position and maintains
- * their king piece, legal moves, and check status. The class answers state queries including check,
- * checkmate, stalemate, and castling status. Applying a move is not a player's responsibility;
- * moves are applied to a board in place through {@link Board#makeMove(Move)}. Concrete subclasses
- * must implement alliance-specific behavior for piece management.
+ * One side's view of a board's position: its king, its pseudo-legal moves, and whether it is in
+ * check, checkmate or stalemate. {@link WhitePlayer} and {@link BlackPlayer} are the two sides.
+ * <p>
+ * A player computes its check status and its moves the first time each is asked for, and keeps
+ * them until {@link #reset()}. Only {@link Board} creates and resets players. It reuses a player
+ * object for later positions, so a caller should ask the board for its players again after every
+ * move. Moves are applied by the board, through {@link Board#makeMove(Move)}.
  *
  * @author Aaron Ho
  * @author dareTo81
  */
 public abstract class Player {
 
-  /** The chessboard associated with this player. */
+  /** The board this player belongs to. */
   protected final Board board;
 
-  /** The king piece belonging to this player. */
+  /** This player's king in the position this player describes. */
   protected King playerKing;
 
   /**
-   * The collection of legal moves available to this player on the current board state. {@code null}
-   * until {@link #getLegalMoves()} is first called, at which point it is computed once and
-   * cached here.
+   * This player's pseudo-legal moves, as {@link #getLegalMoves()} returns them, or {@code null}
+   * until that method is first called after this player was created or reset.
    */
   protected Collection<Move> legalMoves;
 
   /**
-   * Whether this player is currently in check. {@code null} until {@link #isInCheck()} is first
-   * called, at which point it is computed once and cached here.
+   * Whether this player is in check, or {@code null} until {@link #isInCheck()} first computes it
+   * or a caller records it after this player was created or reset.
    */
   private Boolean inCheck;
 
   /**
-   * Constructs a Player with the specified board, establishing the player's king. Neither this
-   * player's check status nor its legal moves are computed here; they are
-   * computed lazily by {@link #isInCheck()} and {@link #getLegalMoves()} the first time something
-   * actually asks for them.
+   * Creates the player of one side of the given board, reading its king from the board.
    *
-   * @param board The chessboard associated with this player.
+   * @param board The board.
+   * @throws RuntimeException If the board has no king of this player's side.
    */
   Player(final Board board) {
     this.board = board;
@@ -60,9 +58,11 @@ public abstract class Player {
   }
 
   /**
-   * Makes this player describe its board's current position, as if newly constructed: the king
-   * is read again and the cached check status and legal moves are discarded. Called only by
-   * {@link Board}, when it reuses this player for a position reached by a move or a null move.
+   * Makes this player describe its board's current position, as if newly created: the king is
+   * read again and the kept check status and moves are discarded. Called only by {@link Board},
+   * when it reuses this player for a position reached by a move or a null move.
+   *
+   * @throws RuntimeException If the board has no king of this player's side.
    */
   public void reset() {
     this.playerKing = establishKing();
@@ -71,12 +71,11 @@ public abstract class Player {
   }
 
   /**
-   * Determines whether this player is currently in check, computing and caching it on the first
-   * call by scanning outward from the king's square. Callers that only ever ask one side of a
-   * position this question, such as a search testing whether the move just played was legal, pay
-   * for that side alone.
+   * Returns whether this player's king is attacked, computing the answer on the first call and
+   * keeping it, unless a caller has recorded it through {@link #recordInCheck} or
+   * {@link #recordNotInCheck}.
    *
-   * @return {@code true} if the player is in check, {@code false} otherwise.
+   * @return {@code true} if this player is in check.
    */
   public boolean isInCheck() {
     if (this.inCheck == null) {
@@ -107,48 +106,50 @@ public abstract class Player {
   }
 
   /**
-   * Determines whether this player is in checkmate.
-   * A player is in checkmate if they are in check and have no legal escape moves.
+   * Returns whether this player is checkmated: in check with no legal move. Ask it only of the
+   * side to move.
    *
-   * @return {@code true} if the player is in checkmate, {@code false} otherwise.
+   * @return {@code true} if this player is checkmated.
+   * @throws IllegalStateException If this player is in check and is not the side to move.
    */
   public boolean isInCheckMate() {
     return isInCheck() && !hasEscapeMoves();
   }
 
   /**
-   * Determines whether this player is in stalemate.
-   * A player is in stalemate if they are not in check but have no legal moves.
+   * Returns whether this player is stalemated: not in check, with no legal move. Ask it only of
+   * the side to move.
    *
-   * @return {@code true} if the player is in stalemate, {@code false} otherwise.
+   * @return {@code true} if this player is stalemated.
+   * @throws IllegalStateException If this player is not in check and is not the side to move.
    */
   public boolean isInStaleMate() {
     return !isInCheck() && !hasEscapeMoves();
   }
 
   /**
-   * Determines whether this player has castled.
+   * Returns whether this player's king has castled.
    *
-   * @return {@code true} if the player has castled, {@code false} otherwise.
+   * @return {@code true} if the king has castled.
    */
   public boolean isCastled() {
     return this.playerKing.isCastled();
   }
 
   /**
-   * Retrieves this player's king piece.
+   * Returns this player's king in the position this player describes.
    *
-   * @return The king piece belonging to this player.
+   * @return The king.
    */
   public King getPlayerKing() {
     return this.playerKing;
   }
 
   /**
-   * Establishes the king piece for this player from the board's tracked kings.
+   * Returns the board's king of this player's side.
    *
-   * @return The king piece belonging to this player.
-   * @throws RuntimeException If this player has no king on the board.
+   * @return The king.
+   * @throws RuntimeException If the board has no king of this player's side.
    */
   private King establishKing() {
     final King king = this.board.getKing(getAlliance());
@@ -159,18 +160,10 @@ public abstract class Player {
   }
 
   /**
-   * Determines whether this player has any legal escape moves available, by applying each of this
-   * player's pseudo-legal moves to the board in place and keeping the first one that does not
-   * leave this player's own king attacked.
-   * <p>
-   * This is only a meaningful question to ask of the side to move, since a move can only be played
-   * from a position in which it is that side's turn. The previous implementation carried the same
-   * assumption implicitly, through a board transition that read the board's current player rather
-   * than this one, and simply returned a wrong answer if the assumption did not hold. Now that the
-   * board is mutated in place instead, the same mistake would corrupt the board rather than merely
-   * misreport, so it is checked rather than assumed.
+   * Returns whether any of this player's pseudo-legal moves is legal, testing each with
+   * {@link Board#isLegal(Move)} until one is.
    *
-   * @return {@code true} if escape moves exist, {@code false} otherwise.
+   * @return {@code true} if this player has a legal move.
    * @throws IllegalStateException If this player is not the side to move on its own board.
    */
   private boolean hasEscapeMoves() {
@@ -187,12 +180,13 @@ public abstract class Player {
   }
 
   /**
-   * Retrieves this player's pseudo-legal moves on the current board, castling included, computing
-   * and caching them on the first call. They are the moves {@link MoveGenerator#generate} writes
-   * for this player's alliance, in the same order, each converted by
-   * {@link Move#fromCode}.
+   * Returns this player's pseudo-legal moves in the position this player describes, castling
+   * included, computing them on the first call and keeping them. Despite the name, the moves are
+   * not tested for legality: a move may leave this player's own king attacked, and
+   * {@link Board#isLegal(Move)} tests that. They are the moves {@link MoveGenerator#generate}
+   * writes for this player's side, in the same order, each converted by {@link Move#fromCode}.
    *
-   * @return An unmodifiable collection of legal moves.
+   * @return An unmodifiable collection of the pseudo-legal moves.
    */
   public Collection<Move> getLegalMoves() {
     if (this.legalMoves == null) {
@@ -208,18 +202,17 @@ public abstract class Player {
   }
 
   /**
-   * Retrieves the alliance (color) of this player.
-   * Must be implemented by concrete subclasses to return the appropriate alliance.
+   * Returns the side this player plays.
    *
-   * @return The alliance of this player.
+   * @return The side.
    */
   public abstract Alliance getAlliance();
 
   /**
-   * Retrieves the opponent player.
-   * Must be implemented by concrete subclasses to return the opposing player.
+   * Returns the board's current player of the other side, which describes the board's current
+   * position rather than necessarily the position this player describes.
    *
-   * @return The opponent player.
+   * @return The other side's player.
    */
   public abstract Player getOpponent();
 }
