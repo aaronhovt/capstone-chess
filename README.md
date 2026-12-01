@@ -2,7 +2,7 @@
 
 A chess engine written in Java. It began as a STEM Academy capstone project at Essex High School
 between January 2023 and May 2025 and has been developed continuously since. The repository holds
-18,016 lines of Java and Javadoc across 50 source files and carries three front ends: a Swing
+18,113 lines of Java and Javadoc across 50 source files and carries three front ends: a Swing
 interface for playing the engine by hand, a UCI adapter that lets another program drive it, and a
 testing package that validates move generation, search, and evaluation. It also holds the PyTorch
 trainer for the engine's evaluation network.
@@ -45,7 +45,8 @@ java -jar capstone-chess-uci.jar
 It answers `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, and `quit`. The `position`
 command accepts `startpos` or `fen` with an optional `moves` list, and `go` accepts `depth`, `nodes`,
 and `movetime` limits as well as the `wtime`, `btime`, `winc`, `binc`, and `movestogo` clock.
-`Hash` and `Threads` are exposed as options.
+`Hash`, `Threads`, and `Move Overhead`, the milliseconds of the clock a search never plans to
+spend, are exposed as options.
 
 Each jar started without `--add-modules jdk.incubator.vector` starts Java again with it, so both
 start faster as `java --add-modules jdk.incubator.vector -jar <jar>`.
@@ -211,14 +212,14 @@ into a virtual environment at the repository root.
 
 | Package | Lines | Responsibility |
 | --- | --- | --- |
-| `engine` | 140 | The alliance type and the entry point that opens the interface. |
-| `engine.board` | 3,385 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
-| `engine.piece` | 765 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
-| `engine.player` | 344 | Per-colour move lists and check, mate, and castling state. |
-| `engine.search` | 4,195 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
-| `engine.network` | 718 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
-| `engine.gui` | 951 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
-| `engine.testing` | 7,072 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
+| `engine` | 150 | The alliance type and the entry point that opens the interface. |
+| `engine.board` | 3,369 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
+| `engine.piece` | 726 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
+| `engine.player` | 287 | Per-colour move lists and check, mate, and castling state. |
+| `engine.search` | 4,271 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
+| `engine.network` | 737 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
+| `engine.gui` | 1,001 | The Swing interface: the board view, move history, search report strip, and game setup dialog. |
+| `engine.testing` | 7,088 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
 | `engine.uci` | 484 | The UCI adapter. |
 
 Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `lib/` holds
@@ -232,15 +233,27 @@ Move generation runs on bitboards, with magic bitboard tables for the sliding pi
 published perft counts at the tested depths, and passes the hash consistency, make and unmake, FEN
 round trip, and network accumulator walks.
 
-Search is a negamax alpha-beta with principal variation search, iterative deepening, aspiration
-windows, Lazy SMP across threads, a transposition table, quiescence search with delta pruning, null
-move pruning with verification at depth, logarithmic late move reductions, late move pruning,
-reverse futility and futility pruning, razoring, pruning of losing captures by static exchange
-evaluation, reduced depth at nodes the transposition table holds no move for, and move ordering
-drawn from killer moves, history, countermoves, and static exchange evaluation. Under a clock it
-plans an even share of the remaining time plus three quarters of the increment for each move. It
-starts no iteration once that share has passed, scaled up while the best move keeps changing and
-down once it has held for several iterations, and stops outright at a fixed multiple of it.
+Search is a fail-soft negamax alpha-beta with principal variation search, iterative deepening,
+aspiration windows, Lazy SMP across threads, a transposition table, and a quiescence search with
+delta pruning and pruning of losing captures by static exchange evaluation. It extends checks and
+singular table moves, a singular move by two plies when every other move falls short by a further
+margin, and searches a table move that is not singular one ply shallower when its table score
+reaches beta. It cuts off nodes where the singular test finds several moves reaching beta, and
+prunes with null moves verified at depth, ProbCut, reverse futility pruning with a margin one ply
+smaller while the static evaluation is improving, futility pruning, razoring, late move pruning,
+and pruning of captures and quiet moves that lose material by static exchange evaluation. Nodes the
+transposition table holds no move for are searched at reduced depth. Late move reductions are
+logarithmic, one ply less for quiet moves with a good history and continuation history and at
+open-window nodes, and one ply more when the table move is a singular quiet move. Moves are ordered
+by killer moves, countermoves, history, continuation history after the previous two moves, and
+static exchange evaluation. The search constants were tuned with the SPSA tuner.
+
+Under a clock it plans the remaining time divided by the moves to go, thirty when the command
+names none, plus three quarters of the increment, and never plans to spend the last Move Overhead
+milliseconds of the clock. It starts no iteration once that share has passed, scaled up while the
+best move keeps changing and down once it has held for several iterations, lengthened or shortened
+as the best move took less or more of the root search, and cut to a tenth when only one move is
+legal. It stops outright at three times the share.
 
 Evaluation is a network of 768 inputs, one for each piece type of each colour on each square,
 feeding an accumulator of 512 values for each side, a squared clipped ReLU, and one output, whose
@@ -253,11 +266,11 @@ only its king against enough material to mate are scored by a mop-up rule that d
 to the edge, and positions drawn by material are scored zero.
 
 In a gauntlet of 2,408 games at 60 seconds plus 0.6 seconds a move, played single-threaded against
-Leorik 3.0 and 3.1, Weiss 2.0, and Seer 2.3.0, revision 56ed436 rated 3308 ± 10 on the CCRL Blitz
-scale, fitted with Ordo using those four engines' CCRL Blitz ratings as anchors. Leorik 3.0 is rated
-below it and the other three above. The self-play harness measures the difference between two
-revisions of this engine and nothing else, so it shows whether a change helped, while a gauntlet
-against rated engines is what says where the engine stands.
+Leorik 3.1, Seer 2.4.0, Koivisto 6.0, and Halogen 12, revision fe5447d rated 3475 ± 10 on the CCRL
+Blitz scale, fitted with Ordo using those four engines' CCRL Blitz ratings as anchors. Leorik 3.1
+and Seer 2.4.0 are rated below it and Koivisto 6.0 and Halogen 12 above. The self-play harness
+measures the difference between two revisions of this engine and nothing else, so it shows whether
+a change helped, while a gauntlet against rated engines is what says where the engine stands.
 
 ## Acknowledgments
 
