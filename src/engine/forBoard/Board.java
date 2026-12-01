@@ -2,12 +2,23 @@ package engine.forBoard;
 
 import engine.Alliance;
 import engine.forNetwork.Network;
-import engine.forPiece.*;
+import engine.forPiece.Bishop;
+import engine.forPiece.King;
+import engine.forPiece.Knight;
+import engine.forPiece.Pawn;
+import engine.forPiece.Piece;
+import engine.forPiece.Queen;
+import engine.forPiece.Rook;
 import engine.forPlayer.BlackPlayer;
 import engine.forPlayer.Player;
 import engine.forPlayer.WhitePlayer;
 
-import java.util.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.List;
 
 
 /**
