@@ -9,55 +9,45 @@ import engine.forPiece.Piece.PieceType;
 import java.util.Random;
 
 /**
- * The ZobristHashing class implements the Zobrist hashing algorithm for chess positions.
- * This algorithm generates unique hash codes for board positions that can be efficiently updated
- * when moves are made, without recalculating the entire hash. This approach is particularly valuable
- * for transposition tables, detecting repeated positions, and other performance optimizations.
+ * The Zobrist hash of a position: the exclusive or of a random 64-bit number for each piece on
+ * its square, one for Black to move, one for each castling right held, as {@link #canCastle}
+ * decides it, and one for the file of the en passant pawn. {@link Board} computes the hash once
+ * with {@link #calculateBoardHash} and updates it move by move with the other methods.
  * <p>
- * The class maintains a set of pre-generated random numbers for each piece type, position, alliance
- * combination, as well as additional numbers for side to move, castling rights, and en passant
- * possibilities. These random numbers are XORed together to create unique position signatures.
- * This class is designed as a non-instantiable utility class with static methods to calculate
- * and update Zobrist hash values for chess board positions.
+ * The en passant term is present after every two-square pawn advance, whether or not a capture
+ * en passant is possible. Nothing else enters the hash: two positions that differ only in a
+ * king's castled status or castling flags, in the move counts of their pieces, or in the move
+ * clocks have the same hash. The random numbers come from {@link Random} seeded with 0, so every
+ * run of the program computes the same hashes.
  *
  * @author Aaron Ho
  */
 public class ZobristHashing {
 
   /**
-   * Random number table for each piece type, on each square, for each alliance.
-   * The first dimension represents the alliance (0=WHITE, 1=BLACK),
-   * the second dimension represents the piece type (0=PAWN, 1=KNIGHT, etc.),
-   * and the third dimension represents the board position (0-63).
+   * The number for each piece, indexed by side (0 for White, 1 for Black), then by piece type in
+   * {@link PieceType} order, then by square.
    */
   private static final long[][][] PIECE_POSITION_TABLE = new long[2][6][64];
 
   /**
-   * Random number for the side to move when it is black's turn.
-   * This value is XORed into the hash when the side to move is BLACK.
+   * The number present in the hash when Black is to move.
    */
   private static final long SIDE_TO_MOVE;
 
   /**
-   * Random numbers for castling rights.
-   * Index 0: White kingside castling
-   * Index 1: White queenside castling
-   * Index 2: Black kingside castling
-   * Index 3: Black queenside castling
+   * The numbers of the castling rights: White king side, White queen side, Black king side and
+   * Black queen side, in that order.
    */
   private static final long[] CASTLING_RIGHTS = new long[4];
 
   /**
-   * Random numbers for en passant file.
-   * When en passant is possible, the value corresponding to the file (0-7)
-   * is XORed into the hash.
+   * The numbers of the en passant pawn's file, indexed by file from a to h.
    */
   private static final long[] EN_PASSANT_FILE = new long[8];
 
   /**
-   * Static initializer that populates the random number tables with predetermined
-   * random values. A fixed seed is used to ensure reproducibility of hash values
-   * across different instances of the application.
+   * Fills the tables from {@link Random} seeded with 0.
    */
   static {
     final Random random = new Random(0);
@@ -78,21 +68,19 @@ public class ZobristHashing {
   }
 
   /**
-   * Private constructor to prevent instantiation of this utility class.
+   * Prevents instantiation.
    *
-   * @throws RuntimeException Always thrown to prevent instantiation.
+   * @throws RuntimeException Always.
    */
   private ZobristHashing() {
     throw new RuntimeException("Not instantiatable!");
   }
 
   /**
-   * Calculates the Zobrist hash for a given board position.
-   * This method computes the hash from scratch by considering all pieces on the board,
-   * the side to move, castling rights, and en passant possibilities.
+   * Computes the hash of the given board's position from all of its terms.
    *
-   * @param board The current chess board.
-   * @return The Zobrist hash value representing the board position.
+   * @param board The board.
+   * @return The hash.
    */
   public static long calculateBoardHash(final Board board) {
     long hash = 0;
@@ -129,11 +117,11 @@ public class ZobristHashing {
    * side, 7 for black king side, and 0 for black queen side. This reports only the persistent
    * right, not whether a castling move is legal from the current position.
    *
-   * @param board The current chess board.
+   * @param board The board.
    * @param isWhite {@code true} to test white's right, {@code false} to test black's.
    * @param kingSide {@code true} to test the king side right, {@code false} to test the queen side
    *     right.
-   * @return {@code true} if the right is still held, {@code false} otherwise.
+   * @return {@code true} if the right is still held.
    */
   public static boolean canCastle(final Board board, final boolean isWhite, final boolean kingSide) {
     final King king = isWhite ? board.whitePlayer().getPlayerKing() : board.blackPlayer().getPlayerKing();
@@ -147,15 +135,14 @@ public class ZobristHashing {
   }
 
   /**
-   * Updates a hash value when a piece is moved on the board.
-   * This method removes the piece from its original position and adds it
-   * at the new position in the hash calculation.
+   * Returns the given hash with the given piece's term moved from one square to another. Only the
+   * piece's type and side are read, not its square.
    *
-   * @param hash The current hash value to update.
-   * @param piece The piece being moved.
-   * @param fromPosition The starting position of the move.
-   * @param toPosition The destination position of the move.
-   * @return The updated hash value.
+   * @param hash The hash.
+   * @param piece The piece that moves.
+   * @param fromPosition The square it leaves.
+   * @param toPosition The square it arrives on.
+   * @return The hash after the change.
    */
   public static long updateHashPieceMove(long hash,
                                          final Piece piece,
@@ -167,30 +154,28 @@ public class ZobristHashing {
   }
 
   /**
-   * Updates a hash value when a piece is captured on the board.
-   * This method removes the captured piece from the hash calculation.
+   * Returns the given hash without the term of the given piece on its own square.
    *
-   * @param hash The current hash value to update.
-   * @param capturedPiece The piece being captured.
-   * @return The updated hash value.
+   * @param hash The hash.
+   * @param capturedPiece The piece captured.
+   * @return The hash after the change.
    */
   public static long updateHashPieceCapture(long hash, final Piece capturedPiece) {
     return hash ^ getPieceHash(capturedPiece);
   }
 
   /**
-   * Updates a hash value for a castling move.
-   * This method updates the hash by moving both the king and rook to their
-   * respective destinations.
+   * Returns the given hash with the terms of a castling king and rook moved. The castling rights
+   * and the side to move are not changed.
    *
-   * @param hash The current hash value to update.
-   * @param king The king being moved.
-   * @param rook The rook being moved.
-   * @param kingFrom The king's starting position.
-   * @param kingTo The king's destination position.
-   * @param rookFrom The rook's starting position.
-   * @param rookTo The rook's destination position.
-   * @return The updated hash value.
+   * @param hash The hash.
+   * @param king The king that castles.
+   * @param rook The rook that castles.
+   * @param kingFrom The square the king leaves.
+   * @param kingTo The square the king arrives on.
+   * @param rookFrom The square the rook leaves.
+   * @param rookTo The square the rook arrives on.
+   * @return The hash after the change.
    */
   public static long updateHashCastle(long hash,
                                       final Piece king,
@@ -207,14 +192,14 @@ public class ZobristHashing {
   }
 
   /**
-   * Updates a hash value for a pawn promotion.
-   * This method removes the pawn from the hash and adds the promoted piece.
+   * Returns the given hash with a pawn's term on the given square replaced by the promoted
+   * piece's.
    *
-   * @param hash The current hash value to update.
-   * @param pawn The pawn being promoted.
-   * @param promotedPiece The piece to which the pawn is promoted.
-   * @param position The position of the promotion.
-   * @return The updated hash value.
+   * @param hash The hash.
+   * @param pawn The pawn that promotes.
+   * @param promotedPiece The piece the pawn becomes.
+   * @param position The square the pawn promotes on.
+   * @return The hash after the change.
    */
   public static long updateHashPromotion(long hash,
                                          final Piece pawn,
@@ -226,23 +211,22 @@ public class ZobristHashing {
   }
 
   /**
-   * Updates a hash value to reflect a change in the side to move.
-   * This method toggles the SIDE_TO_MOVE bit in the hash.
+   * Returns the given hash with the side to move changed.
    *
-   * @param hash The current hash value to update.
-   * @return The updated hash value.
+   * @param hash The hash.
+   * @return The hash after the change.
    */
   public static long updateHashSideToMove(long hash) {
     return hash ^ SIDE_TO_MOVE;
   }
 
   /**
-   * Updates a hash value for a change in en passant possibility.
-   * This method adds or removes an en passant possibility on the specified file.
+   * Returns the given hash with the en passant term of the given file added if it was absent and
+   * removed if it was present. A file outside 0 to 7 leaves the hash unchanged.
    *
-   * @param hash The current hash value to update.
-   * @param enPassantFile The file (0-7) where en passant is possible.
-   * @return The updated hash value.
+   * @param hash The hash.
+   * @param enPassantFile The file of the en passant pawn, 0 for a to 7 for h.
+   * @return The hash after the change.
    */
   public static long updateHashEnPassant(long hash, final int enPassantFile) {
     if (enPassantFile >= 0 && enPassantFile < 8) {
@@ -252,12 +236,13 @@ public class ZobristHashing {
   }
 
   /**
-   * Updates a hash value for a change in castling rights.
-   * This method adds or removes a specific castling right from the hash.
+   * Returns the given hash with the term of the given castling right added if it was absent and
+   * removed if it was present. An index outside 0 to 3 leaves the hash unchanged.
    *
-   * @param hash The current hash value to update.
-   * @param castlingRightIndex The index of the castling right (0-3).
-   * @return The updated hash value.
+   * @param hash The hash.
+   * @param castlingRightIndex The right: 0 for White king side, 1 for White queen side, 2 for
+   *     Black king side, 3 for Black queen side.
+   * @return The hash after the change.
    */
   public static long updateHashCastlingRight(long hash, final int castlingRightIndex) {
     if (castlingRightIndex >= 0 && castlingRightIndex < 4) {
@@ -267,24 +252,21 @@ public class ZobristHashing {
   }
 
   /**
-   * Gets the hash value for a piece at its current position.
-   * This is a convenience method that calls getPieceHash with the piece's current position.
+   * Returns the term of the given piece on its own square.
    *
-   * @param piece The piece to hash.
-   * @return The hash value for the piece at its position.
+   * @param piece The piece.
+   * @return The term.
    */
   private static long getPieceHash(final Piece piece) {
     return getPieceHash(piece, piece.getPiecePosition());
   }
 
   /**
-   * Gets the hash value for a piece at a specified position.
-   * This method looks up the pre-generated random number for the given piece type,
-   * alliance, and position combination.
+   * Returns the term of a piece of the given piece's type and side on the given square.
    *
-   * @param piece The piece to hash.
-   * @param position The position to consider.
-   * @return The hash value for the piece at the position.
+   * @param piece The piece whose type and side are read.
+   * @param position The square.
+   * @return The term.
    */
   private static long getPieceHash(final Piece piece, final int position) {
     final int allianceIndex = piece.getPieceAllegiance().ordinal();
@@ -293,11 +275,10 @@ public class ZobristHashing {
   }
 
   /**
-   * Converts a PieceType enum value to an index for the hash table.
-   * This method maps each piece type to a zero-based index used in the PIECE_POSITION_TABLE.
+   * Returns the index of the given piece type in {@link #PIECE_POSITION_TABLE}.
    *
-   * @param pieceType The type of piece.
-   * @return The index for the hash table (0-5).
+   * @param pieceType The piece type.
+   * @return 0 for a pawn through 5 for a king, in {@link PieceType} order.
    */
   private static int convertPieceTypeToIndex(final PieceType pieceType) {
     return switch (pieceType) {

@@ -3,8 +3,8 @@ package engine.forBoard;
 import engine.forPiece.Piece;
 
 /**
- * MoveCode packs a move into an int. Bits 0 to 2 hold the promotion piece type's ordinal plus
- * one, or zero for no promotion; bits 3 to 8 the destination square; bits 9 to 14 the origin
+ * Packs a move into an int and reads it back. Bits 0 to 2 hold the promotion piece type's ordinal
+ * plus one, or zero for no promotion; bits 3 to 8 the destination square; bits 9 to 14 the origin
  * square; and bits 16 to 19 the flags {@link #CAPTURE}, {@link #EN_PASSANT}, {@link #CASTLE} and
  * {@link #PAWN_JUMP}. The low sixteen bits are the move's transposition table code, so two moves
  * of a position have the same low sixteen bits exactly when they are equal as {@link Move}s.
@@ -112,47 +112,47 @@ public final class MoveCode {
    * Returns the move's transposition table code.
    *
    * @param move A packed move.
-   * @return The low sixteen bits of the move.
+   * @return The low sixteen bits of the move, which hold its squares and promotion type.
    */
   public static short tableCode(final int move) {
     return (short) (move & TABLE_CODE_MASK);
   }
 
   /**
-   * Determines whether the move captures, including by en passant.
+   * Returns whether the move captures, en passant included.
    *
    * @param move A packed move.
-   * @return {@code true} if the move captures, {@code false} otherwise.
+   * @return {@code true} if the move captures.
    */
   public static boolean isCapture(final int move) {
     return (move & CAPTURE) != 0;
   }
 
   /**
-   * Determines whether the move is an en passant capture.
+   * Returns whether the move is an en passant capture.
    *
    * @param move A packed move.
-   * @return {@code true} if the move captures en passant, {@code false} otherwise.
+   * @return {@code true} if the move captures en passant.
    */
   public static boolean isEnPassant(final int move) {
     return (move & EN_PASSANT) != 0;
   }
 
   /**
-   * Determines whether the move castles.
+   * Returns whether the move castles.
    *
    * @param move A packed move.
-   * @return {@code true} if the move castles, {@code false} otherwise.
+   * @return {@code true} if the move castles.
    */
   public static boolean isCastle(final int move) {
     return (move & CASTLE) != 0;
   }
 
   /**
-   * Determines whether the move is a pawn's two-square advance.
+   * Returns whether the move is a pawn's two-square advance.
    *
    * @param move A packed move.
-   * @return {@code true} if the move is a pawn jump, {@code false} otherwise.
+   * @return {@code true} if the move is a pawn's two-square advance.
    */
   public static boolean isPawnJump(final int move) {
     return (move & PAWN_JUMP) != 0;

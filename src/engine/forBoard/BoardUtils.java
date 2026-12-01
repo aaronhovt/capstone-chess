@@ -10,10 +10,10 @@ import java.util.Objects;
  */
 public final class BoardUtils {
 
-  /** The number of tiles per row on the chessboard. */
+  /** The number of squares in a row of the board, which is also the number in a file. */
   public static final int NUM_TILES_PER_ROW = 8;
 
-  /** The total number of tiles on the chessboard. */
+  /** The number of squares on the board. */
   public static final int NUM_TILES = 64;
 
   /** Prevents instantiation, since this class holds only constants and static helpers. */
@@ -21,21 +21,16 @@ public final class BoardUtils {
   }
 
   /**
-   * Returns whether the position is drawn by threefold repetition, by the fifty-move rule, or by
-   * insufficient material.
+   * Returns whether the game is drawn by threefold repetition, by the fifty-move rule, or by
+   * insufficient material. Repetition and the fifty-move rule are treated as draws as soon as
+   * they occur, although the rules of chess make them draws only when a player claims one.
    * <p>
-   * Repetition and the fifty-move rule are claims rather than automatic draws under the FIDE
-   * rules, but this engine gives a player no way to claim one, and a game that cannot end is worse
-   * than a game that ends a little early, so both are treated as automatic here.
-   * <p>
-   * Deliberately kept out of {@link #isEndOfGame(Board)}. Repetition is a property of the path
-   * taken to a position rather than of the position itself, so a search that treated it as
-   * terminal would be storing path dependent scores in a table keyed only by position. This
-   * method is for the game being played, not for the search.
+   * This is for the game being played; the search does not use it. {@link #isEndOfGame(Board)}
+   * does not include these draws.
    *
-   * @param board The current state of the board.
-   * @return {@code true} if the position is drawn by repetition, the fifty-move rule, or
-   *         insufficient material.
+   * @param board The board of the game.
+   * @return {@code true} if the game is drawn by repetition, the fifty-move rule, or insufficient
+   *         material.
    */
   public static boolean isDrawnPosition(final Board board) {
     return board.isThreefoldRepetition() || board.isFiftyMoveRule() ||
@@ -43,11 +38,10 @@ public final class BoardUtils {
   }
 
   /**
-   * Checks whether a given tile coordinate is within the valid range of tile coordinates on the chessboard.
-   * Valid coordinates range from 0 to 63 inclusive.
+   * Returns whether the given number is a square, 0 to 63.
    *
-   * @param coordinate The tile coordinate to check.
-   * @return {@code true} if the coordinate is valid, {@code false} otherwise.
+   * @param coordinate The number to test.
+   * @return {@code true} if it is from 0 to 63.
    */
   public static boolean isValidTileCoordinate(final int coordinate) {
     return coordinate >= 0 && coordinate < NUM_TILES;
@@ -96,11 +90,12 @@ public final class BoardUtils {
   }
 
   /**
-   * Checks if the current board is in an endgame state, either checkmate or stalemate.
-   * An endgame state means the game is over.
+   * Returns whether the side to move is checkmated or stalemated. Draws by repetition, the
+   * fifty-move rule and insufficient material are not included; {@link #isDrawnPosition(Board)}
+   * reports those.
    *
-   * @param board The current state of the board.
-   * @return {@code true} if the game is in an endgame state, {@code false} otherwise.
+   * @param board The board of the game.
+   * @return {@code true} if the side to move is checkmated or stalemated.
    */
   public static boolean isEndOfGame(final Board board) {
     return board.currentPlayer().isInCheckMate() ||

@@ -4,16 +4,15 @@ import engine.Alliance;
 import engine.forPiece.Pawn;
 
 /**
- * The NullMoveUndo record captures the board state that a null move overwrites, so that
- * {@link Board#unmakeNullMove()} can restore it exactly. A null move changes only whose turn it
- * is and the state that hangs off that: no piece moves, so nothing about piece placement needs
- * recording.
+ * The board state a null move overwrites, which {@link Board#unmakeNullMove()} restores. A null
+ * move moves no piece, so no piece placement is recorded.
  *
- * @param priorEnPassantPawn The en passant pawn on the board immediately before the null move.
- * @param priorZobristHash The Zobrist hash of the board immediately before the null move.
+ * @param priorEnPassantPawn The en passant pawn immediately before the null move, or
+ *     {@code null}.
+ * @param priorZobristHash The Zobrist hash immediately before the null move.
  * @param priorHalfMoveClock The halfmove clock immediately before the null move.
- * @param priorTransitionMove The transition move recorded on the board immediately before the null move.
- * @param priorMoveMaker The alliance to move immediately before the null move.
+ * @param priorTransitionMove The transition move immediately before the null move.
+ * @param priorMoveMaker The side to move immediately before the null move.
  *
  * @author Aaron Ho
  */

@@ -4,20 +4,12 @@ import engine.Alliance;
 import engine.forPiece.Piece;
 
 /**
- * AttackDetector answers whether a given square is attacked by a given side. It reads the board's
- * bitboards: the squares a knight, a king or a pawn would attack the square from are each held as
- * a precomputed mask, and the squares a slider would attack it from are looked up in a table per
- * square, indexed by multiplying the occupied squares that could block it by a fixed magic number
- * and keeping the top bits of the product.
+ * Answers which pieces attack which squares, from the board's bitboards: whether a side attacks
+ * a square, which pieces bear on a square, whether a move gives check, which pieces are pinned,
+ * and which squares answer a check. It also returns the squares a bishop or a rook attacks from a
+ * square, looked up in magic bitboard tables built when the class is loaded.
  * <p>
- * A sliding piece attacks a square when it stands on one of the rays out of that square with
- * nothing in between. A knight or a king attacks a square when it stands on a square the same
- * step pattern reaches from there, the pattern being its own mirror image. A pawn is the one piece
- * whose pattern is not its own mirror image, so the squares a pawn of each alliance attacks from
- * are tabulated separately per alliance.
- * <p>
- * Whatever occupies the square being tested is disregarded, except that a square held by a piece of
- * the attacking side is reported as unattacked.
+ * Squares are held as longs with one bit per square, bit n standing for square n.
  *
  * @author Aaron Ho
  */
@@ -27,7 +19,7 @@ public final class AttackDetector {
   private static final int BOARD_SIZE = BoardUtils.NUM_TILES_PER_ROW;
 
   /**
-   * The number of leading directions in each step table that step to lower tiles. The rays of
+   * The number of leading directions in each step table that step to lower squares. The rays of
    * those directions find their nearest square as their highest set bit, and the rest as their
    * lowest.
    */
@@ -45,28 +37,38 @@ public final class AttackDetector {
   /** The per step rank displacements of the rays a bishop or a queen travels along. */
   private static final int[] DIAGONAL_RANK_STEPS = { -1, -1, 1, 1 };
 
-  /** The file displacements of the squares a knight reaches, paired with {@link #KNIGHT_RANK_STEPS}. */
+  /**
+   * The file displacements of the squares a knight reaches, paired with
+   * {@link #KNIGHT_RANK_STEPS}.
+   */
   private static final int[] KNIGHT_FILE_STEPS = { -1, 1, -1, 1, -2, 2, -2, 2 };
 
-  /** The rank displacements of the squares a knight reaches, paired with {@link #KNIGHT_FILE_STEPS}. */
+  /**
+   * The rank displacements of the squares a knight reaches, paired with
+   * {@link #KNIGHT_FILE_STEPS}.
+   */
   private static final int[] KNIGHT_RANK_STEPS = { -2, -2, 2, 2, -1, -1, 1, 1 };
 
-  /** The file displacements of the squares a king reaches, paired with {@link #KING_RANK_STEPS}. */
+  /**
+   * The file displacements of the squares a king reaches, paired with {@link #KING_RANK_STEPS}.
+   */
   private static final int[] KING_FILE_STEPS = { -1, 0, 1, -1, 1, -1, 0, 1 };
 
-  /** The rank displacements of the squares a king reaches, paired with {@link #KING_FILE_STEPS}. */
+  /**
+   * The rank displacements of the squares a king reaches, paired with {@link #KING_FILE_STEPS}.
+   */
   private static final int[] KING_RANK_STEPS = { -1, -1, -1, 0, 0, 1, 1, 1 };
 
   /**
    * The rays out of each square along which a rook or a queen would stand to attack it, indexed by
-   * square and then by direction, each as one bit per tile.
+   * square and then by direction, each as one bit per square.
    */
   private static final long[][] ORTHOGONAL_RAYS =
           computeRays(ORTHOGONAL_FILE_STEPS, ORTHOGONAL_RANK_STEPS);
 
   /**
    * The rays out of each square along which a bishop or a queen would stand to attack it, indexed
-   * by square and then by direction, each as one bit per tile.
+   * by square and then by direction, each as one bit per square.
    */
   private static final long[][] DIAGONAL_RAYS =
           computeRays(DIAGONAL_FILE_STEPS, DIAGONAL_RANK_STEPS);
@@ -193,19 +195,19 @@ public final class AttackDetector {
   /** The length of the array {@link #writeCheckSquares} fills. */
   public static final int CHECK_SQUARES_LENGTH = DISCOVERERS + 1;
 
-  /** Prevents instantiation, since this class holds only tables and static queries against them. */
+  /** Prevents instantiation. */
   private AttackDetector() {
   }
 
   /**
-   * Determines whether the given side attacks the given square on the given board. Whatever
-   * occupies the square is disregarded, except that a square held by a piece of the attacking side
-   * is reported as unattacked.
+   * Returns whether the given side attacks the given square on the given board. Whatever occupies
+   * the square is disregarded, except that a square held by a piece of the attacking side is
+   * reported as unattacked.
    *
    * @param square The square to test.
    * @param attackerAlliance The side whose pieces are the candidate attackers.
    * @param board The current board.
-   * @return {@code true} if the given side attacks the square, {@code false} otherwise.
+   * @return {@code true} if the given side attacks the square.
    */
   public static boolean isSquareAttacked(final int square, final Alliance attackerAlliance,
                                          final Board board) {
@@ -226,7 +228,7 @@ public final class AttackDetector {
   }
 
   /**
-   * Determines whether the given move would leave the opponent of the side making it in check,
+   * Returns whether the given move would leave the opponent of the side making it in check,
    * without making the move. The answer is the one making the move and testing the side then to
    * move for check would give, provided that side is not in check before the move, which holds in
    * any position reached by legal play. Whether the move is legal is not considered.
@@ -316,10 +318,10 @@ public final class AttackDetector {
   }
 
   /**
-   * Determines whether the given move would leave the opponent of the side making it in check,
-   * without making the move, giving the answer {@link #givesCheck(Board, int)} gives. A castling
-   * move, an en passant capture, a promotion and a move by a piece that could give a discovered
-   * check are answered by that method.
+   * Returns whether the given move would leave the opponent of the side making it in check,
+   * without making the move, giving the answer {@link #givesCheck(Board, int)} gives. It reads the
+   * squares {@link #writeCheckSquares} wrote, and passes a castling move, an en passant capture, a
+   * promotion and a move by a piece that could give a discovered check to that method.
    *
    * @param board The board in the position before the move.
    * @param move The packed move to test, one {@link MoveGenerator} generates in that position.
@@ -344,7 +346,7 @@ public final class AttackDetector {
    *
    * @param board The current board.
    * @param side The side whose pinned pieces are returned.
-   * @return The squares of the pinned pieces, as one bit per tile.
+   * @return The squares of the pinned pieces, as one bit per square.
    */
   public static long pinnedPieces(final Board board, final Alliance side) {
     final Alliance opponent = side.isWhite() ? Alliance.BLACK : Alliance.WHITE;
@@ -369,7 +371,7 @@ public final class AttackDetector {
    *
    * @param board The current board.
    * @param side The side in check.
-   * @return The squares, as one bit per tile.
+   * @return The squares, as one bit per square.
    */
   public static long evasionTargets(final Board board, final Alliance side) {
     final Alliance opponent = side.isWhite() ? Alliance.BLACK : Alliance.WHITE;
@@ -393,13 +395,13 @@ public final class AttackDetector {
   }
 
   /**
-   * Returns every piece of either alliance that bears on the given square on the given board.
+   * Returns every piece of either side that bears on the given square on the given board.
    * Whatever occupies the square is disregarded. A slider is included only when nothing stands
    * between it and the square.
    *
    * @param square The square to test.
    * @param board The current board.
-   * @return The squares of the pieces bearing on the square, as one bit per tile.
+   * @return The squares of the pieces bearing on the square, as one bit per square.
    */
   public static long attackersOf(final int square, final Board board) {
     final long occupancy = board.getOccupancy();
@@ -420,7 +422,7 @@ public final class AttackDetector {
   }
 
   /**
-   * Determines whether the two squares share a rank or a file.
+   * Returns whether the two squares share a rank or a file.
    *
    * @param origin One square.
    * @param other The other square.
@@ -436,8 +438,8 @@ public final class AttackDetector {
    * diagonal up to and including the first occupied one.
    *
    * @param square The bishop's square.
-   * @param occupancy The occupied squares, as one bit per tile.
-   * @return The attacked squares, as one bit per tile.
+   * @param occupancy The occupied squares, as one bit per square.
+   * @return The attacked squares, as one bit per square.
    */
   public static long bishopAttacks(final int square, final long occupancy) {
     return BISHOP_TABLE[BISHOP_OFFSETS[square] + (int) (((occupancy & BISHOP_MASKS[square]) *
@@ -449,8 +451,8 @@ public final class AttackDetector {
    * and file direction up to and including the first occupied one.
    *
    * @param square The rook's square.
-   * @param occupancy The occupied squares, as one bit per tile.
-   * @return The attacked squares, as one bit per tile.
+   * @param occupancy The occupied squares, as one bit per square.
+   * @return The attacked squares, as one bit per square.
    */
   public static long rookAttacks(final int square, final long occupancy) {
     return ROOK_TABLE[ROOK_OFFSETS[square] + (int) (((occupancy & ROOK_MASKS[square]) *
@@ -463,8 +465,8 @@ public final class AttackDetector {
    *
    * @param rays The rays out of each square, indexed by square and then by direction.
    * @param square The square the rays lead out of.
-   * @param occupancy The occupied squares, as one bit per tile.
-   * @return The squares reached, as one bit per tile.
+   * @param occupancy The occupied squares, as one bit per square.
+   * @return The squares reached, as one bit per square.
    */
   private static long slideAttacks(final long[][] rays, final int square, final long occupancy) {
     long attacks = 0L;
@@ -484,15 +486,15 @@ public final class AttackDetector {
   }
 
   /**
-   * Determines whether any of the given diagonal sliders stands on a diagonal out of the given
+   * Returns whether any of the given diagonal sliders stands on a diagonal out of the given
    * square, or any of the given orthogonal sliders on a rank or file out of it, with nothing in
    * between.
    *
    * @param square The square the lines lead out of.
-   * @param occupancy The occupied squares, as one bit per tile.
-   * @param diagonalSliders The squares of the bishops and queens looked for, as one bit per tile.
-   * @param orthogonalSliders The squares of the rooks and queens looked for, as one bit per tile.
-   * @return {@code true} if such a slider bears on the square, {@code false} otherwise.
+   * @param occupancy The occupied squares, as one bit per square.
+   * @param diagonalSliders The squares of the bishops and queens looked for, as one bit per square.
+   * @param orthogonalSliders The squares of the rooks and queens looked for, as one bit per square.
+   * @return {@code true} if such a slider bears on the square.
    */
   private static boolean sliderBears(final int square, final long occupancy,
                                      final long diagonalSliders, final long orthogonalSliders) {
@@ -509,10 +511,10 @@ public final class AttackDetector {
    * @param rays The rays out of each square, indexed by square and then by direction.
    * @param lines Every square on those rays out of each square, indexed by square.
    * @param square The square the rays lead out of.
-   * @param occupancy The occupied squares, as one bit per tile.
-   * @param own The squares of the pieces that can be pinned, as one bit per tile.
-   * @param sliders The squares of the sliders that pin, as one bit per tile.
-   * @return The squares of the pinned pieces, as one bit per tile.
+   * @param occupancy The occupied squares, as one bit per square.
+   * @param own The squares of the pieces that can be pinned, as one bit per square.
+   * @param sliders The squares of the sliders that pin, as one bit per square.
+   * @return The squares of the pinned pieces, as one bit per square.
    */
   private static long pinnedAlong(final long[][] rays, final long[] lines, final int square,
                                   final long occupancy, final long own, final long sliders) {
@@ -546,12 +548,12 @@ public final class AttackDetector {
 
   /**
    * Computes, for every square, the rays leading out of it in each of the given directions. The
-   * first {@link #DECREASING_DIRECTIONS} directions must step to lower tiles and the rest to higher
-   * tiles.
+   * first {@link #DECREASING_DIRECTIONS} directions must step to lower squares and the rest to
+   * higher squares.
    *
    * @param fileSteps The per step file displacement of each direction.
    * @param rankSteps The per step rank displacement of each direction, paired with fileSteps.
-   * @return The rays, indexed by square and then by direction, each as one bit per tile.
+   * @return The rays, indexed by square and then by direction, each as one bit per square.
    * @throws IllegalArgumentException If a direction steps the other way from its position.
    */
   private static long[][] computeRays(final int[] fileSteps, final int[] rankSteps) {
@@ -577,7 +579,7 @@ public final class AttackDetector {
    * @param square The square the ray leads out of, which is not itself part of the ray.
    * @param fileStep The per step file displacement of the direction.
    * @param rankStep The per step rank displacement of the direction.
-   * @return The squares of the ray, as one bit per tile.
+   * @return The squares of the ray, as one bit per square.
    */
   private static long computeRay(final int square, final int fileStep, final int rankStep) {
     long ray = 0L;
@@ -598,7 +600,7 @@ public final class AttackDetector {
    * Computes, for every square, the union of the given rays out of it.
    *
    * @param rays The rays out of each square, indexed by square and then by direction.
-   * @return Every square on those rays, indexed by square, as one bit per tile.
+   * @return Every square on those rays, indexed by square, as one bit per square.
    */
   private static long[] computeLines(final long[][] rays) {
     final long[] lines = new long[BoardUtils.NUM_TILES];
@@ -615,7 +617,7 @@ public final class AttackDetector {
    * each, which is attacked whether or not it is occupied.
    *
    * @param rays The rays out of each square, indexed by square and then by direction.
-   * @return The masks, indexed by square, as one bit per tile.
+   * @return The masks, indexed by square, as one bit per square.
    */
   private static long[] computeMasks(final long[][] rays) {
     final long[] masks = new long[BoardUtils.NUM_TILES];
@@ -694,12 +696,12 @@ public final class AttackDetector {
 
   /**
    * Computes, for every square, the squares a stepping piece with the given pattern attacks it
-   * from. The knight pattern and the king pattern are each their own mirror image, so the squares
-   * such a piece attacks a square from are the same squares that pattern reaches from there.
+   * from, which are the squares the pattern reaches from it. The pattern must be its own mirror
+   * image, as the knight's and the king's are.
    *
    * @param fileSteps The file displacement of each step in the pattern.
    * @param rankSteps The rank displacement of each step in the pattern, paired with fileSteps.
-   * @return The attacking squares, indexed by square, as one bit per tile.
+   * @return The attacking squares, indexed by square, as one bit per square.
    */
   private static long[] computeStepAttackers(final int[] fileSteps, final int[] rankSteps) {
     final long[] attackers = new long[BoardUtils.NUM_TILES];
@@ -719,12 +721,11 @@ public final class AttackDetector {
   }
 
   /**
-   * Computes, for every square, the squares a pawn of the given alliance attacks it from, being the
-   * two squares one rank back along that alliance's direction of travel and one file to either
-   * side.
+   * Computes, for every square, the squares a pawn of the given side attacks it from, being the
+   * two squares one rank behind it, as that side's pawns advance, and one file to either side.
    *
-   * @param alliance The alliance of the attacking pawns.
-   * @return The attacking squares, indexed by square, as one bit per tile.
+   * @param alliance The side of the attacking pawns.
+   * @return The attacking squares, indexed by square, as one bit per square.
    */
   private static long[] computePawnAttackers(final Alliance alliance) {
     final long[] attackers = new long[BoardUtils.NUM_TILES];
