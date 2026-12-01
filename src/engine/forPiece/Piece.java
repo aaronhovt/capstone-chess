@@ -121,6 +121,7 @@ public abstract class Piece {
    * @param other The object to compare with.
    * @return {@code true} if the two are equal.
    */
+  @Override
   public boolean equals(final Object other) {
     if (this == other) {
       return true;
