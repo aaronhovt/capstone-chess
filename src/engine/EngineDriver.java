@@ -1,7 +1,7 @@
 package engine;
 
-import engine.forGUI.Table;
-import engine.forNetwork.VectorModule;
+import engine.gui.Table;
+import engine.network.VectorModule;
 
 /**
  * The entry point of the graphical chess game, which opens the game window on the standard
