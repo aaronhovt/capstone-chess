@@ -33,10 +33,10 @@ public abstract class Player {
   protected King playerKing;
 
   /**
-   * This player's pseudo-legal moves, as {@link #getLegalMoves()} returns them, or {@code null}
-   * until that method is first called after this player was created or reset.
+   * This player's pseudo-legal moves, as {@link #getPseudoLegalMoves()} returns them, or
+   * {@code null} until that method is first called after this player was created or reset.
    */
-  protected Collection<Move> legalMoves;
+  protected Collection<Move> pseudoLegalMoves;
 
   /**
    * Whether this player is in check, or {@code null} until {@link #isInCheck()} first computes it
@@ -65,7 +65,7 @@ public abstract class Player {
   public void reset() {
     this.playerKing = establishKing();
     this.inCheck = null;
-    this.legalMoves = null;
+    this.pseudoLegalMoves = null;
   }
 
   /**
@@ -169,7 +169,7 @@ public abstract class Player {
       throw new IllegalStateException("Escape moves can only be tested for the side to move, " +
               "not for " + getAlliance() + ".");
     }
-    for (final Move move : getLegalMoves()) {
+    for (final Move move : getPseudoLegalMoves()) {
       if (this.board.isLegal(move)) {
         return true;
       }
@@ -179,24 +179,24 @@ public abstract class Player {
 
   /**
    * Returns this player's pseudo-legal moves in the position this player describes, castling
-   * included, computing them on the first call and keeping them. Despite the name, the moves are
-   * not tested for legality: a move may leave this player's own king attacked, and
-   * {@link Board#isLegal(Move)} tests that. They are the moves {@link MoveGenerator#generate}
-   * writes for this player's side, in the same order, each converted by {@link Move#fromCode}.
+   * included, computing them on the first call and keeping them. A pseudo-legal move may leave this
+   * player's own king attacked; {@link Board#isLegal(Move)} tests that. They are the moves
+   * {@link MoveGenerator#generate} writes for this player's side, in the same order, each converted
+   * by {@link Move#fromCode}.
    *
    * @return An unmodifiable collection of the pseudo-legal moves.
    */
-  public Collection<Move> getLegalMoves() {
-    if (this.legalMoves == null) {
+  public Collection<Move> getPseudoLegalMoves() {
+    if (this.pseudoLegalMoves == null) {
       final int[] codes = new int[MoveGenerator.MAX_MOVES];
       final int count = MoveGenerator.generate(this.board, getAlliance(), codes);
       final List<Move> moves = new ArrayList<>(count);
       for (int index = 0; index < count; index++) {
         moves.add(Move.fromCode(this.board, codes[index]));
       }
-      this.legalMoves = Collections.unmodifiableList(moves);
+      this.pseudoLegalMoves = Collections.unmodifiableList(moves);
     }
-    return this.legalMoves;
+    return this.pseudoLegalMoves;
   }
 
   /**

@@ -65,7 +65,7 @@ public class Perft {
       return 1L;
     }
     long nodes = 0L;
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       board.makeMove(move);
       try {
         if (!board.currentPlayer().getOpponent().isInCheck()) {
@@ -135,7 +135,7 @@ public class Perft {
     if (depth <= 0) {
       return subtotals;
     }
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       board.makeMove(move);
       try {
         if (board.currentPlayer().getOpponent().isInCheck()) {
@@ -159,7 +159,7 @@ public class Perft {
    */
   public static int countLegalMoves(final Board board) {
     int legalMoves = 0;
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       if (board.isLegal(move)) {
         legalMoves++;
       }
@@ -184,7 +184,7 @@ public class Perft {
     if (depth <= 0) {
       return null;
     }
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       board.makeMove(move);
       try {
         if (board.currentPlayer().getOpponent().isInCheck()) {
@@ -220,7 +220,7 @@ public class Perft {
     if (depth <= 0) {
       return null;
     }
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       board.makeMove(move);
       try {
         if (board.currentPlayer().getOpponent().isInCheck()) {
@@ -266,7 +266,7 @@ public class Perft {
     if (depth <= 0) {
       return null;
     }
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       board.makeMove(move);
       try {
         if (board.currentPlayer().getOpponent().isInCheck()) {
@@ -367,7 +367,7 @@ public class Perft {
     final int[] codes = new int[MoveGenerator.MAX_MOVES];
     MoveGenerator.generate(board, currentPlayer.getAlliance(), codes);
     int moveIndex = 0;
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       final String playerFault =
               describePlayerFault(board, whitePlayer, blackPlayer, currentPlayer);
       if (playerFault != null) {
@@ -414,10 +414,10 @@ public class Perft {
     for (final Player player : new Player[] { board.whitePlayer(), board.blackPlayer() }) {
       final int count = MoveGenerator.generate(board, player.getAlliance(), generated);
       int index = 0;
-      for (final Move move : player.getLegalMoves()) {
+      for (final Move move : player.getPseudoLegalMoves()) {
         if (index == count) {
           return "The generator writes " + count + " " + player.getAlliance() + " moves, " +
-                  "expected " + player.getLegalMoves().size() + ".";
+                  "expected " + player.getPseudoLegalMoves().size() + ".";
         }
         final String fault = describeCodeFault(move, generated[index]);
         if (fault != null) {
@@ -737,8 +737,8 @@ public class Perft {
     if (bitboardFault != null) {
       return "Copy: " + bitboardFault;
     }
-    if (clone.currentPlayer().getLegalMoves().size()
-            != board.currentPlayer().getLegalMoves().size()) {
+    if (clone.currentPlayer().getPseudoLegalMoves().size()
+            != board.currentPlayer().getPseudoLegalMoves().size()) {
       return "Copy generates a different number of legal moves for the player to move.";
     }
     return null;

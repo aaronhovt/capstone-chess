@@ -429,7 +429,7 @@ public class UciEngine {
    *     it.
    */
   private Move resolve(final String notation) {
-    for (final Move move : this.board.currentPlayer().getLegalMoves()) {
+    for (final Move move : this.board.currentPlayer().getPseudoLegalMoves()) {
       if (!this.board.isLegal(move)) {
         continue;
       }

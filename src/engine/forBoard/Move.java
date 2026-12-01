@@ -104,8 +104,8 @@ public final class Move {
   /**
    * Returns the move between the given squares on the given board, promoting to the given type
    * if the move is a promotion. The move is looked for among the pseudo-legal moves of both sides,
-   * {@link Board#getAllLegalMoves()}, so the caller must check that it belongs to the side to move
-   * and test it with {@link Board#isLegal(Move)}.
+   * {@link Board#getAllPseudoLegalMoves()}, so the caller must check that it belongs to the side to
+   * move and test it with {@link Board#isLegal(Move)}.
    *
    * @param board The board.
    * @param origin The square the moved piece stands on.
@@ -115,7 +115,7 @@ public final class Move {
    */
   public static Move find(final Board board, final int origin, final int destination,
                           final Piece.PieceType promotionType) {
-    for (final Move move : board.getAllLegalMoves()) {
+    for (final Move move : board.getAllPseudoLegalMoves()) {
       if (move.getCurrentCoordinate() != origin ||
               move.getDestinationCoordinate() != destination) {
         continue;
@@ -303,7 +303,7 @@ public final class Move {
    *         apart.
    */
   private String disambiguationFile(final Board position) {
-    for (final Move move : position.currentPlayer().getLegalMoves()) {
+    for (final Move move : position.currentPlayer().getPseudoLegalMoves()) {
       if (move.getDestinationCoordinate() == getDestinationCoordinate() && !this.equals(move) &&
               this.movedPiece.getPieceType() == move.getMovedPiece().getPieceType()) {
         return BoardUtils.squareName(getCurrentCoordinate()).substring(0, 1);

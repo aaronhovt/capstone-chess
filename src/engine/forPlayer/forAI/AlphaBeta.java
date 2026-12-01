@@ -1208,7 +1208,7 @@ public class AlphaBeta implements MoveStrategy {
     if (move == MoveCode.NONE) {
       return Move.nullMove();
     }
-    for (final Move candidate : board.currentPlayer().getLegalMoves()) {
+    for (final Move candidate : board.currentPlayer().getPseudoLegalMoves()) {
       if (MoveCode.of(candidate) == move) {
         return candidate;
       }

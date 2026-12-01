@@ -146,7 +146,7 @@ public class OpeningBook {
    *     it.
    */
   public static Move resolve(final Board board, final String notation) {
-    for (final Move move : board.currentPlayer().getLegalMoves()) {
+    for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
       if (!board.isLegal(move)) {
         continue;
       }
