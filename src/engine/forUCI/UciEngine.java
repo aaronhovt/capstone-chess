@@ -16,27 +16,23 @@ import java.io.PrintStream;
 import java.util.Arrays;
 
 /**
- * The UciEngine class drives the search from the Universal Chess Interface, the text protocol match
- * runners use to talk to a chess engine over a pipe. It reads commands from standard input, holds
- * the position they describe, and answers a search command with the move the search returns. It
- * carries no chess logic beyond resolving notation into a move and back.
+ * The engine as a Universal Chess Interface program: it reads commands from standard input, holds
+ * the position they describe, and answers a search command with the move {@link AlphaBeta}
+ * returns.
  * <p>
- * Only the commands a self play match needs are implemented: uci, isready, setoption for the Hash,
- * Threads and Move Overhead options, ucinewgame, position, go with a node, move time, depth or
- * clock limit, and quit.
- * Anything else is ignored, as the protocol requires. There is no stop command and no infinite
- * search, since the command loop is never reading while a search is running.
+ * The commands are uci, isready, setoption for the Hash, Threads and Move Overhead options,
+ * ucinewgame, position, go with a node, move time, depth or clock limit, and quit. Any other
+ * command is ignored. There is no stop command and no infinite search: commands are not read
+ * while a search runs.
  * <p>
- * Standard output is the protocol channel and carries nothing but protocol lines. This class holds
- * a private handle to it and redirects {@link System#out} to standard error before anything else
- * runs, so that the per iteration report {@link AlphaBeta} prints and any other incidental output
- * land in the log rather than in the protocol.
+ * Standard output carries nothing but protocol lines. {@link #main} keeps its own handle to it and
+ * redirects {@link System#out} to standard error before any command is read, so the report lines
+ * {@link AlphaBeta} prints, and anything else written to {@link System#out}, go to standard error.
  * <p>
- * Positions are built by replaying moves rather than by parsing notation, so the notation this
- * class accepts is exactly the notation {@link Perft#longAlgebraicNotation(Move, Board)} produces.
- * A command that names an illegal move or a malformed position is a fault in the caller rather than
- * a position this engine can play, so it is reported to the log and the process exits with status
- * two rather than searching a position nobody asked for.
+ * Moves are read and written in the long algebraic notation
+ * {@link Perft#longAlgebraicNotation(Move, Board)} produces. A command that names an illegal move
+ * or a malformed position, or a number field that is not a number, is a protocol fault: it is
+ * reported on standard error and the process exits with status {@value #PROTOCOL_FAULT_STATUS}.
  *
  * @author Aaron Ho
  */
@@ -60,7 +56,7 @@ public class UciEngine {
   /** The largest search thread count the Threads option accepts. */
   private static final int MAXIMUM_THREAD_COUNT = 64;
 
-  /** The iterative deepening ceiling used when a node or move time limit ends the search. */
+  /** The depth of a search's last iteration when the go command names no depth. */
   private static final int LIMIT_DEPTH = 64;
 
   /** The node limit used by a go command that names no limit of its own. */
@@ -93,20 +89,21 @@ public class UciEngine {
   /** The position the next search runs from. */
   private Board board = Board.createStandardBoard();
 
-  /** The engine the next search runs on, constructed on first use and replaced by a new game. */
+  /** The engine the next search runs on, created on first use and replaced by a new game. */
   private AlphaBeta engine;
 
-  /** The transposition table size in megabytes the next engine is constructed with. */
+  /** The transposition table size in megabytes the next engine is created with. */
   private int tableSizeMB = DEFAULT_TABLE_SIZE_MB;
 
-  /** The search thread count the next engine is constructed with. */
+  /** The search thread count the next engine is created with. */
   private int threadCount = DEFAULT_THREAD_COUNT;
 
   /** The milliseconds of the remaining clock a search never plans to spend. */
   private int moveOverheadMillis = DEFAULT_MOVE_OVERHEAD_MILLIS;
 
   /**
-   * Constructs an adapter writing its protocol lines to the given channel.
+   * Creates an engine that writes its protocol lines to the given stream. {@link #main} creates
+   * it with standard output; anything else the engine writes goes to {@link System#out}.
    *
    * @param protocol The channel protocol lines are written to.
    */
@@ -115,9 +112,9 @@ public class UciEngine {
   }
 
   /**
-   * Runs the command loop on standard input. Standard output is captured as the protocol channel
-   * and then redirected to standard error before any command is read. Started without the module
-   * {@value VectorModule#NAME}, runs the engine in a new Java process that has it, as
+   * Runs the command loop on standard input. Standard output is kept as the protocol channel and
+   * {@link System#out} is redirected to standard error before any command is read. Started without
+   * the module {@value VectorModule#NAME}, it runs the engine in a new Java process that has it, as
    * {@link VectorModule#relaunchIfMissing} describes.
    *
    * @param args The command line arguments, which are ignored.
@@ -133,7 +130,9 @@ public class UciEngine {
   }
 
   /**
-   * Reads and answers commands until the quit command arrives or the input ends.
+   * Reads and answers commands until the quit command arrives or the input ends, then shuts the
+   * engine down. A protocol fault is written to {@link System#out} with the command that caused it,
+   * and the process exits with status {@value #PROTOCOL_FAULT_STATUS}.
    *
    * @param input The channel commands are read from.
    * @throws IOException If the input cannot be read.
@@ -164,7 +163,8 @@ public class UciEngine {
    *
    * @param tokens The whitespace separated tokens of the command.
    * @return {@code true} to keep reading commands, {@code false} to stop.
-   * @throws IllegalArgumentException If the command names an illegal move or a malformed position.
+   * @throws IllegalArgumentException If the command names an illegal move or a malformed position,
+   *                                  or a number field holds something else.
    */
   private boolean handle(final String[] tokens) {
     switch (tokens[0]) {
@@ -199,12 +199,13 @@ public class UciEngine {
   }
 
   /**
-   * Records an option value. A Hash or Threads value is applied to the engine constructed by the
-   * next new game, not to an engine already constructed. A Move Overhead value applies from the
-   * next search. Values outside an option's range are clamped to it. Unrecognised options are
-   * ignored.
+   * Records an option value. A Hash or Threads value is applied to the engine created by the next
+   * new game, or by the first search when no engine exists, not to an engine already created. A
+   * Move Overhead value applies from the next search. Values outside an option's range are
+   * clamped to it. Unrecognised options are ignored.
    *
    * @param tokens The whitespace separated tokens of the command.
+   * @throws IllegalArgumentException If the value is not a whole number.
    */
   private void setOption(final String[] tokens) {
     final int nameIndex = indexOf(tokens, "name");
@@ -225,8 +226,8 @@ public class UciEngine {
   }
 
   /**
-   * Discards the current engine and constructs a new one, which clears the transposition table and
-   * every heuristic table the search carries between moves.
+   * Shuts the current engine down and creates a new one with the current Hash and Threads values,
+   * which empties the transposition table and every table the search keeps between moves.
    */
   private void newGame() {
     shutdown();
@@ -268,18 +269,19 @@ public class UciEngine {
   /**
    * Searches the current position and reports the depth reached, the score, and the best move.
    * Every limit the command names holds, and the search is stopped by whichever is reached first:
-   * nodes bounds the positions evaluated, movetime bounds the milliseconds spent, and depth bounds
-   * the iterations. The clock of the side to move, wtime or btime, gives the search two limits,
-   * using that side's increment, winc or binc, and movestogo when the command names them: no
-   * iteration is started once the share {@link #clockAllocation(long, long, int, long)} gives,
+   * nodes bounds the nodes the calling thread enters, as {@link AlphaBeta} counts them, movetime
+   * bounds the milliseconds spent, and depth bounds the iterations. The clock of the side to move,
+   * wtime or btime, gives the search two limits, using that side's increment, winc or binc, and
+   * movestogo when the command names them: no iteration is started once the share
+   * {@link #clockAllocation(long, long, int, long)} gives,
    * scaled by how settled the best move is and by the share of the search spent on it, or cut to a
    * tenth when the side to move has only one legal move, has passed, and the search is stopped
    * where it stands at {@link #clockMaximum(long, long, long)}. Both hold back the Move Overhead
    * option's milliseconds of the remaining clock. The other side's clock is ignored. A command
-   * naming no limit searches under the default node limit. A search that
-   * returns no move is reported as the null move with no depth or score, which is what a terminal
-   * position produces. A score holding a checkmate is reported as a distance to mate rather than in
-   * centipawns.
+   * naming no limit searches under a node limit of {@value #DEFAULT_NODE_LIMIT}. A search that
+   * returns no move, as one from a position with no legal move does, is reported as the null move
+   * with no info line. Otherwise an info line gives the depth reached and the score, a score
+   * holding a checkmate being reported as a distance to mate rather than in centipawns.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If a limit is not a number.
@@ -378,7 +380,7 @@ public class UciEngine {
   }
 
   /**
-   * Renders a root score as the score field of a protocol line. A score at or beyond the mate
+   * Returns a root score as the score field of an info line. A score at or beyond the mate
    * threshold is reported as the number of moves to the mate, positive when the side to move
    * delivers it and negative when the side to move is mated. Any other score is reported in
    * centipawns.
@@ -397,7 +399,7 @@ public class UciEngine {
   }
 
   /**
-   * Returns the engine the next search runs on, constructing one if no new game has been started.
+   * Returns the engine the next search runs on, creating one if there is none.
    *
    * @return The engine the next search runs on.
    */
@@ -409,7 +411,7 @@ public class UciEngine {
   }
 
   /**
-   * Shuts the current engine down and discards it. Does nothing if no engine has been constructed.
+   * Shuts the current engine down and discards it. Does nothing if there is none.
    */
   private void shutdown() {
     if (this.engine != null) {
@@ -419,10 +421,8 @@ public class UciEngine {
   }
 
   /**
-   * Finds the legal move the given long algebraic notation names in the current position. Each
-   * legal move is applied and reversed so that its notation can be read from the position it
-   * produces, which is what distinguishes the promotion variants of one move from each other. The
-   * board is restored before this method returns.
+   * Returns the legal move the given long algebraic notation names in the current position. Each
+   * legal move is made and unmade to read its notation, and the board is left as it was.
    *
    * @param notation The long algebraic notation naming the move.
    * @return The move the notation names, or {@code null} if no legal move in this position carries
@@ -448,9 +448,8 @@ public class UciEngine {
   }
 
   /**
-   * Renders a move in long algebraic notation. The move is applied and reversed so that the
-   * notation can be read from the position it produces. The board is restored before this method
-   * returns.
+   * Returns a move of the current position in long algebraic notation. The move is made and
+   * unmade to read its notation, and the board is left as it was.
    *
    * @param move The move to render.
    * @return The long algebraic notation of the move, or the null move notation if there is none.
@@ -468,7 +467,7 @@ public class UciEngine {
   }
 
   /**
-   * Finds the position of a keyword among the tokens of a command.
+   * Returns the index of a keyword among the tokens of a command.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @param keyword The keyword to find.
@@ -516,7 +515,7 @@ public class UciEngine {
   }
 
   /**
-   * Brings a value within the given range.
+   * Returns a value brought within the given range.
    *
    * @param value The value to bring within range.
    * @param minimum The smallest value allowed.
