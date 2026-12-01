@@ -161,6 +161,10 @@ public class TacticalSuite {
                   List.of("h2h3", "a8a7", "h3h2", "a7a8"),
                   6, ScoreBand.drawn(), "h2h3"));
 
+  /** Prevents instantiation. */
+  private TacticalSuite() {
+  }
+
   /**
    * Runs the suite from the command line. With no arguments every position is searched to its own
    * recorded depth, a single numeric argument overrides that depth for every position, the category

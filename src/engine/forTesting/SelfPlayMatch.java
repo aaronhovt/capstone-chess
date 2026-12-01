@@ -1124,6 +1124,10 @@ public class SelfPlayMatch {
     /** The depths those searches reported, summed. */
     private long depth;
 
+    /** Creates the totals of no searches. */
+    public SearchTotals() {
+    }
+
     /**
      * Folds one search into the totals.
      *
@@ -1213,6 +1217,10 @@ public class SelfPlayMatch {
 
     /** What the games had come to when they first settled the sequential test, or {@code null}. */
     private MatchStatistics settlement;
+
+    /** Creates the count of no games. */
+    private Accumulator() {
+    }
 
     /**
      * Folds the games of one pair into the running count.

@@ -12,6 +12,10 @@ import engine.forNetwork.VectorModule;
  */
 public class engineDriver {
 
+  /** Prevents instantiation. */
+  private engineDriver() {
+  }
+
   /**
    * Opens the game window. The program ends when the window is closed. Started without the module
    * {@value VectorModule#NAME}, it opens the window from a new Java process that has the module,

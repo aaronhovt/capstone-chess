@@ -280,6 +280,13 @@ public final class SearchStatistics {
   private long captureCutoffs;
 
   /**
+   * Creates a set of counters, all zero, such as a total for {@link #addTo(SearchStatistics)} to
+   * merge other sets into.
+   */
+  public SearchStatistics() {
+  }
+
+  /**
    * Returns whether the search counts into these statistics, which is fixed when
    * {@link AlphaBeta} is loaded. Calling this loads that class if it is not yet loaded.
    *

@@ -234,6 +234,10 @@ public class AlphaBeta implements MoveStrategy {
 
     /** The nodes searched under all root moves since {@link #rootMoveNodes} was last cleared. */
     long rootNodes;
+
+    /** Creates the state of a thread that has not searched yet. */
+    private ThreadState() {
+    }
   }
 
   /**
@@ -3055,6 +3059,10 @@ public class AlphaBeta implements MoveStrategy {
     long nodeLimit = UNLIMITED_NODES;
     /** The reading of {@link System#nanoTime()} at which this thread stops the search. */
     long deadline = NO_DEADLINE;
+
+    /** Creates counts of zero, with no node limit and no deadline. */
+    private SearchStats() {
+    }
   }
 
   /**
