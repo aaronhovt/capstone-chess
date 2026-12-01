@@ -281,7 +281,8 @@ move generation, and testing code were written for this project.
 ## License
 
 MIT. See [LICENSE](LICENSE). The code derived from BlackWidow-Chess is distributed under the MIT
-License with its author's written permission, as [NOTICE](NOTICE) records.
+License with its author's written permission, as [NOTICE](NOTICE) records. The piece artwork in
+`art/` is by Cburnett and is used under the 3-clause BSD License, whose terms NOTICE carries.
 
 ## Contact
 
