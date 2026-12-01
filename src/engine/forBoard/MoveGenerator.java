@@ -13,7 +13,7 @@ import java.util.Arrays;
  * and the castling moves last, king side first. A pseudo-legal move may leave the mover's own
  * king attacked; {@link Board#isLegal(int)} tests that. A pawn move to the last rank is written
  * as four moves, promoting to a queen, a rook, a bishop and a knight in that order.
- * {@link engine.forPlayer.Player#getLegalMoves()} lists the same moves in the same order.
+ * {@link engine.forPlayer.Player#getPseudoLegalMoves()} lists the same moves in the same order.
  *
  * @author Aaron Ho
  */

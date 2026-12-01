@@ -482,16 +482,16 @@ public final class Board {
 
   /**
    * Returns a new list of the pseudo-legal moves of both sides in the current position, White's
-   * and then Black's, each as {@link Player#getLegalMoves()} returns them. Despite the name, the
-   * moves are not tested for legality; {@link #isLegal(Move)} tests a move of the side to move.
+   * and then Black's, each as {@link Player#getPseudoLegalMoves()} returns them.
+   * {@link #isLegal(Move)} tests whether a move of the side to move is legal.
    *
    * @return The moves.
    */
-  public Collection<Move> getAllLegalMoves() {
-    final List<Move> allLegalMoves = new ArrayList<>();
-    allLegalMoves.addAll(this.whitePlayer.getLegalMoves());
-    allLegalMoves.addAll(this.blackPlayer.getLegalMoves());
-    return allLegalMoves;
+  public Collection<Move> getAllPseudoLegalMoves() {
+    final List<Move> allMoves = new ArrayList<>();
+    allMoves.addAll(this.whitePlayer.getPseudoLegalMoves());
+    allMoves.addAll(this.blackPlayer.getPseudoLegalMoves());
+    return allMoves;
   }
 
   /**

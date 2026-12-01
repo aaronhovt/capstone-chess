@@ -16,7 +16,7 @@
  * <p>
  * {@link engine.forBoard.MoveGenerator} generates pseudo-legal moves, which may leave the mover's
  * king in check, and a caller that needs legal moves tests each one with
- * {@link engine.forBoard.Board#isLegal(int)}. {@link engine.forPlayer.Player#getLegalMoves}
+ * {@link engine.forBoard.Board#isLegal(int)}. {@link engine.forPlayer.Player#getPseudoLegalMoves}
  * returns the same pseudo-legal moves as {@link engine.forBoard.Move}s, so its moves need the same
  * test, through {@link engine.forBoard.Board#isLegal(Move)}. {@link engine.forBoard.AttackDetector}
  * tells whether a square is attacked. {@link engine.forBoard.ZobristHashing} computes and updates

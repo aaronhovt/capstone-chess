@@ -250,7 +250,7 @@ public final class TrainingDataRun {
         return null;
       }
       final List<Move> legalMoves = new ArrayList<>();
-      for (final Move move : board.currentPlayer().getLegalMoves()) {
+      for (final Move move : board.currentPlayer().getPseudoLegalMoves()) {
         if (board.isLegal(move)) {
           legalMoves.add(move);
         }
