@@ -13,6 +13,7 @@ import java.awt.Dimension;
  * @author dareTo81
  * @author Aaron Ho
  */
+@SuppressWarnings("serial")
 final class DebugPanel extends JPanel {
 
   /** The size the strip asks the window for. */
