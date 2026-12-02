@@ -38,7 +38,10 @@ import java.util.Arrays;
  */
 public class UciEngine {
 
-  /** The name this engine reports in answer to the uci command. */
+  /**
+   * The name this engine reports in answer to the uci command, followed by the version
+   * {@link #engineName} finds when there is one.
+   */
   private static final String ENGINE_NAME = "capstone-chess";
 
   /** The author this engine reports in answer to the uci command. */
@@ -187,7 +190,7 @@ public class UciEngine {
    * Reports the engine identity and the supported options.
    */
   private void identify() {
-    this.protocol.println("id name " + ENGINE_NAME);
+    this.protocol.println("id name " + engineName());
     this.protocol.println("id author " + ENGINE_AUTHOR);
     this.protocol.println("option name Hash type spin default " + DEFAULT_TABLE_SIZE_MB +
             " min 1 max " + MAXIMUM_TABLE_SIZE_MB);
@@ -196,6 +199,19 @@ public class UciEngine {
     this.protocol.println("option name Move Overhead type spin default " +
             DEFAULT_MOVE_OVERHEAD_MILLIS + " min 0 max " + MAXIMUM_MOVE_OVERHEAD_MILLIS);
     this.protocol.println("uciok");
+  }
+
+  /**
+   * Returns {@value #ENGINE_NAME} followed by a space and the version recorded as the
+   * {@code Implementation-Version} of the manifest of the jar this class was loaded from, or
+   * {@value #ENGINE_NAME} alone when there is no such version, as when the class is loaded from a
+   * directory.
+   *
+   * @return The name reported in answer to the uci command.
+   */
+  private static String engineName() {
+    final String version = UciEngine.class.getPackage().getImplementationVersion();
+    return version == null ? ENGINE_NAME : ENGINE_NAME + " " + version;
   }
 
   /**

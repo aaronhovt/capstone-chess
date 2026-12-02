@@ -45,7 +45,8 @@ It answers `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, and `q
 command accepts `startpos` or `fen` with an optional `moves` list, and `go` accepts `depth`, `nodes`,
 and `movetime` limits as well as the `wtime`, `btime`, `winc`, `binc`, and `movestogo` clock.
 `Hash`, `Threads`, and `Move Overhead`, the milliseconds of the clock a search never plans to
-spend, are exposed as options.
+spend, are exposed as options. It identifies itself as `capstone-chess` followed by the version
+the jar was built as, such as `capstone-chess 4.2`.
 
 Each jar started without `--add-modules jdk.incubator.vector` starts Java again with it, so both
 start faster as `java --add-modules jdk.incubator.vector -jar <jar>`.
@@ -80,10 +81,16 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | `rescore` | Compiles `RescoreRun`. |
 | `spsa` | Compiles `SpsaTuner`. |
 | `docs` | Writes the Javadoc to `out/docs` and reports what doclint finds in the comments. |
-| `package` | `package <version>` builds the `uci` target, bundles the jar with a Java runtime holding only the modules it needs as `out/package/capstone-chess-<version>-windows-x64/capstone-chess.exe`, and zips that folder with `LICENSE` and `NOTICE`. Uses the JDK's `jlink` and `jpackage`. |
+| `package` | Builds the `uci` target, bundles the jar with a Java runtime holding only the modules it needs as `out/package/capstone-chess-<version>-windows-x64/capstone-chess.exe`, and zips that folder with `LICENSE` and `NOTICE`. `package <ref>` packages that revision, such as a release tag, built with its own `build.bat`, instead of the working tree. Uses the JDK's `jlink` and `jpackage`. |
 | `compare` | Plays one revision against another. Described under Validation Tooling. |
 | `all` | Every target above except `docs`, `package`, and `compare`. This is the default. |
 | `clean` | Removes `out/` and both jars, leaving the `jars/` cache alone. |
+
+The `uci` and `package` targets take the version from the newest release tag reachable from what
+they build, through `git describe`. A tagged commit builds as `4.2`, a commit six past that tag as
+`4.2-6-g<hash>`, and a working tree with uncommitted changes adds `-dirty`. The version goes into
+the UCI jar's manifest and the package's name, and `package` refuses to build without one.
+Releases tagged before the version was recorded report `capstone-chess` alone, even when packaged.
 
 The suite targets compile only. Each one prints the command that runs what it just built, for
 example:
