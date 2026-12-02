@@ -132,13 +132,25 @@ call :buildDocs || exit /b 1
 goto :done
 
 :packageTarget
-set "PACKAGE_VERSION=%~2"
-if not defined PACKAGE_VERSION (
-    echo Usage: build package ^<version^>, for example build package 4.2
+set "PACKAGE_REF=%~2"
+if defined PACKAGE_REF goto :packageRevision
+call :buildUci || exit /b 1
+call :buildPackage "%UCI_JAR%" || exit /b 1
+goto :done
+
+:packageRevision
+set "PACKAGE_SHA="
+for /f "delims=" %%S in ('git rev-list -n 1 "%PACKAGE_REF%" 2^>nul') do set "PACKAGE_SHA=%%S"
+if not defined PACKAGE_SHA (
+    echo Could not resolve %PACKAGE_REF% to a commit.
     exit /b 1
 )
-call :buildUci || exit /b 1
-call :buildPackage "%PACKAGE_VERSION%" || exit /b 1
+set "PACKAGE_SOURCE_JAR=%OUT%\package-source.jar"
+echo [package] building !PACKAGE_SHA:~0,12! from %PACKAGE_REF%
+call :buildInWorktree "!PACKAGE_SHA!" "%PACKAGE_SOURCE_JAR%" || exit /b 1
+call :describeVersion "!PACKAGE_SHA!"
+call :buildPackage "%PACKAGE_SOURCE_JAR%" || exit /b 1
+del /q "%PACKAGE_SOURCE_JAR%"
 goto :done
 
 :cleanTarget
@@ -166,8 +178,9 @@ echo   datagen    compile TrainingDataRun
 echo   rescore    compile RescoreRun, which rescores converted Leela training data
 echo   spsa       compile SpsaTuner, which tunes the search constants against the UCI jar
 echo   docs       write the Javadoc to %OUT%\docs and report what doclint finds in the comments
-echo   package    "build package <version>" bundles the UCI engine with its own Java runtime as
-echo              %PACKAGE_NAME%.exe and zips it in %OUT%\package
+echo   package    bundle the UCI engine with its own Java runtime as %PACKAGE_NAME%.exe and zip
+echo              it in %OUT%\package; "build package <ref>" packages that revision, such as a
+echo              release tag, instead of the working tree
 echo   compare    play one revision against another, see "build compare" for its arguments
 echo   all        every target above except docs, package and compare, which is the default
 echo   clean      remove %OUT% and both jars, leaving %JAR_CACHE%
@@ -281,11 +294,18 @@ if exist "!REV_JAR!" (
     exit /b 0
 )
 echo [compare] building !REV_SHA:~0,12!
+call :buildInWorktree "!REV_SHA!" "!REV_JAR!" || exit /b 1
+exit /b 0
+
+:buildInWorktree
+rem %1 is a commit hash, %2 is the path the jar is copied to. Builds the uci target of that commit
+rem with its own build.bat in %WORKTREE%, copies the jar to %2 and removes the worktree.
+set "TREE_SHA=%~1"
 if not exist "%OUT%" mkdir "%OUT%"
 call :removeWorktree
-git worktree add --detach "%WORKTREE%" !REV_SHA!
+git worktree add --detach "%WORKTREE%" %~1
 if errorlevel 1 (
-    echo Could not check !REV_SHA:~0,12! out into a worktree.
+    echo Could not check !TREE_SHA:~0,12! out into a worktree.
     exit /b 1
 )
 pushd "%WORKTREE%" || exit /b 1
@@ -294,10 +314,10 @@ set "REV_STATUS=!errorlevel!"
 popd
 if not "!REV_STATUS!"=="0" (
     call :removeWorktree
-    echo The uci target failed in !REV_SHA:~0,12!. A revision older than that target cannot be built this way.
+    echo The uci target failed in !TREE_SHA:~0,12!. A revision older than that target cannot be built this way.
     exit /b 1
 )
-copy /y "%WORKTREE%\%UCI_JAR%" "!REV_JAR!" >nul
+copy /y "%WORKTREE%\%UCI_JAR%" "%~2" >nul
 if errorlevel 1 (
     call :removeWorktree
     echo Could not copy the jar out of the worktree.
@@ -345,13 +365,37 @@ copy /y LICENSE "%OUT%\%~1\META-INF\LICENSE" >nul || exit /b 1
 copy /y NOTICE "%OUT%\%~1\META-INF\NOTICE" >nul || exit /b 1
 exit /b 0
 
+:describeVersion
+rem %1 is a revision, or nothing for the working tree. Sets BUILD_VERSION to the version git describe
+rem gives from the newest release tag reachable from it, such as 4.1 on a tagged commit or
+rem 4.1-6-g5fc78cb six commits later, ending in -dirty for a working tree with uncommitted changes.
+rem Sets BUILD_NUMBER to that tag's number, such as 4.1. Leaves both empty when no tag is reachable.
+set "BUILD_VERSION="
+set "BUILD_NUMBER="
+if "%~1"=="" (
+    for /f "delims=" %%V in ('git describe --tags --match "v[0-9]*" --dirty 2^>nul') do set "BUILD_VERSION=%%V"
+) else (
+    for /f "delims=" %%V in ('git describe --tags --match "v[0-9]*" "%~1" 2^>nul') do set "BUILD_VERSION=%%V"
+)
+if not defined BUILD_VERSION exit /b 0
+set "BUILD_VERSION=!BUILD_VERSION:~1!"
+for /f "delims=-" %%N in ("!BUILD_VERSION!") do set "BUILD_NUMBER=%%N"
+exit /b 0
+
 :buildUci
 echo [uci] compiling
 call :compile "uci" "src\engine\uci\UciEngine.java" || exit /b 1
 call :copyLegalNotices "uci" || exit /b 1
 call :copyNetwork "uci" || exit /b 1
-echo [uci] packaging %UCI_JAR%
-"%JDK_BIN%jar" cfe "%UCI_JAR%" %UCI_MAIN% -C "%OUT%\uci" .
+call :describeVersion
+if defined BUILD_VERSION (
+    echo [uci] packaging %UCI_JAR% as version !BUILD_VERSION!
+    > "%OUT%\uci.manifest" echo Implementation-Version: !BUILD_VERSION!
+    "%JDK_BIN%jar" --create --file "%UCI_JAR%" --main-class %UCI_MAIN% --manifest "%OUT%\uci.manifest" -C "%OUT%\uci" .
+) else (
+    echo [uci] packaging %UCI_JAR% without a version, as no release tag is reachable
+    "%JDK_BIN%jar" --create --file "%UCI_JAR%" --main-class %UCI_MAIN% -C "%OUT%\uci" .
+)
 if errorlevel 1 exit /b 1
 exit /b 0
 
@@ -380,23 +424,34 @@ echo [docs] open %OUT%\docs\index.html
 exit /b 0
 
 :buildPackage
-rem %1 is the version. Bundles %UCI_JAR% with a Java runtime as %PACKAGE_NAME%.exe, a console
-rem program that needs no installed Java, and zips the folder holding them with LICENSE and NOTICE.
+rem %1 is the UCI jar to bundle. Bundles it with a Java runtime as %PACKAGE_NAME%.exe, a console
+rem program that needs no installed Java, named for the version :describeVersion last set, and
+rem zips the folder holding them with the LICENSE and NOTICE the jar carries.
+if not defined BUILD_VERSION (
+    echo No release tag is reachable from the revision being packaged, so it has no version.
+    exit /b 1
+)
 set "PACKAGE_DIR=%OUT%\package"
-set "PACKAGE_STEM=%PACKAGE_NAME%-%~1-windows-x64"
+set "PACKAGE_STEM=%PACKAGE_NAME%-!BUILD_VERSION!-windows-x64"
 if exist "%PACKAGE_DIR%" rmdir /s /q "%PACKAGE_DIR%"
 mkdir "%PACKAGE_DIR%\input"
-copy /y "%UCI_JAR%" "%PACKAGE_DIR%\input\" >nul || exit /b 1
+mkdir "%PACKAGE_DIR%\notices"
+copy /y "%~1" "%PACKAGE_DIR%\input\%UCI_JAR%" >nul || exit /b 1
+"%SystemRoot%\System32\tar.exe" -x -f "%PACKAGE_DIR%\input\%UCI_JAR%" -C "%PACKAGE_DIR%\notices" META-INF/LICENSE META-INF/NOTICE
+if errorlevel 1 (
+    echo The jar does not carry META-INF/LICENSE and META-INF/NOTICE.
+    exit /b 1
+)
 echo [package] linking the runtime
 "%JDK_BIN%jlink" --add-modules %PACKAGE_MODULES% --strip-debug --no-man-pages --no-header-files --output "%PACKAGE_DIR%\runtime"
 if errorlevel 1 exit /b 1
-echo [package] building %PACKAGE_NAME%.exe
-"%JDK_BIN%jpackage" --type app-image --name %PACKAGE_NAME% --app-version %~1 --input "%PACKAGE_DIR%\input" --main-jar %UCI_JAR% --main-class %UCI_MAIN% --runtime-image "%PACKAGE_DIR%\runtime" --java-options "--add-modules %VECTOR_MODULE%" --java-options "%PACKAGE_HEAP%" --win-console --dest "%PACKAGE_DIR%\image"
+echo [package] building %PACKAGE_NAME%.exe version !BUILD_VERSION!
+"%JDK_BIN%jpackage" --type app-image --name %PACKAGE_NAME% --app-version !BUILD_NUMBER! --input "%PACKAGE_DIR%\input" --main-jar %UCI_JAR% --main-class %UCI_MAIN% --runtime-image "%PACKAGE_DIR%\runtime" --java-options "--add-modules %VECTOR_MODULE%" --java-options "%PACKAGE_HEAP%" --win-console --dest "%PACKAGE_DIR%\image"
 if errorlevel 1 exit /b 1
 move "%PACKAGE_DIR%\image\%PACKAGE_NAME%" "%PACKAGE_DIR%\%PACKAGE_STEM%" >nul || exit /b 1
 rmdir "%PACKAGE_DIR%\image"
-copy /y LICENSE "%PACKAGE_DIR%\%PACKAGE_STEM%\LICENSE" >nul || exit /b 1
-copy /y NOTICE "%PACKAGE_DIR%\%PACKAGE_STEM%\NOTICE" >nul || exit /b 1
+copy /y "%PACKAGE_DIR%\notices\META-INF\LICENSE" "%PACKAGE_DIR%\%PACKAGE_STEM%\LICENSE" >nul || exit /b 1
+copy /y "%PACKAGE_DIR%\notices\META-INF\NOTICE" "%PACKAGE_DIR%\%PACKAGE_STEM%\NOTICE" >nul || exit /b 1
 echo [package] zipping %PACKAGE_STEM%.zip
 "%SystemRoot%\System32\tar.exe" -a -c -f "%PACKAGE_DIR%\%PACKAGE_STEM%.zip" -C "%PACKAGE_DIR%" "%PACKAGE_STEM%"
 if errorlevel 1 exit /b 1
