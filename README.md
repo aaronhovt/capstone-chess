@@ -50,6 +50,12 @@ spend, are exposed as options.
 Each jar started without `--add-modules jdk.incubator.vector` starts Java again with it, so both
 start faster as `java --add-modules jdk.incubator.vector -jar <jar>`.
 
+A release may also attach `capstone-chess-<version>-windows-x64.zip`, the UCI engine bundled with
+its own Java runtime for 64-bit Windows, which needs no Java installation. Unzip it and point a chess
+GUI or match runner at `capstone-chess.exe`, which speaks UCI exactly as the UCI jar does. It starts
+with the vector module already added and with the Java heap capped at 75% of physical memory, which
+bounds the largest `Hash` it can allocate.
+
 A release documents one build. The repository moves ahead of it between releases, so build from
 source to run current code.
 
@@ -71,9 +77,12 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | `match` | Compiles `SelfPlayMatch`. |
 | `stats` | Compiles `SearchStatisticsRun`. |
 | `datagen` | Compiles `TrainingDataRun`. |
+| `rescore` | Compiles `RescoreRun`. |
 | `spsa` | Compiles `SpsaTuner`. |
+| `docs` | Writes the Javadoc to `out/docs` and reports what doclint finds in the comments. |
+| `package` | `package <version>` builds the `uci` target, bundles the jar with a Java runtime holding only the modules it needs as `out/package/capstone-chess-<version>-windows-x64/capstone-chess.exe`, and zips that folder with `LICENSE` and `NOTICE`. Uses the JDK's `jlink` and `jpackage`. |
 | `compare` | Plays one revision against another. Described under Validation Tooling. |
-| `all` | Every target above except `compare`. This is the default. |
+| `all` | Every target above except `docs`, `package`, and `compare`. This is the default. |
 | `clean` | Removes `out/` and both jars, leaving the `jars/` cache alone. |
 
 The suite targets compile only. Each one prints the command that runs what it just built, for
