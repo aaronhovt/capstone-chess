@@ -12,7 +12,12 @@
  * A move has two forms. {@link engine.board.MoveCode} packs a move into an int, the form that
  * {@link engine.board.MoveGenerator} writes and the search works on.
  * {@link engine.board.Move} wraps a packed move together with the pieces it involves, for the
- * game window, the Universal Chess Interface engine and the testing tools.
+ * game window, the Universal Chess Interface engine and the testing tools, and writes it in the
+ * long algebraic notation of the Universal Chess Interface through
+ * {@link engine.board.Move#toLongAlgebraicNotation}.
+ * <p>
+ * {@link engine.board.FenParser} reads a position in Forsyth-Edwards Notation into a board, and
+ * {@link engine.board.FenWriter} writes a board back out in that notation.
  * <p>
  * {@link engine.board.MoveGenerator} generates pseudo-legal moves, which may leave the mover's
  * king in check, and a caller that needs legal moves tests each one with

@@ -18,6 +18,9 @@ public final class Move {
   /** The move that stands for the absence of a move. */
   private static final Move NULL_MOVE = new Move(null, MoveCode.NONE, null, null, null);
 
+  /** The long algebraic notation of a move that leaves no square, such as the null move. */
+  private static final String NULL_MOVE_NOTATION = "0000";
+
   /**
    * The board this move was created on, read only by {@link #toString()}, whose result is
    * correct only until that board is changed.
@@ -263,6 +266,30 @@ public final class Move {
    */
   public String toNotation(final Board position) {
     return render(position);
+  }
+
+  /**
+   * Returns this move in long algebraic notation: the origin square, the destination square, and
+   * for a promotion the lowercase letter of the piece promoted to, read from the board after the
+   * move. A move that leaves no square, such as the null move, is written as "0000".
+   *
+   * @param resultingBoard The board produced by executing the move.
+   * @return The long algebraic notation of the move.
+   */
+  public String toLongAlgebraicNotation(final Board resultingBoard) {
+    final int origin = getCurrentCoordinate();
+    if (!BoardUtils.isValidTileCoordinate(origin)) {
+      return NULL_MOVE_NOTATION;
+    }
+    final int destination = getDestinationCoordinate();
+    final String notation = BoardUtils.squareName(origin) +
+            BoardUtils.squareName(destination);
+    final Piece placedPiece = resultingBoard.getPiece(destination);
+    if (getMovedPiece().getPieceType() == Piece.PieceType.PAWN &&
+            placedPiece != null && placedPiece.getPieceType() != Piece.PieceType.PAWN) {
+      return notation + placedPiece.getPieceType().toString().toLowerCase();
+    }
+    return notation;
   }
 
   /**

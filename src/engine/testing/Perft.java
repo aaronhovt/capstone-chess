@@ -4,6 +4,8 @@ import engine.Alliance;
 import engine.board.AttackDetector;
 import engine.board.Board;
 import engine.board.BoardUtils;
+import engine.board.FenParser;
+import engine.board.FenWriter;
 import engine.board.Move;
 import engine.board.MoveCode;
 import engine.board.MoveGenerator;
@@ -23,8 +25,8 @@ import java.util.TreeMap;
  * Counts the leaf nodes of the legal move tree of a position to a given depth (perft), the count
  * that published reference values check move generation and move making against. It also breaks
  * a count down by root move (divide), compares the incrementally updated Zobrist hash with one
- * computed from scratch at every node, runs the other consistency walks {@link PerftSuite} uses,
- * and writes moves in long algebraic notation.
+ * computed from scratch at every node, and runs the other consistency walks {@link PerftSuite}
+ * uses.
  * <p>
  * Every walk makes and unmakes moves on the one board it is given, through
  * {@link Board#makeMove(Move)} and {@link Board#unmakeMove()}, and leaves it as it was.
@@ -32,12 +34,6 @@ import java.util.TreeMap;
  * @author Aaron Ho
  */
 public class Perft {
-
-  /**
-   * The long algebraic notation used for a move that has no origin square, matching the null move
-   * convention.
-   */
-  private static final String NULL_MOVE_NOTATION = "0000";
 
   /**
    * Private constructor to prevent instantiation of this utility class.
@@ -142,7 +138,7 @@ public class Perft {
           continue;
         }
         final long nodes = depth == 1 ? 1L : perft(board, depth - 1);
-        subtotals.merge(longAlgebraicNotation(move, board), nodes, Long::sum);
+        subtotals.merge(move.toLongAlgebraicNotation(board), nodes, Long::sum);
       } finally {
         board.unmakeMove();
       }
@@ -802,29 +798,5 @@ public class Perft {
       return "Unmaking the null move: " + playerFault;
     }
     return null;
-  }
-
-  /**
-   * Returns a move in long algebraic notation: the origin square, the destination square, and for
-   * a promotion the lowercase letter of the piece promoted to, read from the board after the move.
-   *
-   * @param move The move to render.
-   * @param resultingBoard The board produced by executing the move.
-   * @return The long algebraic notation of the move.
-   */
-  public static String longAlgebraicNotation(final Move move, final Board resultingBoard) {
-    final int origin = move.getCurrentCoordinate();
-    if (!BoardUtils.isValidTileCoordinate(origin)) {
-      return NULL_MOVE_NOTATION;
-    }
-    final int destination = move.getDestinationCoordinate();
-    final String notation = BoardUtils.squareName(origin) +
-            BoardUtils.squareName(destination);
-    final Piece placedPiece = resultingBoard.getPiece(destination);
-    if (move.getMovedPiece().getPieceType() == Piece.PieceType.PAWN &&
-            placedPiece != null && placedPiece.getPieceType() != Piece.PieceType.PAWN) {
-      return notation + placedPiece.getPieceType().toString().toLowerCase();
-    }
-    return notation;
   }
 }

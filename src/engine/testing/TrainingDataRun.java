@@ -1,6 +1,7 @@
 package engine.testing;
 
 import engine.board.Board;
+import engine.board.FenWriter;
 import engine.board.Move;
 import engine.network.VectorModule;
 import engine.search.AlphaBeta;

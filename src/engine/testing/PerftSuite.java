@@ -1,6 +1,8 @@
 package engine.testing;
 
 import engine.board.Board;
+import engine.board.FenParser;
+import engine.board.FenWriter;
 import engine.board.ZobristHashing;
 import engine.network.VectorModule;
 
