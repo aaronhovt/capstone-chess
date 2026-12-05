@@ -2,13 +2,12 @@ package engine.uci;
 
 import engine.board.Board;
 import engine.board.BoardUtils;
+import engine.board.FenParser;
 import engine.board.Move;
 import engine.board.MoveCode;
 import engine.network.VectorModule;
 import engine.piece.Piece;
 import engine.search.AlphaBeta;
-import engine.testing.FenParser;
-import engine.testing.Perft;
 
 import java.io.BufferedReader;
 import java.io.FileDescriptor;
@@ -38,7 +37,7 @@ import java.util.concurrent.Executors;
  * after each finished iteration is written to standard error.
  * <p>
  * Moves are read and written in the long algebraic notation
- * {@link Perft#longAlgebraicNotation(Move, Board)} produces. A command that names an illegal move
+ * {@link Move#toLongAlgebraicNotation(Board)} produces. A command that names an illegal move
  * or a malformed position, or a number field that is not a number, is a protocol fault: it is
  * reported on standard error and the process exits with status {@value #PROTOCOL_FAULT_STATUS}.
  *
@@ -641,7 +640,7 @@ public class UciEngine {
       this.board.makeMove(move);
       final boolean matches;
       try {
-        matches = Perft.longAlgebraicNotation(move, this.board).equals(notation);
+        matches = move.toLongAlgebraicNotation(this.board).equals(notation);
       } finally {
         this.board.unmakeMove();
       }
@@ -666,7 +665,7 @@ public class UciEngine {
     }
     position.makeMove(move);
     try {
-      return Perft.longAlgebraicNotation(move, position);
+      return move.toLongAlgebraicNotation(position);
     } finally {
       position.unmakeMove();
     }

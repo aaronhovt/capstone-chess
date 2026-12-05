@@ -1,8 +1,6 @@
-package engine.testing;
+package engine.board;
 
 import engine.Alliance;
-import engine.board.Board;
-import engine.board.BoardUtils;
 import engine.piece.Bishop;
 import engine.piece.King;
 import engine.piece.Knight;

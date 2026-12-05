@@ -19,17 +19,11 @@
  *       games between perturbed copies of the engine.
  * </ul>
  * <p>
- * The shared classes are {@link engine.testing.Perft}, which walks and counts the move tree and
- * writes moves in long algebraic notation; {@link engine.testing.FenParser} and
- * {@link engine.testing.FenWriter}, which read and write Forsyth-Edwards Notation;
+ * The shared classes are {@link engine.testing.Perft}, which walks and counts the move tree;
  * {@link engine.testing.EngineProcess}, which drives an engine process over the Universal Chess
  * Interface; {@link engine.testing.Adjudicator}, which ends a game early on the engines'
  * scores; and {@link engine.testing.MatchStatistics}, which turns a match's results into an Elo
- * difference, an interval and the sequential test.
- * <p>
- * Two of these are also used outside testing: the game window and the Universal Chess Interface
- * engine read positions through {@link engine.testing.FenParser}, and the Universal Chess
- * Interface engine reads and writes moves through
- * {@link engine.testing.Perft#longAlgebraicNotation}.
+ * difference, an interval and the sequential test. No class outside this package uses any of
+ * them.
  */
 package engine.testing;

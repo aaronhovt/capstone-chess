@@ -2,6 +2,7 @@ package engine.testing;
 
 import engine.Alliance;
 import engine.board.Board;
+import engine.board.FenParser;
 import engine.board.Move;
 import engine.network.VectorModule;
 
@@ -23,7 +24,7 @@ import java.util.TreeMap;
  * Each book line holds the moves in long algebraic notation, the ECO code, and the opening name,
  * separated by tabs. Blank lines and lines beginning with a hash are ignored. Moves are resolved
  * against the board they are played on, so the notation accepted is exactly the notation
- * {@link Perft#longAlgebraicNotation(Move, Board)} produces.
+ * {@link Move#toLongAlgebraicNotation(Board)} produces.
  * <p>
  * Run from the command line, this class verifies a book: every line must replay legally from the
  * standard starting position, leave White to move in a position that is neither check nor
@@ -153,7 +154,7 @@ public class OpeningBook {
       board.makeMove(move);
       final boolean matches;
       try {
-        matches = Perft.longAlgebraicNotation(move, board).equals(notation);
+        matches = move.toLongAlgebraicNotation(board).equals(notation);
       } finally {
         board.unmakeMove();
       }

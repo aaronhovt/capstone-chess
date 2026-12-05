@@ -2,6 +2,7 @@ package engine.testing;
 
 import engine.board.Board;
 import engine.board.BoardUtils;
+import engine.board.FenParser;
 import engine.board.Move;
 import engine.network.VectorModule;
 import engine.search.AlphaBeta;
@@ -519,7 +520,7 @@ public class TacticalSuite {
     }
     board.makeMove(move);
     try {
-      return Perft.longAlgebraicNotation(move, board);
+      return move.toLongAlgebraicNotation(board);
     } finally {
       board.unmakeMove();
     }

@@ -2,11 +2,11 @@ package engine.gui;
 
 import engine.board.Board;
 import engine.board.BoardUtils;
+import engine.board.FenParser;
 import engine.board.Move;
 import engine.piece.Piece;
 import engine.player.Player;
 import engine.search.AlphaBeta;
-import engine.testing.FenParser;
 
 import javax.swing.JDialog;
 import javax.swing.JFrame;

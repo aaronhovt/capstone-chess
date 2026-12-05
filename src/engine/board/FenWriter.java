@@ -1,8 +1,5 @@
-package engine.testing;
+package engine.board;
 
-import engine.board.Board;
-import engine.board.BoardUtils;
-import engine.board.ZobristHashing;
 import engine.piece.Pawn;
 import engine.piece.Piece;
 
