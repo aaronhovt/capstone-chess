@@ -7,8 +7,6 @@ import engine.search.AlphaBeta;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.OutputStream;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -44,8 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 0.0, both from White's point of view. The lines of a game are written once the game has ended,
  * and the output file is appended to, so runs with different seeds can add to one file.
  * <p>
- * The searches print their iteration reports to standard output, so standard output is silenced
- * while games are played. Progress is reported to standard error.
+ * Progress is reported to standard error.
  * <p>
  * Usage: {@code TrainingDataRun [--games n] [--workers n] [--nodes n] [--seed n]
  * [--random-plies n] [--resign-score centipawns] [--resign-plies n] [--book path]
@@ -170,9 +167,6 @@ public final class TrainingDataRun {
             games, book.getFileName(), seed, randomPlies, nodes, resignScore, resignPlies,
             tableSizeMB, workers, out);
 
-    final PrintStream console = System.out;
-    System.setOut(new PrintStream(OutputStream.nullOutputStream()));
-
     final AtomicInteger finished = new AtomicInteger();
     final AtomicInteger discarded = new AtomicInteger();
     final AtomicLong positions = new AtomicLong();
@@ -221,7 +215,6 @@ public final class TrainingDataRun {
       }
     } finally {
       pool.shutdownNow();
-      System.setOut(console);
     }
   }
 

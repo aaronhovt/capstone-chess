@@ -6,8 +6,6 @@ import engine.board.Move;
 import engine.network.VectorModule;
 import engine.search.AlphaBeta;
 
-import java.io.OutputStream;
-import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -64,7 +62,7 @@ public class TacticalSuite {
   /** The command line flag prefix requesting that only some categories of position be searched. */
   private static final String CATEGORY_FLAG_PREFIX = "--category=";
 
-  /** The command line flag requesting that the engine's own search output be left on screen. */
+  /** The command line flag requesting that the engine's own search output be printed. */
   private static final String VERBOSE_FLAG = "--verbose";
 
   /** The command line flag requesting usage information. */
@@ -171,7 +169,7 @@ public class TacticalSuite {
    * Runs the suite from the command line. With no arguments every position is searched to its own
    * recorded depth, a single numeric argument overrides that depth for every position, the category
    * flag restricts the run to the named categories, the workers flag sets how many positions are
-   * searched at once, and the verbose flag leaves the engine's own search output on screen.
+   * searched at once, and the verbose flag prints the engine's own search output.
    *
    * @param args The command line arguments, as described by the usage text.
    */
@@ -274,7 +272,7 @@ public class TacticalSuite {
    * the results.
    *
    * @param depthOverride The depth to search every position to, or zero to use each recorded depth.
-   * @param verbose Whether to leave the engine's own search output on screen.
+   * @param verbose Whether to print the engine's own search output.
    * @return {@code true} if every position was solved, {@code false} otherwise.
    */
   public static boolean run(final int depthOverride, final boolean verbose) {
@@ -285,7 +283,7 @@ public class TacticalSuite {
    * Searches every position in the suite and prints a report of the results.
    *
    * @param depthOverride The depth to search every position to, or zero to use each recorded depth.
-   * @param verbose Whether to leave the engine's own search output on screen.
+   * @param verbose Whether to print the engine's own search output.
    * @param requestedWorkers The number of positions to search at once, at least one.
    * @return {@code true} if every position was solved, {@code false} otherwise.
    */
@@ -302,7 +300,7 @@ public class TacticalSuite {
    * readable.
    *
    * @param depthOverride The depth to search every position to, or zero to use each recorded depth.
-   * @param verbose Whether to leave the engine's own search output on screen.
+   * @param verbose Whether to print the engine's own search output.
    * @param requestedWorkers The number of positions to search at once, at least one.
    * @param categories The categories of position to search, of which at least one must be
    *        represented in the suite or the run reports a failure.
@@ -321,7 +319,6 @@ public class TacticalSuite {
             depthOverride == NO_DEPTH_OVERRIDE ? ""
                     : ", every one searched to depth " + depthOverride);
 
-    final PrintStream originalOut = System.out;
     final ExecutorService workerPool = Executors.newFixedThreadPool(workers);
     final List<Future<PositionOutcome>> outcomes = new ArrayList<>(selected.size());
     for (int index = 0; index < selected.size(); index++) {
@@ -333,23 +330,20 @@ public class TacticalSuite {
     final Map<Category, Integer> solvedByCategory = new EnumMap<>(Category.class);
     final Map<Category, Integer> totalByCategory = new EnumMap<>(Category.class);
     final long startTime = System.nanoTime();
-    if (!verbose) {
-      System.setOut(new PrintStream(OutputStream.nullOutputStream()));
-    }
     try {
       for (final int index : submissionOrder(selected, depthOverride)) {
         final TacticalPosition position = selected.get(index);
-        outcomes.set(index, workerPool.submit(() -> runPosition(position, depthOverride)));
+        outcomes.set(index, workerPool.submit(() -> runPosition(position, depthOverride, verbose)));
       }
       Category reported = null;
       for (int index = 0; index < selected.size(); index++) {
         final TacticalPosition position = selected.get(index);
         if (position.category() != reported) {
           reported = position.category();
-          originalOut.printf("== %s ==%n%n", reported);
+          System.out.printf("== %s ==%n%n", reported);
         }
         final PositionOutcome outcome = await(outcomes.get(index), position);
-        originalOut.print(outcome.report());
+        System.out.print(outcome.report());
         totalNodes += outcome.nodes();
         totalByCategory.merge(position.category(), 1, Integer::sum);
         if (outcome.solved()) {
@@ -358,7 +352,6 @@ public class TacticalSuite {
         }
       }
     } finally {
-      System.setOut(originalOut);
       workerPool.shutdown();
     }
 
@@ -430,14 +423,15 @@ public class TacticalSuite {
    * Searches a single position and builds a report of whether the engine chose a move the position
    * accepts and returned a score the position accepts. Any moves the position records are replayed
    * onto the board before the search. The score is reported from the point of view of the side to
-   * move. Nothing is printed here; the caller prints the reports in list order.
+   * move. The report is not printed here; the caller prints the reports in list order.
    *
    * @param position The position to search.
    * @param depthOverride The depth to search to, or zero to use the position's recorded depth.
+   * @param verbose Whether the engine prints its report line after each finished iteration.
    * @return The outcome of the search.
    */
   private static PositionOutcome runPosition(final TacticalPosition position,
-                                             final int depthOverride) {
+                                             final int depthOverride, final boolean verbose) {
     final int depth = depthOverride == NO_DEPTH_OVERRIDE ? position.searchDepth() : depthOverride;
     final Board board;
     try {
@@ -454,7 +448,7 @@ public class TacticalSuite {
     }
     final boolean whiteToMove = board.currentPlayer().getAlliance().isWhite();
     final long startTime = System.nanoTime();
-    final SearchOutcome outcome = search(board, depth);
+    final SearchOutcome outcome = search(board, depth, verbose);
     final double elapsedSeconds = (System.nanoTime() - startTime) / NANOSECONDS_PER_SECOND;
     final String chosenNotation = describe(board, outcome.move());
     final double sideToMoveScore = whiteToMove ? outcome.score() : -outcome.score();
@@ -484,10 +478,15 @@ public class TacticalSuite {
    *
    * @param board The position to search.
    * @param depth The depth to search to.
+   * @param verbose Whether the engine prints its report line after each finished iteration to
+   *                {@link System#out}.
    * @return The outcome of the search.
    */
-  private static SearchOutcome search(final Board board, final int depth) {
+  private static SearchOutcome search(final Board board, final int depth, final boolean verbose) {
     final AlphaBeta engine = new AlphaBeta(depth, TABLE_SIZE_MB, SEARCH_THREADS);
+    if (verbose) {
+      engine.setReportListener(System.out::println);
+    }
     try {
       final Move move = engine.execute(board, depth);
       return new SearchOutcome(move, engine.getLastScore(), engine.getBoardsEvaluated());

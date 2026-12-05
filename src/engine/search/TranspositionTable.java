@@ -68,8 +68,7 @@ public final class TranspositionTable {
   private volatile byte currentAge;
 
   /**
-   * Creates an empty table of the largest power of two of slots that fits in the given size,
-   * and prints a line describing it to {@link System#out}.
+   * Creates an empty table of the largest power of two of slots that fits in the given size.
    *
    * @param sizeMB The size of the table in megabytes, at least one.
    */
@@ -81,9 +80,6 @@ public final class TranspositionTable {
     words = new long[PADDING + size * WORDS_PER_SLOT];
     mask = size - 1;
     currentAge = 0;
-
-    System.out.println("Transposition Table created with " + size + " entries (" +
-            ((long) size * WORDS_PER_SLOT * Long.BYTES / (1024 * 1024)) + " MB)");
   }
 
   /**
