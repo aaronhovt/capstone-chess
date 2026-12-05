@@ -41,9 +41,12 @@ self contained, evaluation network included, and can be pointed at by a chess GU
 java -jar capstone-chess-uci.jar
 ```
 
-It answers `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, and `quit`. The `position`
-command accepts `startpos` or `fen` with an optional `moves` list, and `go` accepts `depth`, `nodes`,
-and `movetime` limits as well as the `wtime`, `btime`, `winc`, `binc`, and `movestogo` clock.
+It answers `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `stop`, and `quit`. The
+`position` command accepts `startpos` or `fen` with an optional `moves` list, and `go` accepts
+`depth`, `nodes`, and `movetime` limits, the `wtime`, `btime`, `winc`, `binc`, and `movestogo`
+clock, and `infinite`. Commands are read while a search runs, so `stop` plays the best move found so
+far, and each finished iteration is reported in an `info` line with its depth, score, nodes, speed,
+time, and principal variation.
 `Hash`, `Threads`, and `Move Overhead`, the milliseconds of the clock a search never plans to
 spend, are exposed as options. It identifies itself as `capstone-chess` followed by the version
 the jar was built as, such as `capstone-chess 4.2`.
@@ -232,7 +235,7 @@ into a virtual environment at the repository root.
 | `engine.board` | 3,369 | Board state with piece bitboards, the move class and packed int moves, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
 | `engine.piece` | 726 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
 | `engine.player` | 287 | Per-colour move lists and check, mate, and castling state. |
-| `engine.search` | 4,271 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
+| `engine.search` | 4,264 | Search, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
 | `engine.network` | 737 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
 | `engine.gui` | 1,779 | The Swing interface: the board view, move history, search report strip, game setup dialog, and the reader that draws the SVG piece artwork as shapes. |
 | `engine.testing` | 7,088 | Perft and tactical suites, FEN parsing and writing, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
