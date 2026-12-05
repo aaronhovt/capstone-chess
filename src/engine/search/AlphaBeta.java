@@ -140,6 +140,9 @@ public class AlphaBeta implements MoveStrategy {
    */
   private final MoveHistory history = new MoveHistory();
 
+  /** The move ordering every search thread of this engine uses. */
+  private final MoveOrdering ordering = new MoveOrdering(history);
+
   /**
    * The number of quiet moves searched at one node that are held for penalizing. A node that cuts
    * off after searching more quiet moves than this leaves the ones past the limit unpenalized.
@@ -524,54 +527,6 @@ public class AlphaBeta implements MoveStrategy {
    */
   private static final int SEE_PRUNING_MOVES = Tunable.intValue("SEE_PRUNING_MOVES", 0);
 
-  /** The low bits of a packed quiescence ordering key that hold the source index of a capture. */
-  private static final long INDEX_MASK = (1L << 30) - 1;
-
-  /** The number of low bits of a packed standard ordering key that hold a move's source index. */
-  private static final int ORDER_INDEX_BITS = 10;
-
-  /** The mask that recovers a move's source index from a packed standard ordering key. */
-  private static final long ORDER_INDEX_MASK = (1L << ORDER_INDEX_BITS) - 1;
-
-  /**
-   * The mask that recovers the negated score from a packed standard ordering key shifted right by
-   * ORDER_INDEX_BITS.
-   */
-  private static final long ORDER_SCORE_MASK = (1L << 32) - 1;
-
-  /** The bit position at which a packed standard ordering key holds its tier. */
-  private static final int ORDER_TIER_SHIFT = ORDER_INDEX_BITS + 32;
-
-  /** The bit position within a packed standard ordering key's tier that holds the capture rank. */
-  private static final int ORDER_RANK_SHIFT = 2;
-
-  /** The tier bit a packed standard ordering key sets when its quiet move is not a killer move. */
-  private static final long KILLER_TIER_BIT = 2;
-
-  /** The tier bit a packed standard ordering key sets when its quiet move is not a countermove. */
-  private static final long COUNTER_TIER_BIT = 1;
-
-  /** The tier rank of a capture whose static exchange score is not negative. */
-  private static final long GOOD_CAPTURE_RANK = 0;
-
-  /** The tier rank of a move that is not a capture. */
-  private static final long QUIET_RANK = 1;
-
-  /** The tier rank of a capture whose static exchange score is negative. */
-  private static final long BAD_CAPTURE_RANK = 2;
-
-  /**
-   * The evasion targets passed for a node whose side to move is not in check, under which every
-   * generated move is kept.
-   */
-  private static final long ANY_SQUARE = -1L;
-
-  /**
-   * The number of leading moves of a main search node that are each selected from the remaining
-   * ordering keys before the keys left after them are sorted.
-   */
-  private static final int SELECTED_MOVES = 3;
-
   /** The score of a checkmate delivered at the root, reduced by one for each ply to the mate. */
   public static final double MATE_VALUE = 1000000;
 
@@ -582,199 +537,6 @@ public class AlphaBeta implements MoveStrategy {
   private final StaticExchangeEvaluator seeEvaluator = StaticExchangeEvaluator.get();
 
   /**
-   * Returns the root moves of the given position in search order: moves that give check first,
-   * then castling moves, then good captures, quiet moves and bad captures in that order, then by
-   * static exchange score and by history score, each highest first. Moves that compare equal keep
-   * generation order.
-   *
-   * @param board The root position.
-   * @return The packed root moves in search order.
-   */
-  private int[] orderRootMoves(final Board board) {
-    final int[] generated = new int[MoveGenerator.MAX_MOVES];
-    final int count = MoveGenerator.generate(board, board.currentPlayer().getAlliance(), generated);
-    final int historySide = MoveHistory.historySideOf(board);
-    final boolean[] givesCheck = new boolean[count];
-    final int[] exchangeScores = new int[count];
-    final int[] historyScores = new int[count];
-    final Integer[] order = new Integer[count];
-    for (int i = 0; i < count; i++) {
-      final int move = generated[i];
-      givesCheck[i] = AttackDetector.givesCheck(board, move);
-      exchangeScores[i] = MoveCode.isCapture(move) ? seeEvaluator.evaluate(board, move) : 0;
-      historyScores[i] = history.historyOf(move, historySide);
-      order[i] = i;
-    }
-
-    Arrays.sort(order, (first, second) -> {
-      int comparison = Boolean.compare(givesCheck[second], givesCheck[first]);
-      if (comparison == 0) {
-        comparison = Boolean.compare(MoveCode.isCastle(generated[second]),
-                MoveCode.isCastle(generated[first]));
-      }
-      if (comparison == 0) {
-        comparison = Long.compare(captureRankOf(generated[first], exchangeScores[first]),
-                captureRankOf(generated[second], exchangeScores[second]));
-      }
-      if (comparison == 0) {
-        comparison = Integer.compare(exchangeScores[second], exchangeScores[first]);
-      }
-      if (comparison == 0) {
-        comparison = Integer.compare(historyScores[second], historyScores[first]);
-      }
-      return comparison;
-    });
-
-    final int[] sorted = new int[count];
-    for (int i = 0; i < count; i++) {
-      sorted[i] = generated[order[i]];
-    }
-    return sorted;
-  }
-
-  /**
-   * Returns the ordering rank of the given packed move, which places a good capture before a
-   * quiet move and a quiet move before a bad capture.
-   *
-   * @param move The packed move to rank.
-   * @param exchangeScore The static exchange score of the move, if it captures.
-   * @return GOOD_CAPTURE_RANK, QUIET_RANK, or BAD_CAPTURE_RANK.
-   */
-  private static long captureRankOf(final int move, final int exchangeScore) {
-    if (!MoveCode.isCapture(move)) {
-      return QUIET_RANK;
-    }
-    return exchangeScore >= 0 ? GOOD_CAPTURE_RANK : BAD_CAPTURE_RANK;
-  }
-
-  /**
-   * Writes the moves of the side to move at the given ply into that ply's row of the generated
-   * move buffer, in generation order, and the packed ordering key of each to the same index of the
-   * ply's row of the ordering key buffer. Ascending key order is search order: good captures
-   * first, then killer moves, the countermove and the other quiet moves by
-   * {@link MoveHistory#quietScoreOf quiet score}, then bad captures; captures are ordered by static
-   * exchange score. Moves that compare equal keep generation order. The keys are distinct, and
-   * {@link #moveIndexOf} and {@link #exchangeScoreOf} read a key's move and exchange score. When
-   * the side to move is in check, only the moves that {@link #answersCheck} keeps are written.
-   *
-   * @param state The state of the calling thread.
-   * @param board The current board position.
-   * @param ply The current search ply.
-   * @param evasionTargets The {@link AttackDetector#evasionTargets} of the side to move when it is
-   *                       in check, and {@link #ANY_SQUARE} when it is not.
-   * @return The number of moves written.
-   */
-  private int writeOrderKeys(final ThreadState state, final Board board, final int ply,
-                             final long evasionTargets) {
-    final NegamaxBuffers buffers = state.negamaxBuffers;
-    final int[] generated = buffers.generated()[ply];
-    final long[] orderKeys = buffers.orderKeys()[ply];
-    final Alliance side = board.currentPlayer().getAlliance();
-    int count = MoveGenerator.generate(board, side, generated);
-    if (evasionTargets != ANY_SQUARE) {
-      final long king = board.getPieces(side, Piece.PieceType.KING);
-      int kept = 0;
-      for (int i = 0; i < count; i++) {
-        final int move = generated[i];
-        if (answersCheck(move, king, evasionTargets)) {
-          generated[kept++] = move;
-        }
-      }
-      count = kept;
-    }
-    final short[][] killers = state.killers;
-    final int counter = history.counterMoveOf(board);
-    final int historySide = MoveHistory.historySideOf(board);
-    final int previous = earlierMovedPiece(state, ply, 1);
-    final int ownPrevious = earlierMovedPiece(state, ply, 2);
-
-    for (int i = 0; i < count; i++) {
-      final int move = generated[i];
-      final boolean capture = MoveCode.isCapture(move);
-
-      final int exchangeScore = capture ? seeEvaluator.evaluate(board, move) : 0;
-
-      final long rank = capture ? (exchangeScore >= 0 ? GOOD_CAPTURE_RANK : BAD_CAPTURE_RANK) :
-              QUIET_RANK;
-      long tier = rank << ORDER_RANK_SHIFT;
-      if (!capture) {
-        final short code = MoveCode.tableCode(move);
-        tier += (code == killers[0][ply] || code == killers[1][ply] ? 0 : KILLER_TIER_BIT) +
-                (code == counter ? 0 : COUNTER_TIER_BIT);
-      }
-      final long secondary = (long) Integer.MAX_VALUE - (capture ? (long) exchangeScore :
-              (long) history.quietScoreOf(board, move, historySide, previous, ownPrevious));
-
-      orderKeys[i] = (tier << ORDER_TIER_SHIFT) | (secondary << ORDER_INDEX_BITS) | i;
-    }
-    return count;
-  }
-
-  /**
-   * Returns whether a move of a side in check can answer the check: a king move, an en passant
-   * capture, or a move that lands on one of the given evasion targets. A move this rejects is
-   * illegal. A move this keeps may still be illegal if it is one of those three kinds or moves a
-   * pinned piece.
-   *
-   * @param move The packed move.
-   * @param king The square of the moving side's king, as one bit per square.
-   * @param evasionTargets The {@link AttackDetector#evasionTargets} of the moving side.
-   * @return {@code true} if the move can answer the check.
-   */
-  private static boolean answersCheck(final int move, final long king,
-                                      final long evasionTargets) {
-    return ((king >>> MoveCode.origin(move)) & 1L) != 0L || MoveCode.isEnPassant(move)
-            || ((evasionTargets >>> MoveCode.destination(move)) & 1L) != 0L;
-  }
-
-  /**
-   * Returns the generation index of the move a packed standard ordering key belongs to.
-   *
-   * @param orderKey The packed ordering key.
-   * @return The index of its move in the generated move buffer.
-   */
-  private static int moveIndexOf(final long orderKey) {
-    return (int) (orderKey & ORDER_INDEX_MASK);
-  }
-
-  /**
-   * Returns the static exchange score held in a packed standard ordering key. The result is
-   * meaningful only for the key of a capture.
-   *
-   * @param orderKey The packed ordering key of a capture.
-   * @return The static exchange score of the capture.
-   */
-  private static int exchangeScoreOf(final long orderKey) {
-    return (int) ((long) Integer.MAX_VALUE - ((orderKey >>> ORDER_INDEX_BITS) & ORDER_SCORE_MASK));
-  }
-
-  /**
-   * Returns the {@link SearchStatistics} cutoff class of the move a packed standard ordering key
-   * belongs to.
-   *
-   * @param orderKey The packed ordering key of the move.
-   * @param tableMove Whether the move is the transposition table move searched first.
-   * @return The cutoff class.
-   */
-  private static int cutClassOf(final long orderKey, final boolean tableMove) {
-    if (tableMove) {
-      return SearchStatistics.CUT_BY_TABLE_MOVE;
-    }
-    final long tier = orderKey >>> ORDER_TIER_SHIFT;
-    final long rank = tier >>> ORDER_RANK_SHIFT;
-    if (rank == GOOD_CAPTURE_RANK) {
-      return SearchStatistics.CUT_BY_GOOD_CAPTURE;
-    } else if (rank == BAD_CAPTURE_RANK) {
-      return SearchStatistics.CUT_BY_BAD_CAPTURE;
-    } else if ((tier & KILLER_TIER_BIT) == 0) {
-      return SearchStatistics.CUT_BY_KILLER;
-    } else if ((tier & COUNTER_TIER_BIT) == 0) {
-      return SearchStatistics.CUT_BY_COUNTERMOVE;
-    }
-    return SearchStatistics.CUT_BY_OTHER_QUIET;
-  }
-
-  /**
    * Returns the search statistics of the calling thread. Called only when
    * {@link #COLLECT_STATISTICS} is set.
    *
@@ -782,26 +544,6 @@ public class AlphaBeta implements MoveStrategy {
    */
   private static SearchStatistics statistics() {
     return SearchStatistics.current();
-  }
-
-  /**
-   * Swaps the smallest of the keys from the given index up to the given count into the given
-   * index.
-   *
-   * @param keys The packed ordering keys.
-   * @param from The index to fill, which must be less than count.
-   * @param count The number of leading entries of keys that hold a key.
-   */
-  private static void selectSmallestKey(final long[] keys, final int from, final int count) {
-    int smallest = from;
-    for (int i = from + 1; i < count; i++) {
-      if (keys[i] < keys[smallest]) {
-        smallest = i;
-      }
-    }
-    final long key = keys[smallest];
-    keys[smallest] = keys[from];
-    keys[from] = key;
   }
 
   /**
@@ -1327,7 +1069,7 @@ public class AlphaBeta implements MoveStrategy {
       }
       final int generated = MoveGenerator.generate(line, line.currentPlayer().getAlliance(),
               moves);
-      final int index = indexOfMoveCode(moves, generated, entry.moveCode);
+      final int index = MoveOrdering.indexOfMoveCode(moves, generated, entry.moveCode);
       if (index < 0 || !line.isLegal(moves[index])) {
         break;
       }
@@ -1650,7 +1392,7 @@ public class AlphaBeta implements MoveStrategy {
    */
   private RootResult searchRoot(final Board board, final int depth, final double alpha,
                                 final double beta, final int previousBestMove) {
-    final int[] rootMoves = orderRootMoves(board);
+    final int[] rootMoves = ordering.orderRootMoves(board);
 
     if (rootMoves.length == 0) {
       return new RootResult(MoveCode.NONE, 0, NO_VARIATION);
@@ -1762,58 +1504,6 @@ public class AlphaBeta implements MoveStrategy {
       return !board.currentPlayer().isInCheckMate();
     }
     return board.repetitionCount() >= 2;
-  }
-
-  /**
-   * Returns the index among the first entries of the given array of the packed move whose
-   * transposition table code is the given code.
-   *
-   * @param moves The packed moves to search.
-   * @param count The number of leading entries of moves that hold a move.
-   * @param moveCode The code of the move to find.
-   * @return The index of that move, or -1 if none of those moves has that code.
-   */
-  private static int indexOfMoveCode(final int[] moves, final int count, final short moveCode) {
-    for (int i = 0; i < count; i++) {
-      if (MoveCode.tableCode(moves[i]) == moveCode) {
-        return i;
-      }
-    }
-    return -1;
-  }
-
-  /**
-   * Writes the move with the given transposition table code into the first entry of a ply's
-   * generated move buffer, and a key that refers to it into the first entry of its ordering key
-   * buffer, if the side to move has that move among its pseudo-legal moves and, when that side is
-   * in check, {@link #answersCheck} keeps it. Either way, other entries of the generated move
-   * buffer may be overwritten.
-   *
-   * @param board The current board position.
-   * @param moveCode The transposition table code of the move.
-   * @param generated The ply's generated move buffer.
-   * @param orderKeys The ply's ordering key buffer.
-   * @param evasionTargets The {@link AttackDetector#evasionTargets} of the side to move when it is
-   *                       in check, and {@link #ANY_SQUARE} when it is not.
-   * @return {@code true} if the move was written, {@code false} if it was not.
-   */
-  private static boolean placeTableMove(final Board board, final short moveCode,
-                                        final int[] generated, final long[] orderKeys,
-                                        final long evasionTargets) {
-    final Alliance side = board.currentPlayer().getAlliance();
-    final int count = MoveGenerator.generateFrom(board, side, MoveCode.origin(moveCode),
-            generated);
-    final int index = indexOfMoveCode(generated, count, moveCode);
-    if (index < 0) {
-      return false;
-    }
-    if (evasionTargets != ANY_SQUARE && !answersCheck(generated[index],
-            board.getPieces(side, Piece.PieceType.KING), evasionTargets)) {
-      return false;
-    }
-    generated[0] = generated[index];
-    orderKeys[0] = 0L;
-    return true;
   }
 
   /**
@@ -2012,7 +1702,7 @@ public class AlphaBeta implements MoveStrategy {
                                         final boolean lateMoves, final long[] checkSquares) {
     int kept = from;
     for (int i = from; i < count; i++) {
-      final int move = generated[moveIndexOf(keys[i])];
+      final int move = generated[MoveOrdering.moveIndexOf(keys[i])];
       if (MoveCode.isCapture(move) || MoveCode.promotionType(move) != null
               || AttackDetector.givesCheck(board, move, checkSquares)) {
         keys[kept++] = keys[i];
@@ -2068,7 +1758,7 @@ public class AlphaBeta implements MoveStrategy {
    * Returns the origins from which a move of the side to move can leave that side's own king in
    * check: the king's square and the squares of the side's pinned pieces. An en passant capture
    * can as well, from any origin. When the side is in check, this holds only for the moves
-   * {@link #answersCheck} keeps.
+   * {@link MoveOrdering#answersCheck} keeps.
    *
    * @param board The board in the position before the move.
    * @return The origins, as one bit per square.
@@ -2159,8 +1849,9 @@ public class AlphaBeta implements MoveStrategy {
    * </ol>
    * <p>
    * The table move is searched first and the other moves after it in the order
-   * {@link #writeOrderKeys} gives them. When the side to move is in check, only the moves
-   * {@link #answersCheck} keeps are searched. Before it is made, a move is skipped if it is:
+   * {@link MoveOrdering#writeOrderKeys} gives them. When the side to move is in check, only the
+   * moves {@link MoveOrdering#answersCheck} keeps are searched. Before it is made, a move is
+   * skipped if it is:
    * <ul>
    *   <li>a capture at {@link #SEE_PRUNING_DEPTH} or less, after more than
    *       {@link #SEE_PRUNING_MOVES} legal moves, whose static exchange score is below
@@ -2411,13 +2102,16 @@ public class AlphaBeta implements MoveStrategy {
     final int ownPrevious = earlierMovedPiece(state, ply, 2);
     final long testedOrigins = testedOrigins(board);
     final long evasionTargets = inCheckAtNode ?
-            AttackDetector.evasionTargets(board, board.currentPlayer().getAlliance()) : ANY_SQUARE;
+            AttackDetector.evasionTargets(board, board.currentPlayer().getAlliance()) :
+            MoveOrdering.ANY_SQUARE;
     final long[] checkSquares = state.checkSquares[ply];
     AttackDetector.writeCheckSquares(board, checkSquares);
 
     final boolean ttMoveFirst = ttMoveCode != TranspositionTable.NO_MOVE &&
-            placeTableMove(board, ttMoveCode, generatedMoves, orderKeys, evasionTargets);
-    int moveCount = ttMoveFirst ? 1 : writeOrderKeys(state, board, ply, evasionTargets);
+            MoveOrdering.placeTableMove(board, ttMoveCode, generatedMoves, orderKeys,
+                    evasionTargets);
+    int moveCount = ttMoveFirst ? 1 : ordering.writeOrderKeys(board, generatedMoves, orderKeys,
+            evasionTargets, killers[0][ply], killers[1][ply], previous, ownPrevious);
     boolean othersKeyed = !ttMoveFirst;
     final boolean quietPruning = !inCheckAtNode
             && (depth <= LATE_MOVE_PRUNING_DEPTH || depth <= QUIET_FUTILITY_DEPTH);
@@ -2426,9 +2120,10 @@ public class AlphaBeta implements MoveStrategy {
 
     for (int moveIndex = 0; moveIndex < moveCount || !othersKeyed; moveIndex++) {
       if (!othersKeyed && moveIndex == 1) {
-        moveCount = writeOrderKeys(state, board, ply, evasionTargets);
+        moveCount = ordering.writeOrderKeys(board, generatedMoves, orderKeys, evasionTargets,
+                killers[0][ply], killers[1][ply], previous, ownPrevious);
         othersKeyed = true;
-        final int ttIndex = indexOfMoveCode(generatedMoves, moveCount, ttMoveCode);
+        final int ttIndex = MoveOrdering.indexOfMoveCode(generatedMoves, moveCount, ttMoveCode);
         final long ttKey = orderKeys[ttIndex];
         orderKeys[ttIndex] = orderKeys[0];
         orderKeys[0] = ttKey;
@@ -2453,9 +2148,9 @@ public class AlphaBeta implements MoveStrategy {
           break;
         }
       } else if (!keysSorted) {
-        if (moveIndex < SELECTED_MOVES) {
+        if (moveIndex < MoveOrdering.SELECTED_MOVES) {
           if (moveIndex > 0 || !ttMoveFirst) {
-            selectSmallestKey(orderKeys, moveIndex, moveCount);
+            MoveOrdering.selectSmallestKey(orderKeys, moveIndex, moveCount);
           }
         } else {
           Arrays.sort(orderKeys, moveIndex, moveCount);
@@ -2463,13 +2158,13 @@ public class AlphaBeta implements MoveStrategy {
         }
       }
       final long orderKey = orderKeys[moveIndex];
-      final int move = generatedMoves[moveIndexOf(orderKey)];
+      final int move = generatedMoves[MoveOrdering.moveIndexOf(orderKey)];
       if (excluding && MoveCode.tableCode(move) == excludedMove) {
         continue;
       }
       final boolean capture = MoveCode.isCapture(move);
       if (capture && depth <= SEE_PRUNING_DEPTH && movesSearched > SEE_PRUNING_MOVES &&
-              exchangeScoreOf(orderKey) < SEE_PRUNING_THRESHOLD) {
+              MoveOrdering.exchangeScoreOf(orderKey) < SEE_PRUNING_THRESHOLD) {
         if (COLLECT_STATISTICS) {
           statistics().exchangeSkip();
         }
@@ -2605,7 +2300,7 @@ public class AlphaBeta implements MoveStrategy {
         if (currentAlpha >= beta) {
           if (COLLECT_STATISTICS) {
             statistics().failHigh(depth, movesSearched,
-                    cutClassOf(orderKey, moveIndex == 0 && ttMoveFirst));
+                    MoveOrdering.cutClassOf(orderKey, moveIndex == 0 && ttMoveFirst));
           }
           if (!capture) {
             final short code = MoveCode.tableCode(move);
@@ -2703,8 +2398,7 @@ public class AlphaBeta implements MoveStrategy {
     for (int i = 0; i < captureCount; i++) {
       final int seeScore = seeEvaluator.evaluate(board, captures[i]);
       if (seeScore >= exchangeFloor) {
-        final long descendingSee = (long) Integer.MAX_VALUE - (long) seeScore;
-        orderKeys[candidateCount++] = (descendingSee << 30) | i;
+        orderKeys[candidateCount++] = MoveOrdering.captureKey(seeScore, i);
       }
     }
     if (candidateCount == 0) {
@@ -2718,7 +2412,7 @@ public class AlphaBeta implements MoveStrategy {
     final long zobristHash = board.getZobristHash();
     final double probCutAlpha = probCutBeta - ZERO_WINDOW;
     for (int order = 0; order < candidateCount; order++) {
-      final int move = captures[(int) (orderKeys[order] & INDEX_MASK)];
+      final int move = captures[MoveOrdering.captureIndexOf(orderKeys[order])];
       final boolean givesCheck = AttackDetector.givesCheck(board, move, checkSquares);
       state.movedPieces[ply] = MoveHistory.pieceDestinationOf(board, move);
       board.makeMove(move);
@@ -2867,13 +2561,12 @@ public class AlphaBeta implements MoveStrategy {
 
     for (int i = 0; i < captureCount; i++) {
       captureSeeScores[i] = seeEvaluator.evaluate(board, captures[i]);
-      final long descendingSee = (long) Integer.MAX_VALUE - (long) captureSeeScores[i];
-      orderKeys[i] = (descendingSee << 30) | i;
+      orderKeys[i] = MoveOrdering.captureKey(captureSeeScores[i], i);
     }
     Arrays.sort(orderKeys, 0, captureCount);
 
     for (int order = 0; order < captureCount; order++) {
-      final int index = (int) (orderKeys[order] & INDEX_MASK);
+      final int index = MoveOrdering.captureIndexOf(orderKeys[order]);
       final int move = captures[index];
       final int seeScore = captureSeeScores[index];
       final boolean promotion = MoveCode.promotionType(move) != null;
