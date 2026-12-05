@@ -83,8 +83,9 @@ public class AlphaBeta implements MoveStrategy {
   private final AtomicLong cacheMisses = new AtomicLong(0);
 
   /**
-   * The receiver of the report line printed after each completed iteration of the main search.
-   * It is called on the thread running {@link #execute}.
+   * The receiver of the report line built after each completed iteration of the main search,
+   * which discards it unless {@link #setReportListener} has replaced it. It is called on the thread
+   * running {@link #execute}.
    */
   private volatile Consumer<String> reportListener = report -> { };
 
@@ -843,8 +844,7 @@ public class AlphaBeta implements MoveStrategy {
    * Creates an engine with the given default search depth, transposition table size, and search
    * thread count. The count includes the thread that calls {@link #execute}, so a count of one
    * searches on the calling thread alone; only then does a search of a position give the same
-   * result every time. The table is allocated here, which prints a line describing it to
-   * {@link System#out}, and serves every search this engine runs.
+   * result every time. The table is allocated here and serves every search this engine runs.
    *
    * @param maxDepth The depth used by {@link #execute(Board)} when no depth is supplied per search.
    * @param tableSizeMB The size of the transposition table in megabytes, at least one.
@@ -960,9 +960,9 @@ public class AlphaBeta implements MoveStrategy {
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
    * <p>
-   * After each finished iteration the main search prints a report line to {@link System#out},
-   * passes it to the {@link #setReportListener report listener}, and passes an {@link Iteration}
-   * record to the {@link #setIterationListener iteration listener} if one is set.
+   * After each finished iteration the main search passes a report line to the
+   * {@link #setReportListener report listener} and an {@link Iteration} record to the
+   * {@link #setIterationListener iteration listener} if one is set.
    *
    * @param board The position to search, which is left unchanged.
    * @param searchDepth The depth of the last iteration.
@@ -1060,7 +1060,6 @@ public class AlphaBeta implements MoveStrategy {
                 EvaluationCache.describe(this.cacheHits.get() + stats.cacheHits,
                         this.cacheMisses.get() + stats.cacheMisses));
 
-        System.out.println(report);
         this.reportListener.accept(report);
 
         final Consumer<Iteration> listener = this.iterationListener;
@@ -1373,7 +1372,7 @@ public class AlphaBeta implements MoveStrategy {
   }
 
   /**
-   * Sets the receiver of the report line printed after each completed iteration of the main
+   * Sets the receiver of the report line built after each completed iteration of the main
    * search, replacing any receiver set before. It is called on the thread running
    * {@link #execute}, so a receiver that updates a user interface must hand the line over to that
    * interface's thread.

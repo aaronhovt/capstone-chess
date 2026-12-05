@@ -34,9 +34,8 @@ import java.util.concurrent.Executors;
  * ucinewgame, position and go wait until the search has reported its move. A stop that arrives
  * when no search runs is ignored.
  * <p>
- * Standard output carries nothing but protocol lines. {@link #main} keeps its own handle to it and
- * redirects {@link System#out} to standard error before any command is read, so the report lines
- * {@link AlphaBeta} prints, and anything else written to {@link System#out}, go to standard error.
+ * Standard output carries nothing but protocol lines. The report line {@link AlphaBeta} builds
+ * after each finished iteration is written to standard error.
  * <p>
  * Moves are read and written in the long algebraic notation
  * {@link Perft#longAlgebraicNotation(Move, Board)} produces. A command that names an illegal move
@@ -140,7 +139,7 @@ public class UciEngine {
 
   /**
    * Creates an engine that writes its protocol lines to the given stream. {@link #main} creates
-   * it with standard output; anything else the engine writes goes to {@link System#out}.
+   * it with standard output; anything else the engine writes goes to {@link System#err}.
    *
    * @param protocol The channel protocol lines are written to.
    */
@@ -149,10 +148,9 @@ public class UciEngine {
   }
 
   /**
-   * Runs the command loop on standard input. Standard output is kept as the protocol channel and
-   * {@link System#out} is redirected to standard error before any command is read. Started without
-   * the module {@value VectorModule#NAME}, it runs the engine in a new Java process that has it, as
-   * {@link VectorModule#relaunchIfMissing} describes.
+   * Runs the command loop on standard input, with standard output as the protocol channel.
+   * Started without the module {@value VectorModule#NAME}, it runs the engine in a new Java process
+   * that has it, as {@link VectorModule#relaunchIfMissing} describes.
    *
    * @param args The command line arguments, which are ignored.
    * @throws IOException If standard input cannot be read.
@@ -160,7 +158,6 @@ public class UciEngine {
   public static void main(final String[] args) throws IOException {
     VectorModule.relaunchIfMissing(UciEngine.class, args);
     final PrintStream protocol = new PrintStream(new FileOutputStream(FileDescriptor.out), true);
-    System.setOut(System.err);
     try (BufferedReader input = new BufferedReader(new InputStreamReader(System.in))) {
       new UciEngine(protocol).run(input);
     }
@@ -169,7 +166,7 @@ public class UciEngine {
   /**
    * Reads and answers commands until the quit command arrives or the input ends, then stops any
    * search running, waits for it to report its move, and shuts the engine down. A protocol fault is
-   * written to {@link System#out} with the command that caused it, and the process exits with
+   * written to {@link System#err} with the command that caused it, and the process exits with
    * status {@value #PROTOCOL_FAULT_STATUS}.
    *
    * @param input The channel commands are read from.
@@ -187,8 +184,8 @@ public class UciEngine {
           break;
         }
       } catch (final IllegalArgumentException exception) {
-        System.out.println("Protocol fault: " + exception.getMessage());
-        System.out.println("Command: " + command);
+        System.err.println("Protocol fault: " + exception.getMessage());
+        System.err.println("Command: " + command);
         shutdown();
         System.exit(PROTOCOL_FAULT_STATUS);
       }
@@ -343,12 +340,13 @@ public class UciEngine {
 
   /**
    * Returns a new engine with the current Hash and Threads values that reports each finished
-   * iteration as an info line.
+   * iteration as an info line and writes its report line to {@link System#err}.
    *
    * @return The new engine.
    */
   private AlphaBeta createEngine() {
     final AlphaBeta created = new AlphaBeta(LIMIT_DEPTH, this.tableSizeMB, this.threadCount);
+    created.setReportListener(System.err::println);
     created.setIterationListener(iteration -> this.protocol.println(infoLine(iteration.depth(),
             iteration.score(), iteration.nodes(), iteration.millis(),
             iteration.principalVariation())));
@@ -510,8 +508,8 @@ public class UciEngine {
       }
       this.protocol.println("bestmove " + notation);
     } catch (final RuntimeException | Error failure) {
-      System.out.println("Search fault: " + failure);
-      failure.printStackTrace(System.out);
+      System.err.println("Search fault: " + failure);
+      failure.printStackTrace(System.err);
       System.exit(SEARCH_FAULT_STATUS);
     } finally {
       synchronized (this.searchLock) {

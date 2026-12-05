@@ -7,8 +7,6 @@ import engine.search.AlphaBeta;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.OutputStream;
-import java.io.PrintStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -52,9 +50,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * with the same engine and network writes the same bytes as one that was not stopped. A finished
  * file ends its progress file with the line {@code done} and is skipped by later runs.
  * <p>
- * Files are rescored in parallel, one file per worker. The searches print their iteration reports
- * to standard output, so standard output is silenced while files are rescored. Progress is
- * reported to standard error.
+ * Files are rescored in parallel, one file per worker. Progress is reported to standard error.
  * <p>
  * Usage: {@code RescoreRun --in dir --out dir [--from n] [--count n] [--workers n] [--nodes n]
  * [--hash megabytes]}
@@ -200,8 +196,6 @@ public final class RescoreRun {
                     "position, %d MB hash, %d files at once, writing to %s%n",
             files.size(), from, end - 1, tars.size(), in, nodes, tableSizeMB, workers, out);
 
-    final PrintStream console = System.out;
-    System.setOut(new PrintStream(OutputStream.nullOutputStream()));
     final AtomicLong searched = new AtomicLong();
     final AtomicInteger finished = new AtomicInteger();
     final long start = System.currentTimeMillis();
@@ -231,7 +225,6 @@ public final class RescoreRun {
       }
     } finally {
       pool.shutdownNow();
-      System.setOut(console);
     }
     final double seconds = (System.currentTimeMillis() - start) / 1000.0;
     System.err.printf("Finished: %d files, %d lines, %d kept, %d searched in this run, %.0f s%n",

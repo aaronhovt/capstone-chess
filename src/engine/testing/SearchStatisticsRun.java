@@ -7,8 +7,6 @@ import engine.search.AlphaBeta;
 import engine.search.SearchStatistics;
 
 import java.io.IOException;
-import java.io.OutputStream;
-import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,9 +31,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * on score with a match's default thresholds.
  * <p>
  * This class sets the system property {@value SearchStatistics#PROPERTY}, which turns counting
- * on, before the search is first used. A run that finds counting off refuses to play. The searches
- * print their iteration reports to standard output, so standard output is silenced while games
- * are played and the report is written once they are finished.
+ * on, before the search is first used. A run that finds counting off refuses to play. The report
+ * is written to standard output once the games are finished.
  * <p>
  * Usage: {@code SearchStatisticsRun [--games n] [--workers n] [--nodes n] [--seed n]
  * [--book path] [--hash megabytes] [--report path]}
@@ -133,9 +130,6 @@ public final class SearchStatisticsRun {
     final List<OpeningBook.Opening> openings = new ArrayList<>(OpeningBook.load(book));
     Collections.shuffle(openings, new Random(seed));
 
-    final PrintStream console = System.out;
-    System.setOut(new PrintStream(OutputStream.nullOutputStream()));
-
     final SearchStatistics total = new SearchStatistics();
     final AtomicInteger finished = new AtomicInteger();
     final int gameCount = games;
@@ -167,14 +161,13 @@ public final class SearchStatisticsRun {
       }
     } finally {
       pool.shutdownNow();
-      System.setOut(console);
     }
 
     final String header = String.format("Search statistics: %d games from %s (seed %d), %d nodes " +
                     "per move, %d MB hash, %d games at once, %.0f s%n%n", gameCount,
             book.getFileName(), seed, nodeLimit, tableSize, workers,
             (System.currentTimeMillis() - start) / 1000.0);
-    final PrintWriter out = new PrintWriter(console, true);
+    final PrintWriter out = new PrintWriter(System.out, true);
     out.print(header);
     total.report(out);
     out.flush();
