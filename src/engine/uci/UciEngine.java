@@ -1,8 +1,11 @@
 package engine.uci;
 
 import engine.board.Board;
+import engine.board.BoardUtils;
 import engine.board.Move;
+import engine.board.MoveCode;
 import engine.network.VectorModule;
+import engine.piece.Piece;
 import engine.search.AlphaBeta;
 import engine.testing.FenParser;
 import engine.testing.Perft;
@@ -14,6 +17,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * The engine as a Universal Chess Interface program: it reads commands from standard input, holds
@@ -21,9 +26,13 @@ import java.util.Arrays;
  * returns.
  * <p>
  * The commands are uci, isready, setoption for the Hash, Threads and Move Overhead options,
- * ucinewgame, position, go with a node, move time, depth or clock limit, and quit. Any other
- * command is ignored. There is no stop command and no infinite search: commands are not read
- * while a search runs.
+ * ucinewgame, position, go with a node, move time, depth or clock limit or infinite, stop, and
+ * quit. Any other command is ignored.
+ * <p>
+ * A search runs on a thread of its own, and commands are read while it runs. Stop ends the search,
+ * isready is answered at once, and quit ends the search and then the program. Uci, setoption,
+ * ucinewgame, position and go wait until the search has reported its move. A stop that arrives
+ * when no search runs is ignored.
  * <p>
  * Standard output carries nothing but protocol lines. {@link #main} keeps its own handle to it and
  * redirects {@link System#out} to standard error before any command is read, so the report lines
@@ -86,8 +95,33 @@ public class UciEngine {
   /** The exit status used when a command names an illegal move or a malformed position. */
   private static final int PROTOCOL_FAULT_STATUS = 2;
 
+  /** The exit status used when a search fails with an exception or error. */
+  private static final int SEARCH_FAULT_STATUS = 1;
+
   /** The channel protocol lines are written to, held separately from {@link System#out}. */
   private final PrintStream protocol;
+
+  /**
+   * The single thread every search runs on, so that the search state {@link AlphaBeta} keeps for
+   * each thread lasts from one search to the next.
+   */
+  private final ExecutorService searchThread = Executors.newSingleThreadExecutor(task -> {
+    final Thread thread = new Thread(task, "uci-search");
+    thread.setDaemon(true);
+    return thread;
+  });
+
+  /**
+   * The lock that guards {@link #searching} and {@link #stopReceived}, notified when either
+   * changes.
+   */
+  private final Object searchLock = new Object();
+
+  /** Whether a search has been started and has not yet reported its move. */
+  private boolean searching;
+
+  /** Whether the stop command has arrived during the current search. */
+  private boolean stopReceived;
 
   /** The position the next search runs from. */
   private Board board = Board.createStandardBoard();
@@ -133,9 +167,10 @@ public class UciEngine {
   }
 
   /**
-   * Reads and answers commands until the quit command arrives or the input ends, then shuts the
-   * engine down. A protocol fault is written to {@link System#out} with the command that caused it,
-   * and the process exits with status {@value #PROTOCOL_FAULT_STATUS}.
+   * Reads and answers commands until the quit command arrives or the input ends, then stops any
+   * search running, waits for it to report its move, and shuts the engine down. A protocol fault is
+   * written to {@link System#out} with the command that caused it, and the process exits with
+   * status {@value #PROTOCOL_FAULT_STATUS}.
    *
    * @param input The channel commands are read from.
    * @throws IOException If the input cannot be read.
@@ -158,11 +193,15 @@ public class UciEngine {
         System.exit(PROTOCOL_FAULT_STATUS);
       }
     }
+    stopSearch();
+    awaitSearch();
     shutdown();
+    this.searchThread.shutdown();
   }
 
   /**
-   * Answers one command.
+   * Answers one command. A command that changes the engine or its position, or starts a search,
+   * first waits for any search running to report its move.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @return {@code true} to keep reading commands, {@code false} to stop.
@@ -171,19 +210,71 @@ public class UciEngine {
    */
   private boolean handle(final String[] tokens) {
     switch (tokens[0]) {
-      case "uci" -> identify();
       case "isready" -> this.protocol.println("readyok");
-      case "setoption" -> setOption(tokens);
-      case "ucinewgame" -> newGame();
-      case "position" -> setPosition(tokens);
-      case "go" -> go(tokens);
+      case "stop" -> stopSearch();
       case "quit" -> {
         return false;
+      }
+      case "uci", "setoption", "ucinewgame", "position", "go" -> {
+        awaitSearch();
+        switch (tokens[0]) {
+          case "uci" -> identify();
+          case "setoption" -> setOption(tokens);
+          case "ucinewgame" -> newGame();
+          case "position" -> setPosition(tokens);
+          default -> go(tokens);
+        }
       }
       default -> {
       }
     }
     return true;
+  }
+
+  /**
+   * Asks the running search to stop, if one runs. Does nothing otherwise.
+   */
+  private void stopSearch() {
+    synchronized (this.searchLock) {
+      if (this.searching) {
+        this.stopReceived = true;
+        this.engine.requestStop();
+        this.searchLock.notifyAll();
+      }
+    }
+  }
+
+  /**
+   * Waits until no search is running, returning early only if the calling thread is interrupted.
+   */
+  private void awaitSearch() {
+    synchronized (this.searchLock) {
+      while (this.searching) {
+        try {
+          this.searchLock.wait();
+        } catch (final InterruptedException exception) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+    }
+  }
+
+  /**
+   * Waits until the stop command has arrived during the current search, returning early only if
+   * the calling thread is interrupted.
+   */
+  private void awaitStop() {
+    synchronized (this.searchLock) {
+      while (!this.stopReceived) {
+        try {
+          this.searchLock.wait();
+        } catch (final InterruptedException exception) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+    }
   }
 
   /**
@@ -247,7 +338,21 @@ public class UciEngine {
    */
   private void newGame() {
     shutdown();
-    this.engine = new AlphaBeta(LIMIT_DEPTH, this.tableSizeMB, this.threadCount);
+    this.engine = createEngine();
+  }
+
+  /**
+   * Returns a new engine with the current Hash and Threads values that reports each finished
+   * iteration as an info line.
+   *
+   * @return The new engine.
+   */
+  private AlphaBeta createEngine() {
+    final AlphaBeta created = new AlphaBeta(LIMIT_DEPTH, this.tableSizeMB, this.threadCount);
+    created.setIterationListener(iteration -> this.protocol.println(infoLine(iteration.depth(),
+            iteration.score(), iteration.nodes(), iteration.millis(),
+            iteration.principalVariation())));
+    return created;
   }
 
   /**
@@ -293,11 +398,16 @@ public class UciEngine {
    * scaled by how settled the best move is and by the share of the search spent on it, or cut to a
    * tenth when the side to move has only one legal move, has passed, and the search is stopped
    * where it stands at {@link #clockMaximum(long, long, long)}. Both hold back the Move Overhead
-   * option's milliseconds of the remaining clock. The other side's clock is ignored. A command
-   * naming no limit searches under a node limit of {@value #DEFAULT_NODE_LIMIT}. A search that
+   * option's milliseconds of the remaining clock. The other side's clock is ignored. Infinite adds
+   * no limit of its own, and the move is not reported until the stop command arrives, even when
+   * the search has finished. A command naming neither a limit nor infinite searches under a node
+   * limit of {@value #DEFAULT_NODE_LIMIT}.
+   * <p>
+   * The search runs on the search thread and this method returns once it has started. Each
+   * finished iteration is reported in an info line, as {@link #infoLine} gives it. A search that
    * returns no move, as one from a position with no legal move does, is reported as the null move
-   * with no info line. Otherwise an info line gives the depth reached and the score, a score
-   * holding a checkmate being reported as a distance to mate rather than in centipawns.
+   * with no further info line. Otherwise a last info line gives the depth of the deepest iteration
+   * finished and the score and line of the move returned, before the move itself.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If a limit is not a number.
@@ -344,20 +454,101 @@ public class UciEngine {
               clockMaximum(remainingMillis, allocationMillis, this.moveOverheadMillis));
       limited = true;
     }
-    if (!limited) {
+    final boolean infinite = indexOf(tokens, "infinite") >= 0;
+    if (!limited && !infinite) {
       nodeLimit = DEFAULT_NODE_LIMIT;
     }
 
-    final Move bestMove = engine().execute(this.board, searchDepth, nodeLimit,
-            softTimeLimitMillis, timeLimitMillis);
-    final String notation = notationOf(bestMove);
-    if (!NULL_MOVE_NOTATION.equals(notation)) {
-      final double score = engine().getLastScore();
-      final double relativeScore = white ? score : -score;
-      this.protocol.println("info depth " + engine().getLastDepth() + " score " +
-              scoreOf(relativeScore));
+    final AlphaBeta searchEngine = engine();
+    final Board position = this.board;
+    final int depth = searchDepth;
+    final long nodes = nodeLimit;
+    final long softMillis = softTimeLimitMillis;
+    final long hardMillis = timeLimitMillis;
+    synchronized (this.searchLock) {
+      this.searching = true;
     }
-    this.protocol.println("bestmove " + notation);
+    this.searchThread.execute(() -> search(searchEngine, position, white, depth, nodes,
+            softMillis, hardMillis, infinite));
+  }
+
+  /**
+   * Runs one search on the search thread and reports it, as {@link #go} describes, then marks the
+   * search finished and withdraws any stop request it received. A search that fails with an
+   * exception or error is written to {@link System#out} and the process exits with status
+   * {@value #SEARCH_FAULT_STATUS}.
+   *
+   * @param searchEngine The engine to search on.
+   * @param position The position to search, which no other thread may change until the search is
+   *                 marked finished.
+   * @param white Whether White is to move in the position.
+   * @param searchDepth The depth of the last iteration.
+   * @param nodeLimit The node limit, as {@link AlphaBeta#execute(Board, int, long, long, long)}
+   *                  takes it.
+   * @param softTimeLimitMillis The soft time limit, as that method takes it.
+   * @param timeLimitMillis The time limit, as that method takes it.
+   * @param infinite Whether to hold the move back until the stop command arrives.
+   */
+  private void search(final AlphaBeta searchEngine, final Board position, final boolean white,
+                      final int searchDepth, final long nodeLimit,
+                      final long softTimeLimitMillis, final long timeLimitMillis,
+                      final boolean infinite) {
+    try {
+      final long start = System.nanoTime();
+      final Move bestMove = searchEngine.execute(position, searchDepth, nodeLimit,
+              softTimeLimitMillis, timeLimitMillis);
+      final long millis = (System.nanoTime() - start) / 1_000_000L;
+      if (infinite) {
+        awaitStop();
+      }
+      final String notation = notationOf(position, bestMove);
+      if (!NULL_MOVE_NOTATION.equals(notation)) {
+        final double score = searchEngine.getLastScore();
+        this.protocol.println(infoLine(searchEngine.getLastDepth(), white ? score : -score,
+                searchEngine.getBoardsEvaluated(), millis,
+                searchEngine.getLastPrincipalVariation()));
+      }
+      this.protocol.println("bestmove " + notation);
+    } catch (final RuntimeException | Error failure) {
+      System.out.println("Search fault: " + failure);
+      failure.printStackTrace(System.out);
+      System.exit(SEARCH_FAULT_STATUS);
+    } finally {
+      synchronized (this.searchLock) {
+        searchEngine.clearStopRequest();
+        this.searching = false;
+        this.stopReceived = false;
+        this.searchLock.notifyAll();
+      }
+    }
+  }
+
+  /**
+   * Returns an info line giving a search's depth, score, node count, speed, elapsed time, and
+   * principal variation. A score holding a checkmate is given as a distance to mate rather than in
+   * centipawns. The pv field is left out when the variation is empty.
+   *
+   * @param depth The depth of the iteration reported.
+   * @param relativeScore The root score from the point of view of the side to move.
+   * @param nodes The nodes the search has entered.
+   * @param millis The milliseconds the search has run for.
+   * @param variation The packed moves of the principal variation, from the root position.
+   * @return The info line.
+   */
+  private static String infoLine(final int depth, final double relativeScore, final long nodes,
+                                 final long millis, final int[] variation) {
+    final StringBuilder line = new StringBuilder("info depth ").append(depth)
+            .append(" score ").append(scoreOf(relativeScore))
+            .append(" nodes ").append(nodes)
+            .append(" nps ").append(nodes * 1000 / Math.max(1, millis))
+            .append(" time ").append(millis);
+    if (variation.length > 0) {
+      line.append(" pv");
+      for (final int move : variation) {
+        line.append(' ').append(notationOf(move));
+      }
+    }
+    return line.toString();
   }
 
   /**
@@ -421,7 +612,7 @@ public class UciEngine {
    */
   private AlphaBeta engine() {
     if (this.engine == null) {
-      this.engine = new AlphaBeta(LIMIT_DEPTH, this.tableSizeMB, this.threadCount);
+      this.engine = createEngine();
     }
     return this.engine;
   }
@@ -464,22 +655,37 @@ public class UciEngine {
   }
 
   /**
-   * Returns a move of the current position in long algebraic notation. The move is made and
-   * unmade to read its notation, and the board is left as it was.
+   * Returns a move of the given position in long algebraic notation. The move is made and unmade
+   * to read its notation, and the board is left as it was.
    *
+   * @param position The position the move is played from.
    * @param move The move to render.
    * @return The long algebraic notation of the move, or the null move notation if there is none.
    */
-  private String notationOf(final Move move) {
+  private static String notationOf(final Board position, final Move move) {
     if (move == null || move == Move.nullMove()) {
       return NULL_MOVE_NOTATION;
     }
-    this.board.makeMove(move);
+    position.makeMove(move);
     try {
-      return Perft.longAlgebraicNotation(move, this.board);
+      return Perft.longAlgebraicNotation(move, position);
     } finally {
-      this.board.unmakeMove();
+      position.unmakeMove();
     }
+  }
+
+  /**
+   * Returns a packed move in long algebraic notation: its origin and destination squares, followed
+   * by the lower case letter of the piece a promotion makes.
+   *
+   * @param move The packed move.
+   * @return The long algebraic notation of the move.
+   */
+  private static String notationOf(final int move) {
+    final String notation = BoardUtils.squareName(MoveCode.origin(move)) +
+            BoardUtils.squareName(MoveCode.destination(move));
+    final Piece.PieceType promotion = MoveCode.promotionType(move);
+    return promotion == null ? notation : notation + promotion.toString().toLowerCase();
   }
 
   /**

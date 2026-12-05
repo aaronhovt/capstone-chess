@@ -89,11 +89,26 @@ public class AlphaBeta implements MoveStrategy {
    */
   private volatile Consumer<String> reportListener = report -> { };
 
+  /**
+   * The receiver of the {@link Iteration} record passed after each completed iteration of the main
+   * search, or {@code null} if there is none. It is called on the thread running {@link #execute}.
+   */
+  private volatile Consumer<Iteration> iterationListener;
+
   /** The root score of the most recent search, from White's point of view. */
   private volatile double lastScore;
 
   /** The depth of the deepest iteration the most recent search finished. */
   private volatile int lastDepth;
+
+  /** The principal variation of the move the most recent search returned, as packed moves. */
+  private volatile int[] lastPrincipalVariation = NO_VARIATION;
+
+  /** Whether {@link #requestStop()} has been called since {@link #clearStopRequest()} last was. */
+  private volatile boolean stopRequested;
+
+  /** Whether the running search has finished its first iteration. */
+  private volatile boolean firstIterationFinished;
 
   /**
    * The search state of each thread that searches for this engine. A thread's state is created on
@@ -114,7 +129,7 @@ public class AlphaBeta implements MoveStrategy {
   private final ExecutorService searchThreadPool;
 
   /** The transposition table every search thread of this engine shares. */
-  private final LocklessTranspositionTable transpositionTable;
+  private final TranspositionTable transpositionTable;
 
   /** The cache of static evaluations every search thread of this engine shares. */
   private final EvaluationCache evaluationCache = new EvaluationCache();
@@ -177,6 +192,19 @@ public class AlphaBeta implements MoveStrategy {
      * search path at that ply, which writes it before it searches any move.
      */
     final double[] staticEvals = new double[MAX_SEARCH_DEPTH];
+
+    /**
+     * The principal variation found below each ply as packed moves, starting with the move played
+     * at that ply. Only nodes searched with an open window write a ply's row, and its entries are
+     * meaningful only up to the length held for that ply in {@link #principalVariationLengths}.
+     */
+    final int[][] principalVariations = new int[MAX_SEARCH_DEPTH][MAX_SEARCH_DEPTH];
+
+    /**
+     * The number of moves held in each ply's row of {@link #principalVariations}. A node searched
+     * with an open window sets the next ply's length to zero before it searches each move.
+     */
+    final int[] principalVariationLengths = new int[MAX_SEARCH_DEPTH];
 
     /**
      * The arrays a quiescence node at each ply writes its moves, their static exchange scores and
@@ -291,6 +319,9 @@ public class AlphaBeta implements MoveStrategy {
 
   /** The deadline held by a search that is not under a time limit. */
   private static final long NO_DEADLINE = Long.MAX_VALUE;
+
+  /** The principal variation of a search that found no move. */
+  private static final int[] NO_VARIATION = new int[0];
 
   /** The mask a node count is tested against to decide whether the clock is read. */
   private static final long TIME_CHECK_MASK = 1023;
@@ -955,7 +986,7 @@ public class AlphaBeta implements MoveStrategy {
     this.maxDepth = maxDepth;
     this.threadCount = threadCount;
     this.searchThreadPool = Executors.newFixedThreadPool(Math.max(1, threadCount - 1));
-    this.transpositionTable = new LocklessTranspositionTable(tableSizeMB);
+    this.transpositionTable = new TranspositionTable(tableSizeMB);
   }
 
   /**
@@ -1040,7 +1071,8 @@ public class AlphaBeta implements MoveStrategy {
    * iteration it was in the middle of finished searching a root move whose score landed inside
    * that iteration's window, the move and score returned are that iteration's best so far;
    * otherwise they are those of the deepest iteration that finished. The first iteration is held
-   * to neither limit, so a finished iteration always exists. When the soft time limit is shorter
+   * to neither limit nor to {@link #requestStop()}, so a finished iteration always exists. A stop
+   * request ends the search as a limit does. When the soft time limit is shorter
    * than the time limit, no further iteration is started once the soft time limit, multiplied by a
    * factor from {@link #SOFT_TIME_SCALES} and by {@link #NODE_SHARE_BASE} less the best move's
    * share of the root nodes searched so far, times {@link #NODE_SHARE_FACTOR}, has passed. The
@@ -1051,8 +1083,9 @@ public class AlphaBeta implements MoveStrategy {
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
    * <p>
-   * After each finished iteration the main search prints a report line to {@link System#out} and
-   * passes it to the {@link #setReportListener report listener}.
+   * After each finished iteration the main search prints a report line to {@link System#out},
+   * passes it to the {@link #setReportListener report listener}, and passes an {@link Iteration}
+   * record to the {@link #setIterationListener iteration listener} if one is set.
    *
    * @param board The position to search, which is left unchanged.
    * @param searchDepth The depth of the last iteration.
@@ -1074,6 +1107,7 @@ public class AlphaBeta implements MoveStrategy {
     final boolean softLimited = softTimeLimitMillis < timeLimitMillis;
     final boolean singleMove = softLimited && legalMoveCount(board) == 1;
     int bestMove = MoveCode.NONE;
+    int[] bestVariation = NO_VARIATION;
     double bestScore = 0;
     int bestDepth = 0;
     int stableIterations = 0;
@@ -1120,6 +1154,7 @@ public class AlphaBeta implements MoveStrategy {
 
         final boolean sameMove = result.move() == bestMove;
         bestMove = result.move();
+        bestVariation = result.principalVariation();
         bestScore = result.score();
 
         if (searchStopped) {
@@ -1128,6 +1163,13 @@ public class AlphaBeta implements MoveStrategy {
 
         bestDepth = currentDepth;
         stableIterations = sameMove ? stableIterations + 1 : 0;
+
+        if (currentDepth == 1) {
+          this.firstIterationFinished = true;
+          if (this.stopRequested) {
+            this.searchStopped = true;
+          }
+        }
 
         recordHistory(mainBoard, bestMove, currentDepth);
 
@@ -1144,6 +1186,12 @@ public class AlphaBeta implements MoveStrategy {
         System.out.println(report);
         this.reportListener.accept(report);
 
+        final Consumer<Iteration> listener = this.iterationListener;
+        if (listener != null) {
+          listener.accept(new Iteration(currentDepth, bestScore, evaluatedPositions,
+                  executionTime, extendedVariation(mainBoard, bestVariation, currentDepth)));
+        }
+
         if (softLimited) {
           final double bestMoveShare =
                   (double) mainState.rootMoveNodes[MoveCode.tableCode(bestMove)] /
@@ -1158,6 +1206,7 @@ public class AlphaBeta implements MoveStrategy {
         }
       }
     } finally {
+      this.firstIterationFinished = false;
       stopHelperSearches(helpers);
       addCounts(stats);
     }
@@ -1168,6 +1217,8 @@ public class AlphaBeta implements MoveStrategy {
     this.lastScore =
             (mainBoard.currentPlayer().getAlliance().isWhite() ? bestScore : -bestScore) + 0.0;
     this.lastDepth = bestDepth;
+    this.lastPrincipalVariation =
+            extendedVariation(mainBoard, bestVariation, Math.max(1, bestDepth));
 
     if (COLLECT_STATISTICS) {
       statistics().searchFinished(bestDepth, System.currentTimeMillis() - startTime,
@@ -1318,6 +1369,130 @@ public class AlphaBeta implements MoveStrategy {
   public void shutdown() {
     this.searchStopped = true;
     this.searchThreadPool.shutdown();
+  }
+
+  /**
+   * Asks the running search, or the next one if none is running, to stop. A search that has
+   * finished its first iteration is stopped where it stands, as a limit stops it; one that has not
+   * is stopped as soon as its first iteration finishes, so the search still returns a move. The
+   * request holds, for every search started after it, until {@link #clearStopRequest()} is called.
+   * It may be called from any thread.
+   */
+  public void requestStop() {
+    this.stopRequested = true;
+    if (this.firstIterationFinished) {
+      this.searchStopped = true;
+    }
+  }
+
+  /**
+   * Withdraws a stop requested through {@link #requestStop()}. Calling it while a search runs does
+   * not restart a search already stopped.
+   */
+  public void clearStopRequest() {
+    this.stopRequested = false;
+  }
+
+  /**
+   * Sets the receiver of the {@link Iteration} record passed after each completed iteration of the
+   * main search, replacing any receiver set before. It is called on the thread running
+   * {@link #execute}, after the {@link #setReportListener report listener}.
+   *
+   * @param listener The receiver of the iteration records.
+   */
+  public void setIterationListener(final Consumer<Iteration> listener) {
+    this.iterationListener = Objects.requireNonNull(listener);
+  }
+
+  /**
+   * Returns the principal variation of the move the most recent search returned, starting with
+   * that move: the line the main search found below it at the open window searches that gave it
+   * its score. Where that line ends before the depth the search finished, as at a transposition
+   * table cutoff or the quiescence search, it is continued from the transposition table up to
+   * that depth, as far as the table holds legal moves.
+   *
+   * @return The packed moves of the variation, empty if the search returned no move.
+   */
+  public int[] getLastPrincipalVariation() {
+    return this.lastPrincipalVariation.clone();
+  }
+
+  /**
+   * Returns a principal variation continued from the transposition table: the given line,
+   * followed, while the result holds fewer than the given number of moves, by the move stored for
+   * the position the result reaches, for as long as that move is legal there. The continuation
+   * ends at a position with no stored move or a stored move that is not legal, or at a position
+   * already reached on the line. A line that already holds that many moves, or none, is returned
+   * as a copy.
+   *
+   * @param board The root position, which is left unchanged.
+   * @param variation The packed moves of a legal line from the root position.
+   * @param length The number of moves up to which the line is continued.
+   * @return The packed moves of the line and its continuation, in a new array.
+   */
+  private int[] extendedVariation(final Board board, final int[] variation, final int length) {
+    if (variation.length == 0 || variation.length >= length) {
+      return variation.clone();
+    }
+    final Board line = board.copy();
+    final int[] extended = Arrays.copyOf(variation, length);
+    final long[] reached = new long[length + 1];
+    final int[] moves = new int[MoveGenerator.MAX_MOVES];
+    reached[0] = line.getZobristHash();
+    for (int i = 0; i < variation.length; i++) {
+      line.makeMove(variation[i]);
+      reached[i + 1] = line.getZobristHash();
+    }
+    int count = variation.length;
+    while (count < length && indexOfHash(reached, count, reached[count]) < 0) {
+      final TranspositionTable.Entry entry = this.transpositionTable.get(reached[count]);
+      if (entry == null || entry.moveCode == TranspositionTable.NO_MOVE) {
+        break;
+      }
+      final int generated = MoveGenerator.generate(line, line.currentPlayer().getAlliance(),
+              moves);
+      final int index = indexOfMoveCode(moves, generated, entry.moveCode);
+      if (index < 0 || !line.isLegal(moves[index])) {
+        break;
+      }
+      line.makeMove(moves[index]);
+      extended[count++] = moves[index];
+      reached[count] = line.getZobristHash();
+    }
+    return Arrays.copyOf(extended, count);
+  }
+
+  /**
+   * Returns the index of a hash among the first entries of an array.
+   *
+   * @param hashes The hashes to search.
+   * @param count The number of leading entries to search.
+   * @param hash The hash to find.
+   * @return The index of the hash, or -1 if none of those entries holds it.
+   */
+  private static int indexOfHash(final long[] hashes, final int count, final long hash) {
+    for (int i = 0; i < count; i++) {
+      if (hashes[i] == hash) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * The outcome of one completed iteration of the main search, as passed to the
+   * {@link #setIterationListener iteration listener}.
+   *
+   * @param depth The depth of the iteration.
+   * @param score The root score from the point of view of the side to move.
+   * @param nodes The nodes the search has entered so far, counting every thread that took part.
+   * @param millis The milliseconds since the search started.
+   * @param principalVariation The packed moves of the line the iteration found best, starting with
+   *                           its best move, as {@link #getLastPrincipalVariation()} describes
+   *                           such a line. The receiver owns the array.
+   */
+  public record Iteration(int depth, double score, long nodes, long millis,
+                          int[] principalVariation) {
   }
 
   /**
@@ -1602,7 +1777,7 @@ public class AlphaBeta implements MoveStrategy {
     final int[] rootMoves = orderRootMoves(board);
 
     if (rootMoves.length == 0) {
-      return new RootResult(MoveCode.NONE, 0);
+      return new RootResult(MoveCode.NONE, 0, NO_VARIATION);
     }
 
     if (previousBestMove != MoveCode.NONE) {
@@ -1622,6 +1797,7 @@ public class AlphaBeta implements MoveStrategy {
 
     int bestMove = MoveCode.NONE;
     double bestScore = alpha;
+    int[] bestVariation = NO_VARIATION;
     boolean firstMove = true;
 
     for (final int move : rootMoves) {
@@ -1629,6 +1805,7 @@ public class AlphaBeta implements MoveStrategy {
         break;
       }
 
+      state.principalVariationLengths[1] = 0;
       state.movedPieces[0] = pieceDestinationOf(board, move);
       board.makeMove(move);
       if (board.currentPlayer().getOpponent().isInCheck()) {
@@ -1663,6 +1840,10 @@ public class AlphaBeta implements MoveStrategy {
       if (score > bestScore) {
         bestScore = score;
         bestMove = move;
+        final int childLength = state.principalVariationLengths[1];
+        bestVariation = new int[childLength + 1];
+        bestVariation[0] = move;
+        System.arraycopy(state.principalVariations[1], 0, bestVariation, 1, childLength);
 
         if (bestScore >= beta) {
           recordCounterMove(board, move);
@@ -1671,16 +1852,20 @@ public class AlphaBeta implements MoveStrategy {
       }
     }
 
-    return new RootResult(bestMove, bestScore);
+    return new RootResult(bestMove, bestScore, bestVariation);
   }
 
   /**
-   * The move a root search chose and the score it was given.
+   * The move a root search chose, the score it was given, and the line it leads.
    *
    * @param move The packed best root move found, or {@link MoveCode#NONE}.
    * @param score The score of that move, from the point of view of the side to move at the root.
+   * @param principalVariation The packed moves of the line the search found best, starting with
+   *                           the move, or empty if the move is {@link MoveCode#NONE}. A move
+   *                           that reached the far bound without a search against the open
+   *                           window carries no more of the line than itself.
    */
-  private record RootResult(int move, double score) {
+  private record RootResult(int move, double score, int[] principalVariation) {
   }
 
   /**
@@ -2492,6 +2677,9 @@ public class AlphaBeta implements MoveStrategy {
           }
         }
         state.doubleExtensions[ply + 1] = state.doubleExtensions[ply] + (doubled ? 1 : 0);
+        if (openWindow) {
+          state.principalVariationLengths[ply + 1] = 0;
+        }
 
         if (firstMove) {
           currentValue = -negamax(state, board, newDepth, -beta, -currentAlpha, ply + 1, true);
@@ -2548,6 +2736,13 @@ public class AlphaBeta implements MoveStrategy {
       if (currentValue > currentAlpha) {
         currentAlpha = currentValue;
         bestFoundMove = move;
+        if (openWindow) {
+          final int childLength = state.principalVariationLengths[ply + 1];
+          state.principalVariations[ply][0] = move;
+          System.arraycopy(state.principalVariations[ply + 1], 0,
+                  state.principalVariations[ply], 1, childLength);
+          state.principalVariationLengths[ply] = childLength + 1;
+        }
 
         if (currentAlpha >= beta) {
           if (COLLECT_STATISTICS) {
@@ -3069,308 +3264,6 @@ public class AlphaBeta implements MoveStrategy {
 
     /** Creates counts of zero, with no node limit and no deadline. */
     private SearchStats() {
-    }
-  }
-
-  /**
-   * The transposition table, which every search thread probes and stores into without locking. It
-   * holds buckets of two slots, and a position's bucket is chosen by its hash. Each slot is two
-   * consecutive words of one
-   * array: a check word and a data word packing the score, move code, depth, node type and age.
-   * The check word is the key combined by exclusive or with the data word, so a probe accepts a
-   * slot only when both words were written by the same store. A slot left mixed by two threads
-   * storing into it at once reads as a miss. Two threads storing the same key at once can leave
-   * that key in both slots of its bucket, and a probe then finds the first.
-   * <p>
-   * The score is kept as a float, which holds every whole number of magnitude up to 2^24 exactly.
-   * The age is kept in six bits, so it wraps after 63 searches.
-   */
-  private static class LocklessTranspositionTable {
-    /** The number of words each slot occupies. */
-    private static final int WORDS_PER_SLOT = 2;
-    /**
-     * The number of words left unused at the start of the array. With the array's data starting
-     * 16 bytes into an object that starts on a 64-byte boundary, as a large array does with the
-     * default object header, every two-slot bucket then starts on a 32-byte boundary and lies
-     * within one cache line.
-     */
-    private static final int PADDING = 2;
-    /** The offset within a slot of the key combined with the slot's data word. */
-    private static final int CHECK = 0;
-    /** The offset within a slot of the packed score, move code, depth, node type and age. */
-    private static final int DATA = 1;
-    /** The mask of the age within a data word, and of the values the age counter takes. */
-    private static final int AGE_MASK = 0x3F;
-    /** The position of the node type within a data word. */
-    private static final int NODE_TYPE_SHIFT = 6;
-    /** The mask of the node type, once shifted down. */
-    private static final int NODE_TYPE_MASK = 0x3;
-    /** The position of the depth within a data word. */
-    private static final int DEPTH_SHIFT = 8;
-    /** The position of the move code within a data word. */
-    private static final int MOVE_SHIFT = 16;
-    /** The position of the score's float bits within a data word. */
-    private static final int SCORE_SHIFT = 32;
-
-    /** The words of every slot, all zero for an empty slot. */
-    private final long[] words;
-    /** The mask reducing a Zobrist hash to a slot index. */
-    private final int mask;
-    /** The age stamped on entries stored in the current search, from 1 to {@link #AGE_MASK}. */
-    private volatile byte currentAge;
-
-    /**
-     * Creates an empty table of the largest power of two of slots that fits in the given size,
-     * and prints a line describing it to {@link System#out}.
-     *
-     * @param sizeMB The size of the table in megabytes, at least one.
-     */
-    public LocklessTranspositionTable(int sizeMB) {
-      long bytes = (long) sizeMB * 1024 * 1024;
-      int entryCount = (int) (bytes / (WORDS_PER_SLOT * Long.BYTES));
-      int size = Integer.highestOneBit(entryCount);
-
-      words = new long[PADDING + size * WORDS_PER_SLOT];
-      mask = size - 1;
-      currentAge = 0;
-
-      System.out.println("Transposition Table created with " + size + " entries (" +
-              ((long) size * WORDS_PER_SLOT * Long.BYTES / (1024 * 1024)) + " MB)");
-    }
-
-    /**
-     * Returns the data word holding the given values.
-     *
-     * @param scoreBits The bits of the score as a float.
-     * @param depth The search depth, of which only the low 8 bits are kept.
-     * @param nodeType The node type.
-     * @param age The age, of which only the bits of {@link #AGE_MASK} are kept.
-     * @param moveCode The move code.
-     * @return The packed data word.
-     */
-    private static long pack(final int scoreBits, final int depth, final byte nodeType,
-                             final byte age, final short moveCode) {
-      return (age & AGE_MASK) | (long) (nodeType & NODE_TYPE_MASK) << NODE_TYPE_SHIFT
-              | (depth & 0xFFL) << DEPTH_SHIFT | (moveCode & 0xFFFFL) << MOVE_SHIFT
-              | (long) scoreBits << SCORE_SHIFT;
-    }
-
-    /**
-     * Returns the bits of the score, as a float, held in a data word.
-     *
-     * @param data The data word.
-     * @return The score's float bits.
-     */
-    private static int scoreBitsOf(final long data) {
-      return (int) (data >>> SCORE_SHIFT);
-    }
-
-    /**
-     * Returns the depth held in a data word.
-     *
-     * @param data The data word.
-     * @return The depth.
-     */
-    private static short depthOf(final long data) {
-      return (byte) (data >>> DEPTH_SHIFT);
-    }
-
-    /**
-     * Returns the node type held in a data word.
-     *
-     * @param data The data word.
-     * @return The node type.
-     */
-    private static byte nodeTypeOf(final long data) {
-      return (byte) ((data >>> NODE_TYPE_SHIFT) & NODE_TYPE_MASK);
-    }
-
-    /**
-     * Returns the age held in a data word.
-     *
-     * @param data The data word.
-     * @return The age.
-     */
-    private static byte ageOf(final long data) {
-      return (byte) (data & AGE_MASK);
-    }
-
-    /**
-     * Returns the move code held in a data word.
-     *
-     * @param data The data word.
-     * @return The move code.
-     */
-    private static short moveCodeOf(final long data) {
-      return (short) (data >>> MOVE_SHIFT);
-    }
-
-    /**
-     * Returns the index in the array of the first word of the given slot.
-     *
-     * @param slot The index of the slot.
-     * @return The index of the slot's check word.
-     */
-    private static int baseOf(final int slot) {
-      return PADDING + slot * WORDS_PER_SLOT;
-    }
-
-    /**
-     * Returns the key held in the given slot, zero for an empty slot. The key of a slot another
-     * thread is writing can be any value.
-     *
-     * @param slot The index of the slot.
-     * @return The slot's key.
-     */
-    private long keyAt(final int slot) {
-      final int base = baseOf(slot);
-      return words[base + CHECK] ^ words[base + DATA];
-    }
-
-    /**
-     * Returns the data word of the given slot.
-     *
-     * @param slot The index of the slot.
-     * @return The slot's data word.
-     */
-    private long dataAt(final int slot) {
-      return words[baseOf(slot) + DATA];
-    }
-
-    /**
-     * Writes the given key and data word into the given slot.
-     *
-     * @param slot The index of the slot.
-     * @param key The Zobrist hash of the position.
-     * @param data The packed data word.
-     */
-    private void write(final int slot, final long key, final long data) {
-      final int base = baseOf(slot);
-      words[base + CHECK] = key ^ data;
-      words[base + DATA] = data;
-    }
-
-    /**
-     * Advances the age stamped on entries stored from now on, which marks every entry stored
-     * before as left by an earlier search. The age runs from 1 to {@link #AGE_MASK} and then
-     * wraps to 1.
-     */
-    public synchronized void incrementAge() {
-      currentAge = (byte) ((currentAge + 1) & AGE_MASK);
-      if (currentAge == 0) {
-        currentAge = 1;
-      }
-    }
-
-    /**
-     * Returns the entry stored for the given position. The score is the one stored, rounded to a
-     * float.
-     *
-     * @param zobristHash The Zobrist hash of the position.
-     * @return A new entry holding the values of the slot that holds the position, or
-     *         {@code null} if neither slot of its bucket does or the hash is zero.
-     */
-    public TranspositionTable.Entry get(long zobristHash) {
-      int index = (int) (zobristHash & mask) & ~1;
-
-      final TranspositionTable.Entry entry = entryAt(index, zobristHash);
-      return entry != null ? entry : entryAt(index + 1, zobristHash);
-    }
-
-    /**
-     * Returns a new entry holding the values of the given slot if the slot holds the given key.
-     *
-     * @param slot The index of the slot to read.
-     * @param zobristHash The Zobrist hash of the board position.
-     * @return A new entry holding the slot's values, or {@code null} if the slot does not hold the
-     *         key or the key is zero.
-     */
-    private TranspositionTable.Entry entryAt(final int slot, final long zobristHash) {
-      final int base = baseOf(slot);
-      final long data = words[base + DATA];
-      if ((words[base + CHECK] ^ data) != zobristHash || zobristHash == 0) {
-        return null;
-      }
-      TranspositionTable.Entry entry = new TranspositionTable.Entry();
-      entry.score = Float.intBitsToFloat(scoreBitsOf(data));
-      entry.depth = depthOf(data);
-      entry.nodeType = nodeTypeOf(data);
-      entry.moveCode = moveCodeOf(data);
-      return entry;
-    }
-
-    /**
-     * Stores a transposition table entry for the given board position. A store for a position a
-     * slot of the bucket already holds updates that slot; a bound searched shallower than the
-     * entry already in that slot leaves its score, depth and node type in place.
-     *
-     * @param zobristHash The Zobrist hash of the board position.
-     * @param score The evaluation score for the position.
-     * @param depth The search depth for the evaluation.
-     * @param nodeType The type of node (exact, lower bound, upper bound).
-     * @param moveCode The {@link MoveCode#tableCode code} of the best move found at the
-     *                 position, or {@link TranspositionTable#NO_MOVE} if none was found.
-     */
-    public void store(long zobristHash, double score, int depth, byte nodeType, short moveCode) {
-      int index = (int) (zobristHash & mask) & ~1;
-
-      final byte age = currentAge;
-      final int target = replacementSlot(index, zobristHash);
-
-      final int base = baseOf(target);
-      final long heldData = words[base + DATA];
-      if ((words[base + CHECK] ^ heldData) == zobristHash
-              && depthOf(heldData) > depth && nodeType != TranspositionTable.EXACT) {
-        write(target, zobristHash, pack(scoreBitsOf(heldData), depthOf(heldData),
-                nodeTypeOf(heldData), age, moveCodeOf(heldData)));
-        return;
-      }
-
-      write(target, zobristHash,
-              pack(Float.floatToRawIntBits((float) score), depth, nodeType, age, moveCode));
-    }
-
-    /**
-     * Returns the slot of a bucket a store should be written to. A slot already holding the
-     * key is taken over any other, so a key occupies at most one slot of its bucket. Otherwise an
-     * empty slot is taken, then a slot left by an earlier search, then the shallower slot, an
-     * exact entry being kept over a bound of the same depth.
-     *
-     * @param first The index of the bucket's first slot; the second slot follows it.
-     * @param key The Zobrist hash of the new entry.
-     * @return The index of the slot the store should be written to.
-     */
-    private int replacementSlot(final int first, final long key) {
-      final int second = first + 1;
-      final long firstKey = keyAt(first);
-      final long secondKey = keyAt(second);
-      if (firstKey == key) return first;
-      if (secondKey == key) return second;
-      if (firstKey == 0) return first;
-      if (secondKey == 0) return second;
-
-      final long firstData = dataAt(first);
-      final long secondData = dataAt(second);
-      final byte age = currentAge;
-      final boolean firstIsStale = ageOf(firstData) != age;
-      final boolean secondIsStale = ageOf(secondData) != age;
-      if (firstIsStale != secondIsStale) {
-        return firstIsStale ? first : second;
-      }
-
-      final short firstDepth = depthOf(firstData);
-      final short secondDepth = depthOf(secondData);
-      if (firstDepth != secondDepth) {
-        return firstDepth < secondDepth ? first : second;
-      }
-
-      final boolean firstIsExact = nodeTypeOf(firstData) == TranspositionTable.EXACT;
-      final boolean secondIsExact = nodeTypeOf(secondData) == TranspositionTable.EXACT;
-      if (firstIsExact != secondIsExact) {
-        return firstIsExact ? second : first;
-      }
-
-      return first;
     }
   }
 }
