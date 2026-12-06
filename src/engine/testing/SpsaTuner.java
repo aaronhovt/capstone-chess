@@ -192,7 +192,7 @@ public final class SpsaTuner {
    */
   private record Run(Path parametersPath, int iterations, String engineCommand, long nodes,
                      int concurrency, long seed, Path statePath, int reportInterval,
-                     SelfPlayMatch.Settings match) {
+                     MatchSettings match) {
   }
 
   /**
@@ -462,7 +462,7 @@ public final class SpsaTuner {
       throw new IllegalArgumentException(
               "--concurrency, --nodes and --report-interval must be at least one");
     }
-    final SelfPlayMatch.Settings match = SelfPlayMatch.Settings.read(new String[] {
+    final MatchSettings match = MatchSettings.read(new String[] {
         "--engine-a", engineCommand, "--engine-b", engineCommand,
         "--nodes", Long.toString(nodes), "--hash", Integer.toString(tableSizeMB),
         "--book", bookPath, "--logs", logDirectory, "--timeout", Long.toString(timeoutSeconds)});
