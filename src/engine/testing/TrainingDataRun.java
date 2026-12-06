@@ -274,7 +274,7 @@ public final class TrainingDataRun {
         final boolean whiteToMove = board.currentPlayer().getAlliance().isWhite();
         final AlphaBeta engine = whiteToMove ? white : black;
         final Move move = engine.execute(board, LIMIT_DEPTH, nodeLimit, AlphaBeta.UNLIMITED_TIME);
-        final double score = engine.getLastScore();
+        final int score = engine.getLastScore();
         if (firstSearch && Math.abs(score) > OPENING_SCORE_LIMIT) {
           return null;
         }
@@ -282,7 +282,7 @@ public final class TrainingDataRun {
         if (!board.currentPlayer().isInCheck() && !move.isAttack()
                 && move.getPromotionPiece() == null && Math.abs(score) < AlphaBeta.MATE_THRESHOLD) {
           fens.add(FenWriter.write(board));
-          scores.add((int) Math.round(score));
+          scores.add(score);
         }
         final EngineProcess.Reply reply = replyOf(score, whiteToMove);
         board.makeMove(move);

@@ -433,12 +433,12 @@ public final class RescoreRun {
           continue;
         }
         final Move move = engine.execute(board, LIMIT_DEPTH, nodeLimit, AlphaBeta.UNLIMITED_TIME);
-        final double score = engine.getLastScore();
+        final int score = engine.getLastScore();
         if (move.isAttack() || move.getPromotionPiece() != null
                 || Math.abs(score) >= AlphaBeta.MATE_THRESHOLD) {
           continue;
         }
-        rescored.append(entry.fen()).append(SEPARATOR).append(Math.round(score))
+        rescored.append(entry.fen()).append(SEPARATOR).append(score)
                 .append(SEPARATOR).append(entry.result()).append('\n');
         leela.append(entry.line()).append('\n');
         kept++;

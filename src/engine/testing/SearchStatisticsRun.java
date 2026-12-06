@@ -234,12 +234,12 @@ public final class SearchStatisticsRun {
    * @return The reply the adjudicator judges, with no move and no depth.
    */
   private static EngineProcess.Reply replyOf(final AlphaBeta engine, final boolean whiteMoved) {
-    final double relativeScore = whiteMoved ? engine.getLastScore() : -engine.getLastScore();
-    final double magnitude = Math.abs(relativeScore);
+    final int relativeScore = whiteMoved ? engine.getLastScore() : -engine.getLastScore();
+    final int magnitude = Math.abs(relativeScore);
     if (magnitude < AlphaBeta.MATE_THRESHOLD) {
-      return new EngineProcess.Reply(null, null, (int) Math.round(relativeScore), null, 0);
+      return new EngineProcess.Reply(null, null, relativeScore, null, 0);
     }
-    final int moves = (int) ((Math.round(AlphaBeta.MATE_VALUE - magnitude) + 1) / 2);
+    final int moves = (AlphaBeta.MATE_VALUE - magnitude + 1) / 2;
     return new EngineProcess.Reply(null, null, null, relativeScore < 0 ? -moves : moves, 0);
   }
 
