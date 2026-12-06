@@ -255,8 +255,8 @@ public final class TrainingDataRun {
 
     final List<String> fens = new ArrayList<>();
     final List<Integer> scores = new ArrayList<>();
-    final AlphaBeta white = new AlphaBeta(LIMIT_DEPTH, tableSizeMB, 1);
-    final AlphaBeta black = new AlphaBeta(LIMIT_DEPTH, tableSizeMB, 1);
+    final AlphaBeta white = new AlphaBeta(tableSizeMB, 1);
+    final AlphaBeta black = new AlphaBeta(tableSizeMB, 1);
     final Adjudicator adjudicator = new Adjudicator(true, resignScore, resignPlies, DRAW_SCORE,
             DRAW_PLIES, DRAW_AFTER);
     String result;

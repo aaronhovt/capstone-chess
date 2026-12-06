@@ -344,7 +344,7 @@ public class UciEngine {
    * @return The new engine.
    */
   private AlphaBeta createEngine() {
-    final AlphaBeta created = new AlphaBeta(LIMIT_DEPTH, this.tableSizeMB, this.threadCount);
+    final AlphaBeta created = new AlphaBeta(this.tableSizeMB, this.threadCount);
     created.setReportListener(System.err::println);
     created.setIterationListener(iteration -> this.protocol.println(infoLine(iteration.depth(),
             iteration.score(), iteration.nodes(), iteration.millis(),

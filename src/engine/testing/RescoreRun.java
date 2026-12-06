@@ -425,7 +425,7 @@ public final class RescoreRun {
     final StringBuilder rescored = new StringBuilder();
     final StringBuilder leela = new StringBuilder();
     int kept = 0;
-    final AlphaBeta engine = new AlphaBeta(LIMIT_DEPTH, tableSizeMB, 1);
+    final AlphaBeta engine = new AlphaBeta(tableSizeMB, 1);
     try {
       for (final Entry entry : game) {
         final Board board = FenParser.parse(entry.fen());
