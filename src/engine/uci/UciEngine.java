@@ -502,7 +502,7 @@ public class UciEngine {
       if (!NULL_MOVE_NOTATION.equals(notation)) {
         final double score = searchEngine.getLastScore();
         this.protocol.println(infoLine(searchEngine.getLastDepth(), white ? score : -score,
-                searchEngine.getBoardsEvaluated(), millis,
+                searchEngine.getNodeCount(), millis,
                 searchEngine.getLastPrincipalVariation()));
       }
       this.protocol.println("bestmove " + notation);

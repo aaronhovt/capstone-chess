@@ -490,7 +490,7 @@ public class TacticalSuite {
     }
     try {
       final Move move = engine.execute(board, depth);
-      return new SearchOutcome(move, engine.getLastScore(), engine.getBoardsEvaluated());
+      return new SearchOutcome(move, engine.getLastScore(), engine.getNodeCount());
     } finally {
       engine.shutdown();
     }
@@ -501,7 +501,7 @@ public class TacticalSuite {
    *
    * @param move The move the engine chose.
    * @param score The root score of that move.
-   * @param nodes The number of positions the search evaluated.
+   * @param nodes The number of nodes the search entered.
    */
   private record SearchOutcome(Move move, double score, long nodes) {
   }
@@ -560,7 +560,7 @@ public class TacticalSuite {
    * for it.
    *
    * @param solved Whether the engine chose a move and returned a score the position accepts.
-   * @param nodes The number of positions the search evaluated.
+   * @param nodes The number of nodes the search entered.
    * @param report The text describing the position and the move that was chosen.
    */
   private record PositionOutcome(boolean solved, long nodes, String report) { }

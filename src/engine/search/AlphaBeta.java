@@ -43,9 +43,9 @@ public class AlphaBeta {
 
   /**
    * The nodes the finished main search and helper iterations of the current search entered, as
-   * {@link #getBoardsEvaluated()} returns them.
+   * {@link #getNodeCount()} returns them.
    */
-  private final AtomicLong boardsEvaluated = new AtomicLong(0);
+  private final AtomicLong nodes = new AtomicLong(0);
 
   /**
    * The evaluation cache hits of the finished main search and helper iterations of the current
@@ -681,7 +681,7 @@ public class AlphaBeta {
     int stableIterations = 0;
 
     this.searchStopped = false;
-    this.boardsEvaluated.set(0);
+    this.nodes.set(0);
     this.transpositionTable.incrementAge();
 
     this.cacheHits.set(0);
@@ -703,12 +703,12 @@ public class AlphaBeta {
         stats.nodeLimit = currentDepth == 1 ? UNLIMITED_NODES : nodeLimit;
         stats.deadline = currentDepth == 1 ? NO_DEADLINE : deadline;
 
-        final long iterationStart = stats.boardsEvaluated;
+        final long iterationStart = stats.nodes;
         final RootResult result = currentDepth >= 4 ?
                 searchRootAspirationWindow(mainBoard, currentDepth, bestMove, bestScore) :
                 searchRoot(mainBoard, currentDepth, -Double.MAX_VALUE, Double.MAX_VALUE, bestMove);
         if (COLLECT_STATISTICS) {
-          final long iterationNodes = stats.boardsEvaluated - iterationStart;
+          final long iterationNodes = stats.nodes - iterationStart;
           if (searchStopped) {
             statistics().iterationStopped(iterationNodes);
           } else {
@@ -741,13 +741,13 @@ public class AlphaBeta {
 
         history.recordHistory(mainBoard, bestMove, currentDepth);
 
-        final long evaluatedPositions = this.boardsEvaluated.get() + stats.boardsEvaluated;
+        final long totalNodes = this.nodes.get() + stats.nodes;
         final long executionTime = System.currentTimeMillis() - startTime;
         final String report = String.format(
-                "%s | depth = %d | boards evaluated = %d | time = %.2f sec | nps = %.2f | %s",
-                toMove(mainBoard, bestMove), currentDepth, evaluatedPositions,
+                "%s | depth = %d | nodes = %d | time = %.2f sec | nps = %.2f | %s",
+                toMove(mainBoard, bestMove), currentDepth, totalNodes,
                 executionTime / 1000.0,
-                evaluatedPositions / (executionTime / 1000.0),
+                totalNodes / (executionTime / 1000.0),
                 EvaluationCache.describe(this.cacheHits.get() + stats.cacheHits,
                         this.cacheMisses.get() + stats.cacheMisses));
 
@@ -755,7 +755,7 @@ public class AlphaBeta {
 
         final Consumer<Iteration> listener = this.iterationListener;
         if (listener != null) {
-          listener.accept(new Iteration(currentDepth, bestScore, evaluatedPositions,
+          listener.accept(new Iteration(currentDepth, bestScore, totalNodes,
                   executionTime, extendedVariation(mainBoard, bestVariation, currentDepth)));
         }
 
@@ -789,7 +789,7 @@ public class AlphaBeta {
 
     if (COLLECT_STATISTICS) {
       statistics().searchFinished(bestDepth, System.currentTimeMillis() - startTime,
-              stats.boardsEvaluated);
+              stats.nodes);
     }
 
     return toMove(board, bestMove);
@@ -858,10 +858,10 @@ public class AlphaBeta {
    * @return {@code true} if the search should be stopped.
    */
   private static boolean limitReached(final SearchStats stats) {
-    if (stats.boardsEvaluated >= stats.nodeLimit) {
+    if (stats.nodes >= stats.nodeLimit) {
       return true;
     }
-    return (stats.boardsEvaluated & TIME_CHECK_MASK) == 0 && System.nanoTime() >= stats.deadline;
+    return (stats.nodes & TIME_CHECK_MASK) == 0 && System.nanoTime() >= stats.deadline;
   }
 
   /**
@@ -1101,8 +1101,8 @@ public class AlphaBeta {
    *
    * @return The number of nodes the last search entered.
    */
-  public long getBoardsEvaluated() {
-    return this.boardsEvaluated.get();
+  public long getNodeCount() {
+    return this.nodes.get();
   }
 
   /**
@@ -1112,7 +1112,7 @@ public class AlphaBeta {
    * @param stats The statistics of the finished search or iteration.
    */
   private void addCounts(final SearchStats stats) {
-    this.boardsEvaluated.addAndGet(stats.boardsEvaluated);
+    this.nodes.addAndGet(stats.nodes);
     this.cacheHits.addAndGet(stats.cacheHits);
     this.cacheMisses.addAndGet(stats.cacheMisses);
   }
@@ -1178,11 +1178,11 @@ public class AlphaBeta {
       statistics().aspirationStarted();
     }
     for (int attempt = 0; attempt < 2; attempt++) {
-      final long attemptStart = COLLECT_STATISTICS ? threadStates.get().stats.boardsEvaluated : 0;
+      final long attemptStart = COLLECT_STATISTICS ? threadStates.get().stats.nodes : 0;
       final RootResult result = searchRoot(board, depth, alpha, beta, previousBestMove);
       if (COLLECT_STATISTICS) {
         final boolean settled = this.searchStopped;
-        statistics().aspirationAttempt(threadStates.get().stats.boardsEvaluated - attemptStart,
+        statistics().aspirationAttempt(threadStates.get().stats.nodes - attemptStart,
                 !settled && result.score() <= alpha, !settled && result.score() >= beta);
       }
 
@@ -1201,10 +1201,10 @@ public class AlphaBeta {
 
     if (COLLECT_STATISTICS) {
       statistics().aspirationFullWindow();
-      final long attemptStart = threadStates.get().stats.boardsEvaluated;
+      final long attemptStart = threadStates.get().stats.nodes;
       final RootResult result =
               searchRoot(board, depth, -Double.MAX_VALUE, Double.MAX_VALUE, previousBestMove);
-      statistics().aspirationAttempt(threadStates.get().stats.boardsEvaluated - attemptStart,
+      statistics().aspirationAttempt(threadStates.get().stats.nodes - attemptStart,
               false, false);
       return result;
     }
@@ -1272,7 +1272,7 @@ public class AlphaBeta {
         continue;
       }
 
-      final long nodesBefore = state.stats.boardsEvaluated;
+      final long nodesBefore = state.stats.nodes;
       double score;
       try {
         if (firstMove) {
@@ -1287,7 +1287,7 @@ public class AlphaBeta {
       } finally {
         board.unmakeMove(move);
       }
-      final long moveNodes = state.stats.boardsEvaluated - nodesBefore;
+      final long moveNodes = state.stats.nodes - nodesBefore;
       state.rootMoveNodes[MoveCode.tableCode(move)] += moveNodes;
       state.rootNodes += moveNodes;
       firstMove = false;
@@ -1744,7 +1744,7 @@ public class AlphaBeta {
   private double negamax(final ThreadState state, final Board board, int depth, double alpha,
                          double beta, int ply, boolean nullMoveAllowed) {
     SearchStats stats = state.stats;
-    stats.boardsEvaluated++;
+    stats.nodes++;
     if (COLLECT_STATISTICS) {
       statistics().negamaxEntered(depth);
     }
@@ -1885,7 +1885,7 @@ public class AlphaBeta {
       final double tableScore = scoreFromTable(entry.score, ply);
       if (Math.abs(tableScore) < MATE_THRESHOLD) {
         final double singularBeta = tableScore - SINGULAR_MARGIN * depth;
-        final long nodesBefore = stats.boardsEvaluated;
+        final long nodesBefore = stats.nodes;
         final double singularScore;
         state.excludedMoves[ply] = ttMoveCode;
         try {
@@ -1898,7 +1898,7 @@ public class AlphaBeta {
         final boolean multiCut = !singularMove && singularBeta >= beta
                 && beta > -MATE_THRESHOLD;
         if (COLLECT_STATISTICS) {
-          statistics().singularTest(singularMove, multiCut, stats.boardsEvaluated - nodesBefore);
+          statistics().singularTest(singularMove, multiCut, stats.nodes - nodesBefore);
         }
         if (multiCut) {
           return singularScore >= MATE_THRESHOLD ? singularBeta : singularScore;
@@ -1906,7 +1906,7 @@ public class AlphaBeta {
         if (singularMove && !openWindow
                 && state.doubleExtensions[ply] < MAX_DOUBLE_EXTENSIONS) {
           final double doubleBeta = singularBeta - DOUBLE_EXTENSION_MARGIN;
-          final long doubleNodesBefore = stats.boardsEvaluated;
+          final long doubleNodesBefore = stats.nodes;
           final double doubleScore;
           state.excludedMoves[ply] = ttMoveCode;
           try {
@@ -1918,7 +1918,7 @@ public class AlphaBeta {
           doubleExtended = doubleScore < doubleBeta;
           if (COLLECT_STATISTICS) {
             statistics().doubleExtensionTest(doubleExtended,
-                    stats.boardsEvaluated - doubleNodesBefore);
+                    stats.nodes - doubleNodesBefore);
           }
         }
         tableMoveShortened = !singularMove && tableScore >= beta && beta > -MATE_THRESHOLD;
@@ -2321,7 +2321,7 @@ public class AlphaBeta {
   private double quiescenceSearch(final ThreadState state, Board board, double alpha, double beta,
                                   int ply) {
     SearchStats stats = state.stats;
-    stats.boardsEvaluated++;
+    stats.nodes++;
     if (COLLECT_STATISTICS) {
       statistics().quiescenceEntered();
     }
@@ -2519,7 +2519,7 @@ public class AlphaBeta {
    */
   private static class SearchStats {
     /** The nodes this thread has entered, main search and quiescence. */
-    long boardsEvaluated;
+    long nodes;
     /** The number of evaluation cache lookups by this thread that found the position. */
     long cacheHits;
     /** The number of evaluation cache lookups by this thread that did not find the position. */
