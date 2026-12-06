@@ -211,6 +211,8 @@ every few epochs. `trainer/nnue.py` defines the network, its file format, and an
 evaluation that the engine's implementation reproduces exactly. `trainer/pack.py` packs the text
 into shuffled shards of fixed-size records for training sets too large to hold in memory, which
 `train.py` streams one shard at a time, holding out the positions of a separately packed file.
+`--init` starts a run from the network weights of another run's checkpoint, with a new optimiser
+and learning rate schedule, to train an existing network further on other data or settings.
 
 ```
 python trainer/prepare.py data/training.txt data/training
