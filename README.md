@@ -213,6 +213,8 @@ into shuffled shards of fixed-size records for training sets too large to hold i
 `train.py` streams one shard at a time, holding out the positions of a separately packed file.
 `--init` starts a run from the network weights of another run's checkpoint, with a new optimiser
 and learning rate schedule, to train an existing network further on other data or settings.
+`--label-weights` multiplies each position's loss by a weight chosen by the size of its
+search score, from a file of score bands, to shift what a network learns towards some positions.
 
 ```
 python trainer/prepare.py data/training.txt data/training

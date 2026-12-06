@@ -20,6 +20,12 @@ record the hidden size, buckets and king layout the arguments give. A run with -
 from its own checkpoint and does not read --init, so a stopped run resumes with the command that
 started it.
 
+With --label-weights, each training position's squared difference is multiplied by a weight chosen
+by the size of its search score before the mean is taken, so the training loss is a weighted one.
+The file holds one band per line, "<lowest score> <weight>", the lowest scores ascending from 0;
+a position takes the weight of the last band whose lowest score its score's absolute value reaches.
+Lines that are blank or start with "#" are skipped. The validation loss is never weighted.
+
 The data directory holds either the arrays prepare.py writes or the shards pack.py writes. Arrays
 are loaded whole, onto the GPU when they and the training index arrays fit in the GPU's free memory
 with GPU_HEADROOM to spare, and into main memory otherwise. Shards are streamed: each epoch visits
@@ -193,12 +199,53 @@ class ShardData:
                 yield decode_records(records[start:start + batch_size])
 
 
-def batch_loss(network, batch, wdl):
-    """Returns the mean loss of the network over a batch on its device."""
+def read_label_weights(path):
+    """Returns the lowest scores and weights of the bands of a --label-weights file as two lists.
+
+    Raises ValueError if a line is malformed, the first band does not start at 0, the lowest scores
+    do not ascend, or a weight is negative.
+    """
+    lowest = []
+    weights = []
+    with open(path) as source:
+        for number, line in enumerate(source, 1):
+            text = line.strip()
+            if not text or text.startswith("#"):
+                continue
+            fields = text.split()
+            try:
+                if len(fields) != 2:
+                    raise ValueError
+                band_lowest, weight = int(fields[0]), float(fields[1])
+            except ValueError:
+                raise ValueError(f"{path} line {number} is not \"<lowest score> <weight>\"")
+            if weight < 0 or not math.isfinite(weight):
+                raise ValueError(f"{path} line {number} has a negative or non-finite weight")
+            if (not lowest and band_lowest != 0) or (lowest and band_lowest <= lowest[-1]):
+                raise ValueError(f"{path} line {number}: the lowest scores must ascend from 0")
+            lowest.append(band_lowest)
+            weights.append(weight)
+    if not lowest:
+        raise ValueError(f"{path} holds no bands")
+    return lowest, weights
+
+
+def batch_loss(network, batch, wdl, label_weights=None):
+    """Returns the mean loss of the network over a batch on its device.
+
+    label_weights is None or a pair of tensors on the batch's device, the lowest scores and the
+    weights of the bands read_label_weights returns, which weight each position's squared
+    difference as the module description says.
+    """
     features, white_to_move, score, result = batch
     target = (1 - wdl) * torch.sigmoid(score.float() / nnue.SCALE) + wdl * (result.float() / 2)
     prediction = torch.sigmoid(network(features.long(), white_to_move))
-    return torch.mean((prediction - target) ** 2)
+    squared = (prediction - target) ** 2
+    if label_weights is None:
+        return torch.mean(squared)
+    lowest, weights = label_weights
+    band = torch.bucketize(score.long().abs(), lowest, right=True) - 1
+    return torch.mean(weights[band].view_as(squared) * squared)
 
 
 def validation_loss(network, batches, wdl):
@@ -264,6 +311,8 @@ def main():
     parser.add_argument("--init",
                         help="a checkpoint.pt whose network weights the run starts from, with a "
                              "new optimiser and schedule; not read with --resume")
+    parser.add_argument("--label-weights",
+                        help="a file of score bands and the weights of their positions' losses")
     arguments = parser.parse_args()
 
     try:
@@ -275,6 +324,12 @@ def main():
         parser.error("--bucket-decay must not be negative")
     if arguments.bucket_decay > 0 and max(nnue.KING_LAYOUTS[arguments.king_layout][1]) == 0:
         parser.error("--bucket-decay needs a king layout with more than one bucket")
+    bands = None
+    if arguments.label_weights is not None:
+        try:
+            bands = read_label_weights(arguments.label_weights)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     torch.manual_seed(arguments.seed)
     os.makedirs(arguments.out, exist_ok=True)
     compute = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -297,6 +352,12 @@ def main():
             parser.error(f"{arguments.validation_data} holds no shards")
     steps_per_epoch = training.steps(arguments.batch)
     total_steps = steps_per_epoch * arguments.epochs
+
+    label_weights = None
+    if bands is not None:
+        label_weights = (torch.tensor(bands[0], dtype=torch.long, device=compute),
+                         torch.tensor(bands[1], dtype=torch.float32, device=compute))
+        source += f", losses weighted by {arguments.label_weights}"
 
     network = nnue.Network(arguments.hidden, arguments.buckets, arguments.king_layout).to(compute)
     optimizer = torch.optim.Adam(network.parameters(), lr=arguments.lr)
@@ -336,7 +397,7 @@ def main():
                 rate = learning_rate(step_number, total_steps, arguments.lr, arguments.final_lr)
                 for group in optimizer.param_groups:
                     group["lr"] = rate
-                loss = batch_loss(network, batch, arguments.wdl)
+                loss = batch_loss(network, batch, arguments.wdl, label_weights)
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 optimizer.step()
