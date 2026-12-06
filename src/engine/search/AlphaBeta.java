@@ -39,7 +39,7 @@ import java.util.function.Consumer;
  *
  * @author Aaron Ho
  */
-public class AlphaBeta implements MoveStrategy {
+public class AlphaBeta {
 
   /** The depth used by {@link #execute(Board)} when a caller supplies no depth of its own. */
   private final int maxDepth;
@@ -605,7 +605,6 @@ public class AlphaBeta implements MoveStrategy {
    * @param board The position to search, which is left unchanged.
    * @return The best move found, or the null move if the side to move has no legal move.
    */
-  @Override
   public Move execute(final Board board) {
     return execute(board, this.maxDepth);
   }
