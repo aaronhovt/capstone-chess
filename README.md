@@ -215,6 +215,8 @@ into shuffled shards of fixed-size records for training sets too large to hold i
 and learning rate schedule, to train an existing network further on other data or settings.
 `--label-weights` multiplies each position's loss by a weight chosen by the size of its
 search score, from a file of score bands, to shift what a network learns towards some positions.
+`trainer/score.py` scores checkpoints and quantised networks on one packed set of positions, split
+into bands by the size of each position's search score, to compare networks before they play.
 
 ```
 python trainer/prepare.py data/training.txt data/training
