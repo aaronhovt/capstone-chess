@@ -484,7 +484,7 @@ public class TacticalSuite {
    * @return The outcome of the search.
    */
   private static SearchOutcome search(final Board board, final int depth, final boolean verbose) {
-    final AlphaBeta engine = new AlphaBeta(depth, TABLE_SIZE_MB, SEARCH_THREADS);
+    final AlphaBeta engine = new AlphaBeta(TABLE_SIZE_MB, SEARCH_THREADS);
     if (verbose) {
       engine.setReportListener(System.out::println);
     }

@@ -190,8 +190,8 @@ public final class SearchStatisticsRun {
                                final int tableSizeMB) {
     final Board board = OpeningBook.play(opening);
     int plies = opening.moves().size();
-    final AlphaBeta white = new AlphaBeta(LIMIT_DEPTH, tableSizeMB, 1);
-    final AlphaBeta black = new AlphaBeta(LIMIT_DEPTH, tableSizeMB, 1);
+    final AlphaBeta white = new AlphaBeta(tableSizeMB, 1);
+    final AlphaBeta black = new AlphaBeta(tableSizeMB, 1);
     final Adjudicator adjudicator = new Adjudicator(true, RESIGN_SCORE, RESIGN_PLIES, DRAW_SCORE,
             DRAW_PLIES, DRAW_AFTER);
     try {

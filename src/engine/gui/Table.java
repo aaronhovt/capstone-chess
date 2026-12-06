@@ -213,7 +213,7 @@ public final class Table {
    */
   private AlphaBeta engine() {
     if (this.engine == null) {
-      this.engine = new AlphaBeta(this.setup.getSearchDepth());
+      this.engine = new AlphaBeta();
       this.engine.setReportListener(this.reportPanel::showReport);
     }
     return this.engine;

@@ -41,9 +41,6 @@ import java.util.function.Consumer;
  */
 public class AlphaBeta {
 
-  /** The depth used by {@link #execute(Board)} when a caller supplies no depth of its own. */
-  private final int maxDepth;
-
   /**
    * The nodes the finished main search and helper iterations of the current search entered, as
    * {@link #getBoardsEvaluated()} returns them.
@@ -541,39 +538,24 @@ public class AlphaBeta {
   }
 
   /**
-   * Creates an engine with the given default search depth, a transposition table of the default
-   * size, and one search thread per available processor.
-   *
-   * @param maxDepth The depth used by {@link #execute(Board)} when no depth is supplied per search.
+   * Creates an engine with a transposition table of the default size and one search thread per
+   * available processor.
    */
-  public AlphaBeta(final int maxDepth) {
-    this(maxDepth, DEFAULT_TABLE_SIZE_MB);
+  public AlphaBeta() {
+    this(DEFAULT_TABLE_SIZE_MB, Runtime.getRuntime().availableProcessors());
   }
 
   /**
-   * Creates an engine with the given default search depth and transposition table size, and one
-   * search thread per available processor.
+   * Creates an engine with the given transposition table size and search thread count. The count
+   * includes the thread that calls {@link #execute}, so a count of one searches on the calling
+   * thread alone; only then does a search of a position give the same result every time. The
+   * table is allocated here and serves every search this engine runs.
    *
-   * @param maxDepth The depth used by {@link #execute(Board)} when no depth is supplied per search.
-   * @param tableSizeMB The size of the transposition table in megabytes, at least one.
-   * @throws IllegalArgumentException If the requested table size is less than one megabyte.
-   */
-  public AlphaBeta(final int maxDepth, final int tableSizeMB) {
-    this(maxDepth, tableSizeMB, Runtime.getRuntime().availableProcessors());
-  }
-
-  /**
-   * Creates an engine with the given default search depth, transposition table size, and search
-   * thread count. The count includes the thread that calls {@link #execute}, so a count of one
-   * searches on the calling thread alone; only then does a search of a position give the same
-   * result every time. The table is allocated here and serves every search this engine runs.
-   *
-   * @param maxDepth The depth used by {@link #execute(Board)} when no depth is supplied per search.
    * @param tableSizeMB The size of the transposition table in megabytes, at least one.
    * @param threadCount The number of search threads, at least one.
    * @throws IllegalArgumentException If the requested table size or thread count is less than one.
    */
-  public AlphaBeta(final int maxDepth, final int tableSizeMB, final int threadCount) {
+  public AlphaBeta(final int tableSizeMB, final int threadCount) {
     if (tableSizeMB < 1) {
       throw new IllegalArgumentException(
               "The transposition table needs at least one megabyte, requested " + tableSizeMB);
@@ -582,7 +564,6 @@ public class AlphaBeta {
       throw new IllegalArgumentException(
               "The search needs at least one thread, requested " + threadCount);
     }
-    this.maxDepth = maxDepth;
     this.threadCount = threadCount;
     this.searchThreadPool = Executors.newFixedThreadPool(Math.max(1, threadCount - 1));
     this.transpositionTable = new TranspositionTable(tableSizeMB);
@@ -596,17 +577,6 @@ public class AlphaBeta {
   @Override
   public String toString() {
     return "StockAB with Lazy SMP";
-  }
-
-  /**
-   * Searches the given position to this engine's default depth with no node or time limit, as
-   * {@link #execute(Board, int, long, long, long)} does.
-   *
-   * @param board The position to search, which is left unchanged.
-   * @return The best move found, or the null move if the side to move has no legal move.
-   */
-  public Move execute(final Board board) {
-    return execute(board, this.maxDepth);
   }
 
   /**
