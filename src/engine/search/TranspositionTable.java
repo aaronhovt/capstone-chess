@@ -14,7 +14,6 @@ import engine.board.MoveCode;
  * mixed by two threads storing into it at once reads as a miss. Two threads storing the same key
  * at once can leave that key in both slots of its bucket, and a probe then finds the first.
  * <p>
- * The score is kept as a float, which holds every whole number of magnitude up to 2^24 exactly.
  * The age is kept in six bits, so it wraps after 63 searches.
  *
  * @author Aaron Ho
@@ -57,7 +56,7 @@ public final class TranspositionTable {
   private static final int DEPTH_SHIFT = 8;
   /** The position of the move code within a data word. */
   private static final int MOVE_SHIFT = 16;
-  /** The position of the score's float bits within a data word. */
+  /** The position of the score within a data word. */
   private static final int SCORE_SHIFT = 32;
 
   /** The words of every slot, all zero for an empty slot. */
@@ -83,8 +82,7 @@ public final class TranspositionTable {
   }
 
   /**
-   * Returns the entry stored for the given position. The score is the one stored, rounded to a
-   * float.
+   * Returns the entry stored for the given position.
    *
    * @param zobristHash The Zobrist hash of the position.
    * @return A new entry holding the values of the slot that holds the position, or
@@ -109,7 +107,7 @@ public final class TranspositionTable {
    * @param moveCode The {@link MoveCode#tableCode code} of the best move found at the
    *                 position, or {@link #NO_MOVE} if none was found.
    */
-  void store(long zobristHash, double score, int depth, byte nodeType, short moveCode) {
+  void store(long zobristHash, int score, int depth, byte nodeType, short moveCode) {
     int index = (int) (zobristHash & mask) & ~1;
 
     final byte age = currentAge;
@@ -119,13 +117,13 @@ public final class TranspositionTable {
     final long heldData = words[base + DATA];
     if ((words[base + CHECK] ^ heldData) == zobristHash
             && depthOf(heldData) > depth && nodeType != EXACT) {
-      write(target, zobristHash, pack(scoreBitsOf(heldData), depthOf(heldData),
+      write(target, zobristHash, pack(scoreOf(heldData), depthOf(heldData),
               nodeTypeOf(heldData), age, moveCodeOf(heldData)));
       return;
     }
 
     write(target, zobristHash,
-            pack(Float.floatToRawIntBits((float) score), depth, nodeType, age, moveCode));
+            pack(score, depth, nodeType, age, moveCode));
   }
 
   /**
@@ -155,7 +153,7 @@ public final class TranspositionTable {
       return null;
     }
     Entry entry = new Entry();
-    entry.score = Float.intBitsToFloat(scoreBitsOf(data));
+    entry.score = scoreOf(data);
     entry.depth = depthOf(data);
     entry.nodeType = nodeTypeOf(data);
     entry.moveCode = moveCodeOf(data);
@@ -253,27 +251,27 @@ public final class TranspositionTable {
   /**
    * Returns the data word holding the given values.
    *
-   * @param scoreBits The bits of the score as a float.
+   * @param score The score.
    * @param depth The search depth, of which only the low 8 bits are kept.
    * @param nodeType The node type.
    * @param age The age, of which only the bits of {@link #AGE_MASK} are kept.
    * @param moveCode The move code.
    * @return The packed data word.
    */
-  private static long pack(final int scoreBits, final int depth, final byte nodeType,
+  private static long pack(final int score, final int depth, final byte nodeType,
                            final byte age, final short moveCode) {
     return (age & AGE_MASK) | (long) (nodeType & NODE_TYPE_MASK) << NODE_TYPE_SHIFT
             | (depth & 0xFFL) << DEPTH_SHIFT | (moveCode & 0xFFFFL) << MOVE_SHIFT
-            | (long) scoreBits << SCORE_SHIFT;
+            | (long) score << SCORE_SHIFT;
   }
 
   /**
-   * Returns the bits of the score, as a float, held in a data word.
+   * Returns the score held in a data word.
    *
    * @param data The data word.
-   * @return The score's float bits.
+   * @return The score.
    */
-  private static int scoreBitsOf(final long data) {
+  private static int scoreOf(final long data) {
     return (int) (data >>> SCORE_SHIFT);
   }
 
@@ -348,7 +346,7 @@ public final class TranspositionTable {
      * side to move. {@link #nodeType} classifies it as exact or as a bound from that same point of
      * view.
      */
-    double score;
+    int score;
 
     /** The remaining depth the position was searched to. */
     short depth;
@@ -366,7 +364,7 @@ public final class TranspositionTable {
      * Creates an entry with a score, depth and node type of zero and no move.
      */
     Entry() {
-      this.score = 0.0;
+      this.score = 0;
       this.depth = 0;
       this.nodeType = 0;
       this.moveCode = NO_MOVE;

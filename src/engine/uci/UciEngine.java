@@ -500,7 +500,7 @@ public class UciEngine {
       }
       final String notation = notationOf(position, bestMove);
       if (!NULL_MOVE_NOTATION.equals(notation)) {
-        final double score = searchEngine.getLastScore();
+        final int score = searchEngine.getLastScore();
         this.protocol.println(infoLine(searchEngine.getLastDepth(), white ? score : -score,
                 searchEngine.getNodeCount(), millis,
                 searchEngine.getLastPrincipalVariation()));
@@ -532,7 +532,7 @@ public class UciEngine {
    * @param variation The packed moves of the principal variation, from the root position.
    * @return The info line.
    */
-  private static String infoLine(final int depth, final double relativeScore, final long nodes,
+  private static String infoLine(final int depth, final int relativeScore, final long nodes,
                                  final long millis, final int[] variation) {
     final StringBuilder line = new StringBuilder("info depth ").append(depth)
             .append(" score ").append(scoreOf(relativeScore))
@@ -592,13 +592,13 @@ public class UciEngine {
    * @param relativeScore The root score from the point of view of the side to move.
    * @return The score field, holding either a distance to mate or a score in centipawns.
    */
-  private static String scoreOf(final double relativeScore) {
-    final double magnitude = Math.abs(relativeScore);
+  private static String scoreOf(final int relativeScore) {
+    final int magnitude = Math.abs(relativeScore);
     if (magnitude < AlphaBeta.MATE_THRESHOLD) {
-      return "cp " + Math.round(relativeScore);
+      return "cp " + relativeScore;
     }
-    final long plies = Math.round(AlphaBeta.MATE_VALUE - magnitude);
-    final long moves = (plies + 1) / 2;
+    final int plies = AlphaBeta.MATE_VALUE - magnitude;
+    final int moves = (plies + 1) / 2;
     return "mate " + (relativeScore < 0 ? -moves : moves);
   }
 

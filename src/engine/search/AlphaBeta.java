@@ -73,7 +73,7 @@ public class AlphaBeta {
   private volatile Consumer<Iteration> iterationListener;
 
   /** The root score of the most recent search, from White's point of view. */
-  private volatile double lastScore;
+  private volatile int lastScore;
 
   /** The depth of the deepest iteration the most recent search finished. */
   private volatile int lastDepth;
@@ -143,10 +143,10 @@ public class AlphaBeta {
 
     /**
      * The static evaluation of the node at each ply from the point of view of its side to move,
-     * or NaN for a node in check. A ply's entry is meaningful only for the node on the current
-     * search path at that ply, which writes it before it searches any move.
+     * or {@link AlphaBeta#NO_SCORE} for a node in check. A ply's entry is meaningful only for the
+     * node on the current search path at that ply, which writes it before it searches any move.
      */
-    final double[] staticEvals = new double[MAX_SEARCH_DEPTH];
+    final int[] staticEvals = new int[MAX_SEARCH_DEPTH];
 
     /**
      * The principal variation found below each ply as packed moves, starting with the move played
@@ -362,7 +362,7 @@ public class AlphaBeta {
    * The margin above beta that a capture's reduced search must reach for ProbCut to cut the node
    * off, in the evaluation network's centipawns.
    */
-  private static final double PROBCUT_MARGIN = Tunable.doubleValue("PROBCUT_MARGIN", 216);
+  private static final int PROBCUT_MARGIN = Tunable.intValue("PROBCUT_MARGIN", 216);
 
   /** The plies by which ProbCut's search of a capture is shallower than the node's own search. */
   private static final int PROBCUT_REDUCTION = Tunable.intValue("PROBCUT_REDUCTION", 2);
@@ -408,8 +408,8 @@ public class AlphaBeta {
    * The margin below the singular test's bound that every other move must also fail to reach for
    * a singular table move at a zero-window node to be searched two plies deeper.
    */
-  private static final double DOUBLE_EXTENSION_MARGIN =
-          Tunable.doubleValue("DOUBLE_EXTENSION_MARGIN", 27);
+  private static final int DOUBLE_EXTENSION_MARGIN =
+          Tunable.intValue("DOUBLE_EXTENSION_MARGIN", 27);
 
   /** The most moves on one search path that may be searched two plies deeper. */
   private static final int MAX_DOUBLE_EXTENSIONS = Tunable.intValue("MAX_DOUBLE_EXTENSIONS", 5);
@@ -421,7 +421,7 @@ public class AlphaBeta {
   static final boolean COLLECT_STATISTICS = Boolean.getBoolean(SearchStatistics.PROPERTY);
 
   /** The width of a zero window, being the smallest score separation the search distinguishes. */
-  private static final double ZERO_WINDOW = 0.1;
+  private static final int ZERO_WINDOW = 1;
 
   /** The constant term of the late move reduction formula, in plies. */
   private static final double LMR_BASE = Tunable.doubleValue("LMR_BASE", 0.76);
@@ -463,31 +463,31 @@ public class AlphaBeta {
    * The margin added to the static exchange score of a pawn capture when testing whether the
    * capture can raise the score of a quiescence node past its bound.
    */
-  private static final double PAWN_CAPTURE_DELTA_MARGIN =
-          Tunable.doubleValue("PAWN_CAPTURE_DELTA_MARGIN", 45);
+  private static final int PAWN_CAPTURE_DELTA_MARGIN =
+          Tunable.intValue("PAWN_CAPTURE_DELTA_MARGIN", 45);
 
   /**
    * The margin added to the static exchange score of a knight or bishop capture when testing
    * whether the capture can raise the score of a quiescence node past its bound.
    */
-  private static final double MINOR_CAPTURE_DELTA_MARGIN =
-          Tunable.doubleValue("MINOR_CAPTURE_DELTA_MARGIN", -23);
+  private static final int MINOR_CAPTURE_DELTA_MARGIN =
+          Tunable.intValue("MINOR_CAPTURE_DELTA_MARGIN", -23);
 
   /**
    * The margin added to the static exchange score of a rook capture when testing whether the
    * capture can raise the score of a quiescence node past its bound.
    */
-  private static final double ROOK_CAPTURE_DELTA_MARGIN =
-          Tunable.doubleValue("ROOK_CAPTURE_DELTA_MARGIN", -40);
+  private static final int ROOK_CAPTURE_DELTA_MARGIN =
+          Tunable.intValue("ROOK_CAPTURE_DELTA_MARGIN", -40);
 
   /**
    * The margin by which the static evaluation of a node at depth one must fall below alpha for the
    * node to be searched by quiescence search instead.
    */
-  private static final double RAZOR_MARGIN = Tunable.doubleValue("RAZOR_MARGIN", 159);
+  private static final int RAZOR_MARGIN = Tunable.intValue("RAZOR_MARGIN", 159);
 
   /** The starting half-width of the aspiration window at the root. */
-  private static final double ASPIRATION_WINDOW = Tunable.doubleValue("ASPIRATION_WINDOW", 42);
+  private static final int ASPIRATION_WINDOW = Tunable.intValue("ASPIRATION_WINDOW", 42);
 
   /**
    * The static exchange score below which a capture is pruned, at shallow main search nodes and in
@@ -505,10 +505,16 @@ public class AlphaBeta {
   private static final int SEE_PRUNING_MOVES = Tunable.intValue("SEE_PRUNING_MOVES", 0);
 
   /** The score of a checkmate delivered at the root, reduced by one for each ply to the mate. */
-  public static final double MATE_VALUE = 1000000;
+  public static final int MATE_VALUE = 1000000;
+
+  /** A bound beyond every score, for a window that is open on that side. */
+  private static final int INFINITE_SCORE = 1 << 29;
+
+  /** A value that is never a score, standing for one that does not exist. */
+  private static final int NO_SCORE = Integer.MIN_VALUE;
 
   /** The lowest magnitude at which a score is a checkmate score rather than an evaluation. */
-  public static final double MATE_THRESHOLD = MATE_VALUE - MAX_SEARCH_DEPTH;
+  public static final int MATE_THRESHOLD = MATE_VALUE - MAX_SEARCH_DEPTH;
 
   /** The static exchange evaluator. */
   private final StaticExchangeEvaluator seeEvaluator = StaticExchangeEvaluator.get();
@@ -676,7 +682,7 @@ public class AlphaBeta {
     final boolean singleMove = softLimited && legalMoveCount(board) == 1;
     int bestMove = MoveCode.NONE;
     int[] bestVariation = NO_VARIATION;
-    double bestScore = 0;
+    int bestScore = 0;
     int bestDepth = 0;
     int stableIterations = 0;
 
@@ -706,7 +712,7 @@ public class AlphaBeta {
         final long iterationStart = stats.nodes;
         final RootResult result = currentDepth >= 4 ?
                 searchRootAspirationWindow(mainBoard, currentDepth, bestMove, bestScore) :
-                searchRoot(mainBoard, currentDepth, -Double.MAX_VALUE, Double.MAX_VALUE, bestMove);
+                searchRoot(mainBoard, currentDepth, -INFINITE_SCORE, INFINITE_SCORE, bestMove);
         if (COLLECT_STATISTICS) {
           final long iterationNodes = stats.nodes - iterationStart;
           if (searchStopped) {
@@ -781,8 +787,7 @@ public class AlphaBeta {
     assert mainBoard.getZobristHash() == rootHash :
             "The main search left its board somewhere other than the root position.";
 
-    this.lastScore =
-            (mainBoard.currentPlayer().getAlliance().isWhite() ? bestScore : -bestScore) + 0.0;
+    this.lastScore = mainBoard.currentPlayer().getAlliance().isWhite() ? bestScore : -bestScore;
     this.lastDepth = bestDepth;
     this.lastPrincipalVariation =
             extendedVariation(mainBoard, bestVariation, Math.max(1, bestDepth));
@@ -919,7 +924,7 @@ public class AlphaBeta {
       final SearchStats stats = new SearchStats();
       this.threadStates.get().stats = stats;
       try {
-        bestMove = searchRoot(board, depth, -Double.MAX_VALUE, Double.MAX_VALUE, bestMove).move();
+        bestMove = searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, bestMove).move();
       } finally {
         addCounts(stats);
       }
@@ -1058,7 +1063,7 @@ public class AlphaBeta {
    *                           its best move, as {@link #getLastPrincipalVariation()} describes
    *                           such a line. The receiver owns the array.
    */
-  public record Iteration(int depth, double score, long nodes, long millis,
+  public record Iteration(int depth, int score, long nodes, long millis,
                           int[] principalVariation) {
   }
 
@@ -1075,12 +1080,11 @@ public class AlphaBeta {
   }
 
   /**
-   * Returns the root score of the most recent search, from White's point of view. A draw is
-   * {@code 0.0}, never {@code -0.0}.
+   * Returns the root score of the most recent search, from White's point of view.
    *
    * @return The score of the move the last search returned.
    */
-  public double getLastScore() {
+  public int getLastScore() {
     return this.lastScore;
   }
 
@@ -1128,19 +1132,19 @@ public class AlphaBeta {
    * @param board The board position to evaluate.
    * @return The evaluation score for the board position, from White's point of view.
    */
-  private double getCachedEvaluation(final SearchStats stats, final Board board) {
+  private int getCachedEvaluation(final SearchStats stats, final Board board) {
     final long zobristHash = board.getZobristHash();
-    final double cachedScore = this.evaluationCache.probe(zobristHash);
-    if (!Double.isNaN(cachedScore)) {
+    final int cachedScore = this.evaluationCache.probe(zobristHash);
+    if (cachedScore != EvaluationCache.MISS) {
       stats.cacheHits++;
       return cachedScore;
     }
     stats.cacheMisses++;
 
-    double score = 0;
+    int score = 0;
     if (!Evaluation.isDrawnByMaterial(board)) {
       score = Evaluation.mopUpScore(board);
-      if (Double.isNaN(score)) {
+      if (score == Evaluation.NO_MOP_UP) {
         final int networkScore = board.evaluateNetwork();
         score = board.currentPlayer().getAlliance().isWhite() ? networkScore : -networkScore;
       }
@@ -1166,13 +1170,13 @@ public class AlphaBeta {
    */
   private RootResult searchRootAspirationWindow(final Board board, final int depth,
                                                 final int previousBestMove,
-                                                final double previousScore) {
+                                                final int previousScore) {
     if (Math.abs(previousScore) >= MATE_THRESHOLD) {
-      return searchRoot(board, depth, -Double.MAX_VALUE, Double.MAX_VALUE, previousBestMove);
+      return searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove);
     }
 
-    double alpha = previousScore - ASPIRATION_WINDOW;
-    double beta = previousScore + ASPIRATION_WINDOW;
+    int alpha = previousScore - ASPIRATION_WINDOW;
+    int beta = previousScore + ASPIRATION_WINDOW;
 
     if (COLLECT_STATISTICS) {
       statistics().aspirationStarted();
@@ -1193,9 +1197,9 @@ public class AlphaBeta {
       }
 
       if (result.score() <= alpha) {
-        alpha = -Double.MAX_VALUE;
+        alpha = -INFINITE_SCORE;
       } else {
-        beta = Double.MAX_VALUE;
+        beta = INFINITE_SCORE;
       }
     }
 
@@ -1203,12 +1207,12 @@ public class AlphaBeta {
       statistics().aspirationFullWindow();
       final long attemptStart = threadStates.get().stats.nodes;
       final RootResult result =
-              searchRoot(board, depth, -Double.MAX_VALUE, Double.MAX_VALUE, previousBestMove);
+              searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove);
       statistics().aspirationAttempt(threadStates.get().stats.nodes - attemptStart,
               false, false);
       return result;
     }
-    return searchRoot(board, depth, -Double.MAX_VALUE, Double.MAX_VALUE, previousBestMove);
+    return searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove);
   }
 
   /**
@@ -1231,8 +1235,8 @@ public class AlphaBeta {
    *                         {@link MoveCode#NONE}.
    * @return The best move found and its score.
    */
-  private RootResult searchRoot(final Board board, final int depth, final double alpha,
-                                final double beta, final int previousBestMove) {
+  private RootResult searchRoot(final Board board, final int depth, final int alpha,
+                                final int beta, final int previousBestMove) {
     final int[] rootMoves = ordering.orderRootMoves(board);
 
     if (rootMoves.length == 0) {
@@ -1251,11 +1255,11 @@ public class AlphaBeta {
 
     final ThreadState state = threadStates.get();
     state.rootDepth = depth;
-    state.staticEvals[0] = board.currentPlayer().isInCheck() ? Double.NaN :
+    state.staticEvals[0] = board.currentPlayer().isInCheck() ? NO_SCORE :
             evaluateForSideToMove(state.stats, board);
 
     int bestMove = MoveCode.NONE;
-    double bestScore = alpha;
+    int bestScore = alpha;
     int[] bestVariation = NO_VARIATION;
     boolean firstMove = true;
 
@@ -1273,7 +1277,7 @@ public class AlphaBeta {
       }
 
       final long nodesBefore = state.stats.nodes;
-      double score;
+      int score;
       try {
         if (firstMove) {
           score = -negamax(state, board, depth - 1, -beta, -bestScore, 1, true);
@@ -1324,7 +1328,7 @@ public class AlphaBeta {
    *                           that reached the far bound without a search against the open
    *                           window carries no more of the line than itself.
    */
-  private record RootResult(int move, double score, int[] principalVariation) {
+  private record RootResult(int move, int score, int[] principalVariation) {
   }
 
   /**
@@ -1357,7 +1361,7 @@ public class AlphaBeta {
    * @return The terminal score from the point of view of the side to move, negative when it is
    *         mated.
    */
-  private static double terminalScore(final boolean inCheck, final int ply) {
+  private static int terminalScore(final boolean inCheck, final int ply) {
     return inCheck ? -(MATE_VALUE - ply) : 0;
   }
 
@@ -1369,7 +1373,7 @@ public class AlphaBeta {
    * @param ply The current search ply, counted from the root.
    * @return The score to store against the position's key.
    */
-  private static double scoreToTable(final double score, final int ply) {
+  private static int scoreToTable(final int score, final int ply) {
     if (score >= MATE_THRESHOLD) {
       return score + ply;
     }
@@ -1387,7 +1391,7 @@ public class AlphaBeta {
    * @param ply The current search ply, counted from the root.
    * @return The score as the search at this ply should read it.
    */
-  private static double scoreFromTable(final double score, final int ply) {
+  private static int scoreFromTable(final int score, final int ply) {
     if (score >= MATE_THRESHOLD) {
       return score - ply;
     }
@@ -1451,7 +1455,7 @@ public class AlphaBeta {
    */
   private static boolean isFutileQuietMove(final int move, final int depth,
                                            final int movesSearched, final boolean inCheckAtNode,
-                                           final double shortfall) {
+                                           final int shortfall) {
     return depth <= QUIET_FUTILITY_DEPTH
             && movesSearched > 0
             && !inCheckAtNode
@@ -1476,9 +1480,9 @@ public class AlphaBeta {
    * @return {@code true} if every quiet move that does not give check is skipped from here on.
    */
   private static boolean quietMovesPrunedFromHere(final int depth, final int movesSearched,
-                                                  final boolean inCheckAtNode, final double alpha,
-                                                  final double beta, final double currentAlpha,
-                                                  final double staticEval) {
+                                                  final boolean inCheckAtNode, final int alpha,
+                                                  final int beta, final int currentAlpha,
+                                                  final int staticEval) {
     if (inCheckAtNode) {
       return false;
     }
@@ -1500,7 +1504,7 @@ public class AlphaBeta {
    * @return {@code true} if those moves are futile.
    */
   private static boolean isFutileNode(final int depth, final int movesSearched,
-                                      final double currentAlpha, final double staticEval) {
+                                      final int currentAlpha, final int staticEval) {
     return depth <= QUIET_FUTILITY_DEPTH
             && movesSearched > 0
             && currentAlpha - staticEval >= depth * QUIET_FUTILITY_MARGIN
@@ -1517,7 +1521,7 @@ public class AlphaBeta {
    * @return {@code true} if late move pruning skips those moves.
    */
   private static boolean lateMovePruningActive(final int depth, final int movesSearched,
-                                               final double alpha) {
+                                               final int alpha) {
     return depth <= LATE_MOVE_PRUNING_DEPTH
             && movesSearched >= LATE_MOVE_PRUNING_BASE + depth * depth
             && alpha > -MATE_THRESHOLD;
@@ -1563,19 +1567,19 @@ public class AlphaBeta {
    * on the search path with the same side to move and not in check, looking back two plies and
    * then four. A node with no such earlier node counts as improving.
    *
-   * @param evals The static evaluations of the nodes on the search path, indexed by ply, NaN for a
-   *              node in check.
+   * @param evals The static evaluations of the nodes on the search path, indexed by ply,
+   *              {@link #NO_SCORE} for a node in check.
    * @param ply The ply of the node.
-   * @param staticEval The static evaluation of the node, not NaN.
+   * @param staticEval The static evaluation of the node, not {@link #NO_SCORE}.
    * @return {@code true} if the node is improving.
    */
-  private static boolean isImproving(final double[] evals, final int ply,
-                                     final double staticEval) {
-    double earlier = ply >= 2 ? evals[ply - 2] : Double.NaN;
-    if (Double.isNaN(earlier) && ply >= 4) {
+  private static boolean isImproving(final int[] evals, final int ply,
+                                     final int staticEval) {
+    int earlier = ply >= 2 ? evals[ply - 2] : NO_SCORE;
+    if (earlier == NO_SCORE && ply >= 4) {
       earlier = evals[ply - 4];
     }
-    return Double.isNaN(earlier) || staticEval > earlier;
+    return earlier == NO_SCORE || staticEval > earlier;
   }
 
   /**
@@ -1588,7 +1592,7 @@ public class AlphaBeta {
    * @param moveCode The {@link MoveCode#tableCode code} of the best move found at this
    *                 node, or {@link TranspositionTable#NO_MOVE}.
    */
-  private void storeIfSearching(final long zobristHash, final double score, final int depth,
+  private void storeIfSearching(final long zobristHash, final int score, final int depth,
                                 final byte nodeType, final short moveCode) {
     if (!searchStopped) {
       transpositionTable.store(zobristHash, score, depth, nodeType, moveCode);
@@ -1637,8 +1641,8 @@ public class AlphaBeta {
    * @param board The board position to evaluate.
    * @return The evaluation score, positive when the side to move stands better.
    */
-  private double evaluateForSideToMove(final SearchStats stats, final Board board) {
-    final double score = getCachedEvaluation(stats, board);
+  private int evaluateForSideToMove(final SearchStats stats, final Board board) {
+    final int score = getCachedEvaluation(stats, board);
     return board.currentPlayer().getAlliance().isWhite() ? score : -score;
   }
 
@@ -1646,8 +1650,8 @@ public class AlphaBeta {
    * Searches a position to the given remaining depth and returns its score. Scores, bounds and
    * the returned value are all from the point of view of the side to move. A returned score at or
    * below alpha is an upper bound on the score of the position and one at or above beta a lower
-   * bound, and either may lie outside the window. A window wider than twice
-   * {@link #ZERO_WINDOW} is open, and a narrower one is a zero window.
+   * bound, and either may lie outside the window. A window wider than {@link #ZERO_WINDOW} is
+   * open, and one that wide is a zero window.
    * <p>
    * A node below the root that {@link #isDrawnByRule} scores zero. At depth zero or below the node
    * is a quiescence search, and at {@link #MAX_PLY}, or once the search has been stopped, it
@@ -1678,10 +1682,10 @@ public class AlphaBeta {
    *       table entry is not an upper bound, has a move, scores no mate, and is at most
    *       {@link #SINGULAR_TABLE_DEPTH_MARGIN} plies shallower than the node, tests whether the
    *       table move is singular: every other move is searched to half the depth against a zero
-   *       window at the table score less {@link #SINGULAR_MARGIN} per ply. If every other move
-   *       fails low, the table move is singular and is extended one ply; at a zero-window node it
-   *       is extended two plies instead when a second such test against a bound
-   *       {@link #DOUBLE_EXTENSION_MARGIN} lower also fails low and fewer than
+   *       window at the table score less {@link #SINGULAR_MARGIN} per ply, rounded down. If every
+   *       other move fails low, the table move is singular and is extended one ply; at a
+   *       zero-window node it is extended two plies instead when a second such test against a
+   *       bound {@link #DOUBLE_EXTENSION_MARGIN} lower also fails low and fewer than
    *       {@link #MAX_DOUBLE_EXTENSIONS} moves on the path were extended two plies. If the test
    *       fails high and its bound is at or above beta, the node returns the test's score, or the
    *       bound in place of a winning mate score. If it fails high below beta and the table score
@@ -1741,8 +1745,8 @@ public class AlphaBeta {
    * @param nullMoveAllowed Whether a null move may be played at this node.
    * @return The score of the position for the side to move.
    */
-  private double negamax(final ThreadState state, final Board board, int depth, double alpha,
-                         double beta, int ply, boolean nullMoveAllowed) {
+  private int negamax(final ThreadState state, final Board board, int depth, int alpha,
+                      int beta, int ply, boolean nullMoveAllowed) {
     SearchStats stats = state.stats;
     stats.nodes++;
     if (COLLECT_STATISTICS) {
@@ -1763,16 +1767,16 @@ public class AlphaBeta {
       return evaluateForSideToMove(stats, board);
     }
 
-    final boolean openWindow = beta - alpha > 2 * ZERO_WINDOW;
+    final boolean openWindow = beta - alpha > ZERO_WINDOW;
     final short excludedMove = state.excludedMoves[ply];
     final boolean excluding = excludedMove != TranspositionTable.NO_MOVE;
 
     long zobristHash = board.getZobristHash();
     TranspositionTable.Entry entry = excluding ? null : transpositionTable.get(zobristHash);
-    double tableLower = -Double.MAX_VALUE;
-    double tableUpper = Double.MAX_VALUE;
+    int tableLower = -INFINITE_SCORE;
+    int tableUpper = INFINITE_SCORE;
     if (entry != null && entry.depth >= depth) {
-      final double entryScore = scoreFromTable(entry.score, ply);
+      final int entryScore = scoreFromTable(entry.score, ply);
       if (entry.nodeType == TranspositionTable.EXACT) {
         if (COLLECT_STATISTICS) {
           statistics().tableCutoff();
@@ -1794,8 +1798,8 @@ public class AlphaBeta {
     }
 
     final boolean inCheckAtNode = board.currentPlayer().isInCheck();
-    final double staticEval = inCheckAtNode ? Double.NaN : evaluateForSideToMove(stats, board);
-    final double[] evals = state.staticEvals;
+    final int staticEval = inCheckAtNode ? NO_SCORE : evaluateForSideToMove(stats, board);
+    final int[] evals = state.staticEvals;
     evals[ply] = staticEval;
     final boolean improving = !inCheckAtNode && isImproving(evals, ply, staticEval);
 
@@ -1822,7 +1826,7 @@ public class AlphaBeta {
             && !excluding && beta < MATE_THRESHOLD && staticEval >= beta
             && hasNonPawnMaterial(board, board.currentPlayer().getAlliance())) {
       final int R = NULL_MOVE_BASE_REDUCTION + depth / NULL_MOVE_DEPTH_DIVISOR;
-      double nullMoveScore;
+      int nullMoveScore;
       if (COLLECT_STATISTICS) {
         statistics().nullMoveTried();
       }
@@ -1852,12 +1856,12 @@ public class AlphaBeta {
 
     if (depth >= PROBCUT_DEPTH && !openWindow && !inCheckAtNode && !excluding
             && Math.abs(beta) < MATE_THRESHOLD) {
-      final double probCutBeta = beta + PROBCUT_MARGIN;
+      final int probCutBeta = beta + PROBCUT_MARGIN;
       if (entry == null || entry.depth < depth - PROBCUT_TABLE_DEPTH_MARGIN
               || scoreFromTable(entry.score, ply) >= probCutBeta) {
-        final double probCutScore = probCut(state, board, depth, probCutBeta, ply, staticEval,
+        final int probCutScore = probCut(state, board, depth, probCutBeta, ply, staticEval,
                 tableUpper);
-        if (!Double.isNaN(probCutScore)) {
+        if (probCutScore != NO_SCORE) {
           return probCutScore;
         }
       }
@@ -1882,11 +1886,11 @@ public class AlphaBeta {
             && ttMoveCode != TranspositionTable.NO_MOVE
             && entry.depth >= depth - SINGULAR_TABLE_DEPTH_MARGIN
             && entry.nodeType != TranspositionTable.UPPERBOUND) {
-      final double tableScore = scoreFromTable(entry.score, ply);
+      final int tableScore = scoreFromTable(entry.score, ply);
       if (Math.abs(tableScore) < MATE_THRESHOLD) {
-        final double singularBeta = tableScore - SINGULAR_MARGIN * depth;
+        final int singularBeta = tableScore - (int) (SINGULAR_MARGIN * depth);
         final long nodesBefore = stats.nodes;
-        final double singularScore;
+        final int singularScore;
         state.excludedMoves[ply] = ttMoveCode;
         try {
           singularScore = negamax(state, board, (depth - 1) / 2, singularBeta - ZERO_WINDOW,
@@ -1905,9 +1909,9 @@ public class AlphaBeta {
         }
         if (singularMove && !openWindow
                 && state.doubleExtensions[ply] < MAX_DOUBLE_EXTENSIONS) {
-          final double doubleBeta = singularBeta - DOUBLE_EXTENSION_MARGIN;
+          final int doubleBeta = singularBeta - DOUBLE_EXTENSION_MARGIN;
           final long doubleNodesBefore = stats.nodes;
-          final double doubleScore;
+          final int doubleScore;
           state.excludedMoves[ply] = ttMoveCode;
           try {
             doubleScore = negamax(state, board, (depth - 1) / 2, doubleBeta - ZERO_WINDOW,
@@ -1925,8 +1929,8 @@ public class AlphaBeta {
       }
     }
 
-    double currentAlpha = alpha;
-    double bestScore = -Double.MAX_VALUE;
+    int currentAlpha = alpha;
+    int bestScore = -INFINITE_SCORE;
     boolean firstMove = true;
     boolean singularQuietTableMove = false;
     int bestFoundMove = MoveCode.NONE;
@@ -2052,7 +2056,7 @@ public class AlphaBeta {
       }
       board.currentPlayer().recordInCheck(givesCheck);
 
-      double currentValue;
+      int currentValue;
       try {
         int newDepth = depth - 1;
         final boolean tableMove = MoveCode.tableCode(move) == ttMoveCode;
@@ -2157,7 +2161,7 @@ public class AlphaBeta {
 
           history.recordCounterMove(board, move);
 
-          final double cutScore = Math.min(bestScore, tableUpper);
+          final int cutScore = Math.min(bestScore, tableUpper);
           if (COLLECT_STATISTICS) {
             statistics().failSoftGap(SearchStatistics.MAIN_FAIL_HIGH, cutScore, beta);
           }
@@ -2181,7 +2185,7 @@ public class AlphaBeta {
       return excluding ? alpha : terminalScore(inCheckAtNode, ply);
     }
 
-    final double score = Math.max(bestScore, tableLower);
+    final int score = Math.max(bestScore, tableLower);
     byte nodeType = TranspositionTable.EXACT;
     if (score <= alpha) {
       nodeType = TranspositionTable.UPPERBOUND;
@@ -2224,17 +2228,18 @@ public class AlphaBeta {
    * @param ply The ply of the node.
    * @param staticEval The static evaluation of the node.
    * @param tableUpper The upper bound the node's table entry proves.
-   * @return The score of the first move that reaches the bound, or NaN when none does.
+   * @return The score of the first move that reaches the bound, or {@link #NO_SCORE} when none
+   *         does.
    */
-  private double probCut(final ThreadState state, final Board board, final int depth,
-                         final double probCutBeta, final int ply, final double staticEval,
-                         final double tableUpper) {
+  private int probCut(final ThreadState state, final Board board, final int depth,
+                      final int probCutBeta, final int ply, final int staticEval,
+                      final int tableUpper) {
     final QuiescenceBuffers buffers = state.quiescenceBuffers;
     final int[] captures = buffers.moves()[ply];
     final long[] orderKeys = buffers.orderKeys()[ply];
     final int captureCount = MoveGenerator.generateQuiescence(board,
             board.currentPlayer().getAlliance(), captures);
-    final double exchangeFloor = probCutBeta - staticEval;
+    final int exchangeFloor = probCutBeta - staticEval;
     int candidateCount = 0;
     for (int i = 0; i < captureCount; i++) {
       final int seeScore = seeEvaluator.evaluate(board, captures[i]);
@@ -2243,7 +2248,7 @@ public class AlphaBeta {
       }
     }
     if (candidateCount == 0) {
-      return Double.NaN;
+      return NO_SCORE;
     }
     Arrays.sort(orderKeys, 0, candidateCount);
 
@@ -2251,7 +2256,7 @@ public class AlphaBeta {
     final long[] checkSquares = state.checkSquares[ply];
     AttackDetector.writeCheckSquares(board, checkSquares);
     final long zobristHash = board.getZobristHash();
-    final double probCutAlpha = probCutBeta - ZERO_WINDOW;
+    final int probCutAlpha = probCutBeta - ZERO_WINDOW;
     for (int order = 0; order < candidateCount; order++) {
       final int move = captures[MoveOrdering.captureIndexOf(orderKeys[order])];
       final boolean givesCheck = AttackDetector.givesCheck(board, move, checkSquares);
@@ -2266,7 +2271,7 @@ public class AlphaBeta {
       if (COLLECT_STATISTICS) {
         statistics().probCutTried();
       }
-      double score;
+      int score;
       try {
         score = -quiescenceSearch(state, board, -probCutBeta, -probCutAlpha, ply + 1);
         if (score >= probCutBeta) {
@@ -2277,7 +2282,7 @@ public class AlphaBeta {
         board.unmakeMove(move);
       }
       if (score >= probCutBeta) {
-        final double cutScore = Math.min(score, tableUpper);
+        final int cutScore = Math.min(score, tableUpper);
         if (COLLECT_STATISTICS) {
           statistics().probCutCutoff();
         }
@@ -2286,7 +2291,7 @@ public class AlphaBeta {
         return cutScore;
       }
     }
-    return Double.NaN;
+    return NO_SCORE;
   }
 
   /**
@@ -2306,10 +2311,10 @@ public class AlphaBeta {
    * <p>
    * The moves are searched in descending order of static exchange score. Before it is made, a move
    * that does not give check is skipped when its static exchange score is below
-   * {@link #SEE_PRUNING_THRESHOLD}, or when it does not promote and the static evaluation plus its
-   * static exchange score and its {@link #deltaMarginOf delta margin} does not exceed alpha; that
-   * sum then counts toward the node's score. The node stores its score in the table at depth
-   * zero.
+   * {@link #SEE_PRUNING_THRESHOLD}, or when it neither promotes nor captures a queen and the static
+   * evaluation plus its static exchange score and its {@link #deltaMarginOf delta margin} does not
+   * exceed alpha; that sum then counts toward the node's score. The node stores its score in the
+   * table at depth zero.
    *
    * @param state The state of the calling thread.
    * @param board The current board position.
@@ -2318,8 +2323,8 @@ public class AlphaBeta {
    * @param ply The current search ply.
    * @return The quiescence search score of the position for the side to move.
    */
-  private double quiescenceSearch(final ThreadState state, Board board, double alpha, double beta,
-                                  int ply) {
+  private int quiescenceSearch(final ThreadState state, Board board, int alpha, int beta,
+                               int ply) {
     SearchStats stats = state.stats;
     stats.nodes++;
     if (COLLECT_STATISTICS) {
@@ -2339,10 +2344,10 @@ public class AlphaBeta {
 
     long zobristHash = board.getZobristHash();
     TranspositionTable.Entry entry = transpositionTable.get(zobristHash);
-    double tableLower = -Double.MAX_VALUE;
-    double tableUpper = Double.MAX_VALUE;
+    int tableLower = -INFINITE_SCORE;
+    int tableUpper = INFINITE_SCORE;
     if (entry != null) {
-      final double entryScore = scoreFromTable(entry.score, ply);
+      final int entryScore = scoreFromTable(entry.score, ply);
       if (entry.nodeType == TranspositionTable.EXACT) {
         if (COLLECT_STATISTICS) {
           statistics().quiescenceTableCutoff();
@@ -2370,13 +2375,13 @@ public class AlphaBeta {
       return negamax(state, board, 1, alpha, beta, ply, true);
     }
 
-    final double originalAlpha = alpha;
-    final double originalBeta = beta;
+    final int originalAlpha = alpha;
+    final int originalBeta = beta;
 
-    double standPat = evaluateForSideToMove(stats, board);
+    int standPat = evaluateForSideToMove(stats, board);
 
     if (standPat >= beta) {
-      final double cutScore = Math.min(standPat, tableUpper);
+      final int cutScore = Math.min(standPat, tableUpper);
       if (COLLECT_STATISTICS) {
         statistics().standPatCutoff();
         statistics().failSoftGap(SearchStatistics.QUIESCENCE_FAIL_HIGH, cutScore, beta);
@@ -2385,7 +2390,7 @@ public class AlphaBeta {
               TranspositionTable.LOWERBOUND, TranspositionTable.NO_MOVE);
       return cutScore;
     }
-    double bestScore = standPat;
+    int bestScore = standPat;
     if (standPat > alpha) alpha = standPat;
 
     final QuiescenceBuffers buffers = state.quiescenceBuffers;
@@ -2410,14 +2415,14 @@ public class AlphaBeta {
       final int index = MoveOrdering.captureIndexOf(orderKeys[order]);
       final int move = captures[index];
       final int seeScore = captureSeeScores[index];
-      final boolean promotion = MoveCode.promotionType(move) != null;
-      final double deltaMargin = promotion ? 0 : deltaMarginOf(MoveCode.isEnPassant(move) ?
-              Piece.PieceType.PAWN :
-              board.getPiece(MoveCode.destination(move)).getPieceType());
+      final Piece.PieceType capturedType = MoveCode.promotionType(move) != null ? null :
+              MoveCode.isEnPassant(move) ? Piece.PieceType.PAWN :
+              board.getPiece(MoveCode.destination(move)).getPieceType();
+      final boolean deltaPrunable = capturedType != null && capturedType != Piece.PieceType.QUEEN;
 
       final boolean prunedByExchange = seeScore < SEE_PRUNING_THRESHOLD;
-      final double deltaScore = standPat + seeScore + deltaMargin;
-      final boolean prunedByDelta = !promotion && deltaScore <= alpha;
+      final int deltaScore = deltaPrunable ? standPat + seeScore + deltaMarginOf(capturedType) : 0;
+      final boolean prunedByDelta = deltaPrunable && deltaScore <= alpha;
       final boolean givesCheck = AttackDetector.givesCheck(board, move, checkSquares);
       if ((prunedByExchange || prunedByDelta) && !givesCheck) {
         if (prunedByDelta) {
@@ -2447,7 +2452,7 @@ public class AlphaBeta {
         statistics().captureSearched();
       }
 
-      double score;
+      int score;
       try {
         score = -quiescenceSearch(state, board, -beta, -alpha, ply + 1);
       } finally {
@@ -2458,7 +2463,7 @@ public class AlphaBeta {
       if (score > alpha) alpha = score;
 
       if (alpha >= beta) {
-        final double cutScore = Math.min(bestScore, tableUpper);
+        final int cutScore = Math.min(bestScore, tableUpper);
         if (COLLECT_STATISTICS) {
           statistics().captureCutoff();
           statistics().failSoftGap(SearchStatistics.QUIESCENCE_FAIL_HIGH, cutScore, beta);
@@ -2469,7 +2474,7 @@ public class AlphaBeta {
       }
     }
 
-    final double finalScore = Math.max(bestScore, tableLower);
+    final int finalScore = Math.max(bestScore, tableLower);
     byte nodeType = TranspositionTable.EXACT;
     if (finalScore <= originalAlpha) {
       nodeType = TranspositionTable.UPPERBOUND;
@@ -2485,18 +2490,19 @@ public class AlphaBeta {
   }
 
   /**
-   * Returns the delta pruning margin for a capture, chosen by the type of the piece it captures.
-   * A queen capture has an infinite margin, so it is never delta pruned.
+   * Returns the delta pruning margin for a capture of a pawn, a knight, a bishop or a rook, chosen
+   * by the type of the piece it captures.
    *
    * @param capturedType The type of the piece the capture takes.
    * @return The margin added to the capture's static exchange score.
+   * @throws IllegalArgumentException If the type is a queen or a king.
    */
-  private static double deltaMarginOf(final Piece.PieceType capturedType) {
+  private static int deltaMarginOf(final Piece.PieceType capturedType) {
     return switch (capturedType) {
       case PAWN -> PAWN_CAPTURE_DELTA_MARGIN;
       case KNIGHT, BISHOP -> MINOR_CAPTURE_DELTA_MARGIN;
       case ROOK -> ROOK_CAPTURE_DELTA_MARGIN;
-      default -> Double.POSITIVE_INFINITY;
+      default -> throw new IllegalArgumentException("No delta margin for " + capturedType);
     };
   }
 

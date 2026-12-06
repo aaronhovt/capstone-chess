@@ -25,8 +25,8 @@ public class EvaluationCache {
   /** The mask reducing a Zobrist hash to a slot index. */
   private static final int INDEX_MASK = CAPACITY - 1;
 
-  /** The value a lookup returns when the position is not in the table. */
-  private static final double MISS = Double.NaN;
+  /** The value a lookup returns when the position is not in the table, which is never a score. */
+  static final int MISS = Integer.MIN_VALUE;
 
   /** The number of words each slot occupies. */
   private static final int WORDS_PER_SLOT = 2;
@@ -53,9 +53,9 @@ public class EvaluationCache {
    * @param zobristHash The Zobrist hash of the position.
    * @param score The score.
    */
-  public void store(final long zobristHash, final double score) {
+  public void store(final long zobristHash, final int score) {
     final int base = ((int) zobristHash & INDEX_MASK) * WORDS_PER_SLOT;
-    final long scoreBits = Double.doubleToRawLongBits(score);
+    final long scoreBits = score;
 
     this.words[base + SCORE] = scoreBits;
     this.words[base + KEY] = zobristHash ^ scoreBits;
@@ -65,15 +65,15 @@ public class EvaluationCache {
    * Returns the score stored for the given position.
    *
    * @param zobristHash The Zobrist hash of the position.
-   * @return The score, or {@link Double#NaN} if the position's slot holds another position.
+   * @return The score, or {@link #MISS} if the position's slot holds another position.
    */
-  public double probe(final long zobristHash) {
+  public int probe(final long zobristHash) {
     final int base = ((int) zobristHash & INDEX_MASK) * WORDS_PER_SLOT;
     final long key = this.words[base + KEY];
     final long score = this.words[base + SCORE];
 
     if ((key ^ score) == zobristHash) {
-      return Double.longBitsToDouble(score);
+      return (int) score;
     }
     return MISS;
   }

@@ -18,8 +18,11 @@ final class Evaluation {
    */
   private static final long A8_COLOURED_SQUARES = 0xAA55AA55AA55AA55L;
 
+  /** The value {@link #mopUpScore} returns for a position that is not a bare king ending. */
+  static final int NO_MOP_UP = Integer.MIN_VALUE;
+
   /** The score of a position won against a bare king, before material and king placement. */
-  private static final double BARE_KING_WIN = 3000;
+  private static final int BARE_KING_WIN = 3000;
 
   /** The score per step the bare king stands from the centre, or towards the mating corner. */
   private static final int MOP_UP_EDGE_WEIGHT = 20;
@@ -47,15 +50,16 @@ final class Evaluation {
    * to a corner of the bishop's colour instead of by its distance from the centre.
    *
    * @param board The board position to score.
-   * @return The score from White's point of view, or NaN if the position is not such an ending.
+   * @return The score from White's point of view, or {@link #NO_MOP_UP} if the position is not
+   *         such an ending.
    */
-  static double mopUpScore(final Board board) {
+  static int mopUpScore(final Board board) {
     final boolean whiteBare = board.getOccupancy(Alliance.WHITE) ==
             board.getPieces(Alliance.WHITE, Piece.PieceType.KING);
     final boolean blackBare = board.getOccupancy(Alliance.BLACK) ==
             board.getPieces(Alliance.BLACK, Piece.PieceType.KING);
     if (whiteBare == blackBare) {
-      return Double.NaN;
+      return NO_MOP_UP;
     }
     final Alliance strong = whiteBare ? Alliance.BLACK : Alliance.WHITE;
     final Alliance weak = whiteBare ? Alliance.WHITE : Alliance.BLACK;
@@ -66,10 +70,10 @@ final class Evaluation {
     final boolean bothBishopColours = (bishops & A8_COLOURED_SQUARES) != 0L
             && (bishops & ~A8_COLOURED_SQUARES) != 0L;
     if (heavy == 0L && !bothBishopColours && (bishops == 0L || knights == 0L)) {
-      return Double.NaN;
+      return NO_MOP_UP;
     }
 
-    double score = BARE_KING_WIN;
+    int score = BARE_KING_WIN;
     for (final Piece.PieceType type : Piece.PieceType.values()) {
       score += MOP_UP_PIECE_VALUES[type.ordinal()] * Long.bitCount(board.getPieces(strong, type));
     }
@@ -80,7 +84,7 @@ final class Evaluation {
       final int[] corners = CORNERS_BY_COLOUR[(bishops & A8_COLOURED_SQUARES) != 0L ? 0 : 1];
       final int nearest = Math.min(manhattanDistance(weakKing, corners[0]),
               manhattanDistance(weakKing, corners[1]));
-      score += MOP_UP_EDGE_WEIGHT * (14 - nearest) / 2.0;
+      score += MOP_UP_EDGE_WEIGHT * (14 - nearest) / 2;
     } else {
       score += MOP_UP_EDGE_WEIGHT * centreDistance(weakKing);
     }
