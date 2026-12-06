@@ -349,9 +349,9 @@ public final class SpsaTuner {
     final int[] wins = new int[2];
     for (int game = 0; game < 2; game++) {
       final boolean plusIsWhite = game == 0;
-      final SelfPlayMatch.Result result = SelfPlayMatch.play(run.match(), opening,
+      final MatchGame.Result result = MatchGame.play(run.match(), opening,
               plusIsWhite ? plusEngine : minusEngine, plusIsWhite ? minusEngine : plusEngine,
-              limit, limit, new SelfPlayMatch.SearchTotals(), new SelfPlayMatch.SearchTotals(),
+              limit, limit, new MatchGame.SearchTotals(), new MatchGame.SearchTotals(),
               new ArrayList<>());
       switch (result.outcome()) {
         case FAILURE -> {
