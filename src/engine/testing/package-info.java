@@ -21,9 +21,10 @@
  * <p>
  * The shared classes are {@link engine.testing.Perft}, which walks and counts the move tree;
  * {@link engine.testing.EngineProcess}, which drives an engine process over the Universal Chess
- * Interface; {@link engine.testing.Adjudicator}, which ends a game early on the engines'
- * scores; and {@link engine.testing.MatchStatistics}, which turns a match's results into an Elo
- * difference, an interval and the sequential test. No class outside this package uses any of
+ * Interface; {@link engine.testing.MatchSettings}, which reads the settings a match is played
+ * under from the command line; {@link engine.testing.Adjudicator}, which ends a game early on the
+ * engines' scores; and {@link engine.testing.MatchStatistics}, which turns a match's results into
+ * an Elo difference, an interval and the sequential test. No class outside this package uses any of
  * them.
  */
 package engine.testing;
