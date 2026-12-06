@@ -192,8 +192,8 @@ final class MatchResultsFile {
    * @return The search totals.
    * @throws NumberFormatException If a field is not a number.
    */
-  private static SelfPlayMatch.SearchTotals parseTotals(final String[] fields, final int first) {
-    final SelfPlayMatch.SearchTotals totals = new SelfPlayMatch.SearchTotals();
+  private static MatchGame.SearchTotals parseTotals(final String[] fields, final int first) {
+    final MatchGame.SearchTotals totals = new MatchGame.SearchTotals();
     totals.searches = Integer.parseInt(fields[first]);
     totals.depthSearches = Integer.parseInt(fields[first + 1]);
     totals.depth = Long.parseLong(fields[first + 2]);
@@ -241,8 +241,8 @@ final class MatchResultsFile {
    * @throws IOException If the file cannot be written.
    */
   void record(final int pair, final SelfPlayMatch.PairResult result) throws IOException {
-    final SelfPlayMatch.SearchTotals a = result.engineATotals();
-    final SelfPlayMatch.SearchTotals b = result.engineBTotals();
+    final MatchGame.SearchTotals a = result.engineATotals();
+    final MatchGame.SearchTotals b = result.engineBTotals();
     this.writer.write(String.format("%s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
             RESULTS_PAIR_WORD, pair, result.engineAWins(), result.engineBWins(), result.draws(),
             result.played(), result.adjudicated(), result.gameMillis(), a.searches,
