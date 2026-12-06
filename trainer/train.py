@@ -14,6 +14,12 @@ schedule from where it stands. With --bucket-decay, every step also multiplies a
 network's own bucket rows, not its shared rows, by 1 - rate * --bucket-decay before clipping, where
 rate is that step's learning rate.
 
+With --init, the run starts from the network weights of another run's checkpoint.pt instead of
+random ones, with a new optimiser and a learning rate schedule of its own. The checkpoint must
+record the hidden size, buckets and king layout the arguments give. A run with --resume continues
+from its own checkpoint and does not read --init, so a stopped run resumes with the command that
+started it.
+
 The data directory holds either the arrays prepare.py writes or the shards pack.py writes. Arrays
 are loaded whole, onto the GPU when they and the training index arrays fit in the GPU's free memory
 with GPU_HEADROOM to spare, and into main memory otherwise. Shards are streamed: each epoch visits
@@ -29,6 +35,9 @@ Usage: python trainer/train.py data/training data/nets/first [options]
        python trainer/train.py data/packed data/nets/fourth --validation-data data/packed-validation
        python trainer/train.py data/packed data/nets/seventh --validation-data data/packed-validation
            --hidden 512 --buckets 8 --king-layout eight
+       python trainer/train.py data/packed-leela-1b data/nets/leela-tuned
+           --validation-data data/packed-leela-1b-validation --hidden 512 --buckets 8
+           --init data/nets/leela-1b-512x8/checkpoint.pt --epochs 2 --lr 0.00025
 """
 
 import argparse
@@ -252,6 +261,9 @@ def main():
                         help="epochs between saved networks, default 10")
     parser.add_argument("--seed", type=int, default=1, help="seed of the split and shuffles, default 1")
     parser.add_argument("--resume", action="store_true", help="continue from out/checkpoint.pt")
+    parser.add_argument("--init",
+                        help="a checkpoint.pt whose network weights the run starts from, with a "
+                             "new optimiser and schedule; not read with --resume")
     arguments = parser.parse_args()
 
     try:
@@ -297,6 +309,15 @@ def main():
         optimizer.load_state_dict(checkpoint["optimizer"])
         first_epoch = checkpoint["epoch"] + 1
         step_number = checkpoint["step"]
+    elif arguments.init is not None:
+        initial = torch.load(arguments.init, map_location=compute)
+        recorded = (initial.get("hidden"), initial.get("buckets"), initial.get("king_layout"))
+        if recorded != (arguments.hidden, arguments.buckets, arguments.king_layout):
+            parser.error(f"{arguments.init} records hidden {recorded[0]}, buckets {recorded[1]} "
+                         f"and king layout {recorded[2]}, not hidden {arguments.hidden}, "
+                         f"buckets {arguments.buckets} and king layout {arguments.king_layout}")
+        network.load_state_dict(initial["network"])
+        source += f", starting from {arguments.init}"
 
     print(f"{training.count:,} training positions {source}, {held_out_count:,} held out, "
           f"training on {compute}, hidden {arguments.hidden}, buckets {arguments.buckets}, "
