@@ -1,8 +1,7 @@
 /**
  * The search, which chooses the computer's move. {@link engine.search.AlphaBeta} is the
- * engine and the only {@link engine.search.MoveStrategy}: an iterative deepening
- * alpha-beta search with a quiescence search at its leaves, run on one or more threads that share
- * a {@link engine.search.TranspositionTable}.
+ * engine: an iterative deepening alpha-beta search with a quiescence search at its leaves, run on
+ * one or more threads that share a {@link engine.search.TranspositionTable}.
  * <p>
  * An engine keeps its transposition table, its
  * {@link engine.search.EvaluationCache} and its move ordering history from one search to
