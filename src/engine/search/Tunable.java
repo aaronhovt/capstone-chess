@@ -1,11 +1,11 @@
 package engine.search;
 
 /**
- * Reads the values of the search constants that a tuning run may set. A
+ * Reads the values of the search and time management constants that a tuning run may set. A
  * constant named NAME takes the value of the system property {@value #PREFIX}NAME when that
- * property is set, and its default otherwise. The search reads each value once, when the class
- * holding the constant is loaded, so a property must be given on the command line that starts the
- * Java process, for example {@code -Dtune.RAZOR_MARGIN=140}.
+ * property is set, and its default otherwise. Each value is read once, when the class holding the
+ * constant is loaded, so a property must be given on the command line that starts the Java
+ * process, for example {@code -Dtune.RAZOR_MARGIN=140}.
  *
  * @author Aaron Ho
  */
@@ -27,7 +27,7 @@ public final class Tunable {
    * @return The value of the constant.
    * @throws NumberFormatException If the property is set to a value that is not an integer.
    */
-  static int intValue(final String name, final int defaultValue) {
+  public static int intValue(final String name, final int defaultValue) {
     final String value = System.getProperty(PREFIX + name);
     return value == null ? defaultValue : Integer.parseInt(value.trim());
   }
@@ -41,7 +41,7 @@ public final class Tunable {
    * @return The value of the constant.
    * @throws NumberFormatException If the property is set to a value that is not a number.
    */
-  static double doubleValue(final String name, final double defaultValue) {
+  public static double doubleValue(final String name, final double defaultValue) {
     final String value = System.getProperty(PREFIX + name);
     return value == null ? defaultValue : Double.parseDouble(value.trim());
   }
