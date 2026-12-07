@@ -48,8 +48,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * learning rate. Blank lines and lines starting with # are skipped.
  * <p>
  * After every pair the parameters and the totals so far are written to the state file, and the
- * pair is appended to the history file next to it. A run started with a state file that already
- * exists resumes from it, and must be given the same parameter file and number of iterations.
+ * pair is appended to the history file next to it. The totals are the games each engine won, the
+ * drawn games, and the games each engine lost on time. A run started with a state file that
+ * already exists resumes from it, and must be given the same parameter file and number of
+ * iterations. A state file with no count of games lost on time resumes with that count at zero.
  * Pairs being played when a run is stopped are not counted, and their iterations are played again
  * when it resumes.
  * <p>
@@ -199,6 +201,18 @@ public final class SpsaTuner {
   }
 
   /**
+   * The outcome of one pair of games.
+   *
+   * @param plusWins The games the engine holding the raised values won.
+   * @param minusWins The games the engine holding the lowered values won.
+   * @param plusTimeLosses The games the engine holding the raised values lost on time.
+   * @param minusTimeLosses The games the engine holding the lowered values lost on time.
+   */
+  private record PairResult(int plusWins, int minusWins, int plusTimeLosses,
+                            int minusTimeLosses) {
+  }
+
+  /**
    * Tunes the parameters the command line names and reports their final values.
    *
    * @param args The options listed in the class description.
@@ -289,7 +303,7 @@ public final class SpsaTuner {
       }
 
       final OpeningBook.Opening opening = openings.get(iteration % openings.size());
-      final int[] wins;
+      final PairResult pair;
       try (EngineProcess plusEngine = new EngineProcess(PLUS_NAME,
               withValues(command, parameters, plus),
               logDirectory.resolve("engine-plus-" + worker + ".log"), timeoutMillis);
@@ -298,25 +312,25 @@ public final class SpsaTuner {
                    logDirectory.resolve("engine-minus-" + worker + ".log"), timeoutMillis)) {
         prepare(plusEngine, run);
         prepare(minusEngine, run);
-        wins = playPair(run, opening, plusEngine, minusEngine, limit);
+        pair = playPair(run, opening, plusEngine, minusEngine, limit);
       } catch (final EngineProcess.Fault fault) {
         tuning.fail("iteration " + iteration + " on worker " + worker + ": " +
                 fault.getMessage());
         return;
       }
-      if (wins == null) {
+      if (pair == null) {
         tuning.fail("a game of iteration " + iteration + " on worker " + worker + " failed");
         return;
       }
 
-      final int score = wins[0] - wins[1];
+      final int score = pair.plusWins() - pair.minusWins();
       final double[] changes = new double[values.length];
       for (int index = 0; index < values.length; index++) {
         final Parameter parameter = parameters.get(index);
         changes[index] = parameter.step(iteration, run.iterations()) * score * signs[index] /
                 parameter.perturbation(iteration, run.iterations());
       }
-      final int finished = tuning.apply(iteration, wins[0], wins[1], changes);
+      final int finished = tuning.apply(iteration, pair, changes);
       if (finished % run.reportInterval() == 0) {
         final long seconds = (System.nanoTime() - start) / 1_000_000_000L;
         System.out.printf("%d of %d iterations, %d s: %s%n  %s%n", finished, run.iterations(),
@@ -346,29 +360,38 @@ public final class SpsaTuner {
    * @param plusEngine The engine holding the raised values.
    * @param minusEngine The engine holding the lowered values.
    * @param limit What stops each search, or {@code null} when the games are played on a clock.
-   * @return The games won by the engine holding the raised values and by the engine holding the
-   *         lowered values, in that order, or {@code null} if a game failed.
+   * @return The games each engine won and lost on time, or {@code null} if a game failed.
    */
-  private static int[] playPair(final Run run, final OpeningBook.Opening opening,
-                              final EngineProcess plusEngine, final EngineProcess minusEngine,
-                              final EngineProcess.Limit limit) {
-    final int[] wins = new int[2];
+  private static PairResult playPair(final Run run, final OpeningBook.Opening opening,
+                                     final EngineProcess plusEngine,
+                                     final EngineProcess minusEngine,
+                                     final EngineProcess.Limit limit) {
+    int plusWins = 0;
+    int minusWins = 0;
+    int plusTimeLosses = 0;
+    int minusTimeLosses = 0;
     for (int game = 0; game < 2; game++) {
       final boolean plusIsWhite = game == 0;
       final MatchGame.Result result = MatchGame.play(run.match(), opening,
               plusIsWhite ? plusEngine : minusEngine, plusIsWhite ? minusEngine : plusEngine,
               limit, limit, new MatchGame.SearchTotals(), new MatchGame.SearchTotals(),
               new ArrayList<>());
-      switch (result.outcome()) {
-        case FAILURE -> {
-          return null;
-        }
-        case DRAW -> { }
-        case WHITE_WINS -> wins[plusIsWhite ? 0 : 1]++;
-        case BLACK_WINS -> wins[plusIsWhite ? 1 : 0]++;
+      if (result.outcome() == MatchGame.Outcome.FAILURE) {
+        return null;
+      }
+      if (result.outcome() == MatchGame.Outcome.DRAW) {
+        continue;
+      }
+      final boolean plusWon = (result.outcome() == MatchGame.Outcome.WHITE_WINS) == plusIsWhite;
+      if (plusWon) {
+        plusWins++;
+        minusTimeLosses += result.lostOnTime() ? 1 : 0;
+      } else {
+        minusWins++;
+        plusTimeLosses += result.lostOnTime() ? 1 : 0;
       }
     }
-    return wins;
+    return new PairResult(plusWins, minusWins, plusTimeLosses, minusTimeLosses);
   }
 
   /**
@@ -624,6 +647,12 @@ public final class SpsaTuner {
     /** The drawn games. */
     private long draws;
 
+    /** The games the engine holding the raised values lost on time. */
+    private long plusTimeLosses;
+
+    /** The games the engine holding the lowered values lost on time. */
+    private long minusTimeLosses;
+
     /** What stopped the run, or {@code null} if nothing has. */
     private volatile String failure;
 
@@ -696,6 +725,10 @@ public final class SpsaTuner {
               minusWins = Long.parseLong(fields[4]);
               draws = Long.parseLong(fields[6]);
             }
+            case "time-losses" -> {
+              plusTimeLosses = Long.parseLong(fields[2]);
+              minusTimeLosses = Long.parseLong(fields[4]);
+            }
             case "value" -> {
               final int index = names.size();
               if (index >= parameters.size() || !parameters.get(index).name().equals(fields[1])) {
@@ -751,23 +784,23 @@ public final class SpsaTuner {
      * writes the state file and the history file.
      *
      * @param iteration The iteration, counting from zero.
-     * @param pairPlusWins The games of the pair the engine holding the raised values won.
-     * @param pairMinusWins The games of the pair the engine holding the lowered values won.
+     * @param pair The outcome of the iteration's pair of games.
      * @param changes The change to make to each parameter.
      * @return The number of iterations whose updates have been applied, this one included.
      */
-    synchronized int apply(final int iteration, final int pairPlusWins, final int pairMinusWins,
-                           final double[] changes) {
+    synchronized int apply(final int iteration, final PairResult pair, final double[] changes) {
       for (int index = 0; index < values.length; index++) {
         values[index] = parameters.get(index).clamp(values[index] + changes[index]);
       }
       completed++;
-      plusWins += pairPlusWins;
-      minusWins += pairMinusWins;
-      draws += 2 - pairPlusWins - pairMinusWins;
+      plusWins += pair.plusWins();
+      minusWins += pair.minusWins();
+      draws += 2 - pair.plusWins() - pair.minusWins();
+      plusTimeLosses += pair.plusTimeLosses();
+      minusTimeLosses += pair.minusTimeLosses();
       try {
         writeState();
-        appendHistory(iteration, pairPlusWins - pairMinusWins);
+        appendHistory(iteration, pair.plusWins() - pair.minusWins());
       } catch (final IOException exception) {
         fail("the state could not be written: " + exception.getMessage());
       }
@@ -797,11 +830,12 @@ public final class SpsaTuner {
     /**
      * Returns the totals as text.
      *
-     * @return The games each engine won and the drawn games.
+     * @return The games each engine won, the drawn games, and the games each engine lost on time.
      */
     synchronized String totalsText() {
-      return String.format(Locale.ROOT, "plus won %d, minus won %d, drawn %d", plusWins,
-              minusWins, draws);
+      return String.format(Locale.ROOT,
+              "plus won %d, minus won %d, drawn %d; lost on time: plus %d, minus %d", plusWins,
+              minusWins, draws, plusTimeLosses, minusTimeLosses);
     }
 
     /**
@@ -832,6 +866,7 @@ public final class SpsaTuner {
       lines.add("iterations " + iterations);
       lines.add("completed " + completed);
       lines.add("games plus " + plusWins + " minus " + minusWins + " drawn " + draws);
+      lines.add("time-losses plus " + plusTimeLosses + " minus " + minusTimeLosses);
       for (int index = 0; index < values.length; index++) {
         lines.add("value " + parameters.get(index).name() + " " + values[index]);
       }
