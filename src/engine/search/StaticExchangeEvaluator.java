@@ -24,15 +24,16 @@ public class StaticExchangeEvaluator {
   private static final StaticExchangeEvaluator INSTANCE = new StaticExchangeEvaluator();
 
   /**
-   * The piece values, indexed by piece type ordinal. Each is the evaluation network's average
-   * value of the piece, in its centipawns. The king's value exceeds any exchange.
+   * The piece values, indexed by piece type ordinal, in the evaluation network's centipawns. The
+   * king's value exceeds any exchange. The values must ascend in piece type order, the order
+   * {@link #TYPES_BY_VALUE} gives.
    */
   private static final int[] SEE_PIECE_VALUES = {
-          230,
-          780,
-          860,
-          1185,
-          1925,
+          Tunable.intValue("SEE_PAWN_VALUE", 230),
+          Tunable.intValue("SEE_KNIGHT_VALUE", 780),
+          Tunable.intValue("SEE_BISHOP_VALUE", 860),
+          Tunable.intValue("SEE_ROOK_VALUE", 1185),
+          Tunable.intValue("SEE_QUEEN_VALUE", 1925),
           20000
   };
 

@@ -46,3 +46,15 @@ HISTORY_MALUS_MAX                      int     974   100    4096  60    0.002
 LMR_SINGULAR_QUIET                     int     1024  0      2048  100   0.002
 LMR_GOOD_HISTORY                       int     1024  0      2048  100   0.002
 LMR_OPEN_WINDOW                        int     1024  0      2048  100   0.002
+FUTILITY_IMPROVING_MARGIN              int     54    0      130   6     0.002
+LATE_MOVE_PRUNING_SCALE                int     16    8      48    2     0.002
+RAZOR_DEPTH                            int     1     1      4     1     0.002
+QUIET_HISTORY_WEIGHT                   int     16    0      48    2     0.002
+QUIET_PREVIOUS_WEIGHT                  int     16    0      48    2     0.002
+QUIET_OWN_PREVIOUS_WEIGHT              int     16    0      48    2     0.002
+HISTORY_AGING_KEPT                     int     8     0      16    1     0.002
+SEE_PAWN_VALUE                         int     230   150    330   10    0.002
+SEE_KNIGHT_VALUE                       int     780   600    820   15    0.002
+SEE_BISHOP_VALUE                       int     860   820    1050  15    0.002
+SEE_ROOK_VALUE                         int     1185  1050   1500  25    0.002
+SEE_QUEEN_VALUE                        int     1925  1600   2400  40    0.002
