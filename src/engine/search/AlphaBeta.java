@@ -30,7 +30,7 @@ import java.util.function.Consumer;
  * <p>
  * An engine keeps its transposition table and evaluation cache from one search to the next, and
  * each search thread keeps its own killer moves and {@link MoveHistory} tables from one search it
- * runs to the next; a thread halves its history tables at the start of each search. An engine
+ * runs to the next; a thread ages its history tables at the start of each search. An engine
  * runs one search at a time, and {@link #shutdown()} ends it.
  * <p>
  * A position is scored zero when {@link Evaluation#isDrawnByMaterial}, by
@@ -185,7 +185,7 @@ public class AlphaBeta {
 
     /**
      * The history, continuation history and countermove tables the thread orders and reduces its
-     * quiet moves by. They are kept from one search to the next and halved at the start of each.
+     * quiet moves by. They are kept from one search to the next and aged at the start of each.
      */
     final MoveHistory history = new MoveHistory();
 
@@ -331,14 +331,28 @@ public class AlphaBeta {
   /** The futility pruning margin per ply of remaining depth. */
   private static final int FUTILITY_MARGIN = Tunable.intValue("FUTILITY_MARGIN", 54);
 
+  /** The number of parts a coefficient given in sixteenths divides one unit into. */
+  private static final int SIXTEENTHS = 16;
+
+  /** The amount the futility pruning margin of an improving node is lowered by. */
+  private static final int FUTILITY_IMPROVING_MARGIN =
+          Tunable.intValue("FUTILITY_IMPROVING_MARGIN", 54);
+
   /** The greatest remaining depth at which quiet moves late in the move order are pruned. */
   private static final int LATE_MOVE_PRUNING_DEPTH = Tunable.intValue("LATE_MOVE_PRUNING_DEPTH", 4);
 
   /**
-   * The number of moves searched at a node, beyond the square of its remaining depth, after which
-   * late move pruning skips its quiet moves.
+   * The number of moves searched at a node, beyond {@link #LATE_MOVE_PRUNING_SCALE} times the
+   * square of its remaining depth, after which late move pruning skips its quiet moves.
    */
   private static final int LATE_MOVE_PRUNING_BASE = Tunable.intValue("LATE_MOVE_PRUNING_BASE", 2);
+
+  /**
+   * The coefficient of the square of the remaining depth in the number of moves a node searches
+   * before late move pruning skips its quiet moves, in sixteenths.
+   */
+  private static final int LATE_MOVE_PRUNING_SCALE =
+          Tunable.intValue("LATE_MOVE_PRUNING_SCALE", 16);
 
   /** The greatest remaining depth at which quiet moves are pruned by futility. */
   private static final int QUIET_FUTILITY_DEPTH = Tunable.intValue("QUIET_FUTILITY_DEPTH", 6);
@@ -520,9 +534,12 @@ public class AlphaBeta {
   private static final int ROOK_CAPTURE_DELTA_MARGIN =
           Tunable.intValue("ROOK_CAPTURE_DELTA_MARGIN", -40);
 
+  /** The greatest remaining depth at which a node is razored. */
+  private static final int RAZOR_DEPTH = Tunable.intValue("RAZOR_DEPTH", 1);
+
   /**
-   * The margin by which the static evaluation of a node at depth one must fall below alpha for the
-   * node to be searched by quiescence search instead.
+   * The margin per ply of remaining depth by which the static evaluation of a node must fall below
+   * alpha for the node to be razored.
    */
   private static final int RAZOR_MARGIN = Tunable.intValue("RAZOR_MARGIN", 159);
 
@@ -760,7 +777,7 @@ public class AlphaBeta {
 
     final SearchStats stats = new SearchStats();
     final ThreadState mainState = this.threadStates.get();
-    mainState.history.halve();
+    mainState.history.age();
     mainState.stats = stats;
     Arrays.fill(mainState.rootMoveNodes, 0L);
     mainState.rootNodes = 0;
@@ -1002,7 +1019,7 @@ public class AlphaBeta {
   }
 
   /**
-   * Halves the calling thread's history tables, then runs one helper's iterative deepening over
+   * Ages the calling thread's history tables, then runs one helper's iterative deepening over
    * its own copy of the position with a full window at every depth, discarding the moves it finds.
    * Odd-numbered helpers start at depth two and the others at depth one, and no helper searches
    * past the depth the main search was asked for.
@@ -1014,7 +1031,7 @@ public class AlphaBeta {
   private void runHelperSearch(final Board board, final int searchDepth, final int helperId) {
     final long rootHash = board.getZobristHash();
     int bestMove = MoveCode.NONE;
-    this.threadStates.get().history.halve();
+    this.threadStates.get().history.age();
 
     for (int depth = 1 + (helperId % 2); depth <= searchDepth && !searchStopped; depth++) {
       final SearchStats stats = new SearchStats();
@@ -1590,6 +1607,18 @@ public class AlphaBeta {
   }
 
   /**
+   * Returns the number of legal moves a node searches before late move pruning skips its quiet
+   * moves: {@link #LATE_MOVE_PRUNING_BASE} plus {@link #LATE_MOVE_PRUNING_SCALE} sixteenths of the
+   * square of the remaining depth, rounded down.
+   *
+   * @param depth The remaining search depth at the node.
+   * @return The number of moves.
+   */
+  private static int lateMovePruningMoves(final int depth) {
+    return LATE_MOVE_PRUNING_BASE + LATE_MOVE_PRUNING_SCALE * depth * depth / SIXTEENTHS;
+  }
+
+  /**
    * Returns whether a move, not yet made on the board, may be skipped without a search because it
    * is a quiet move late in the move order at a shallow node. A capture, a promotion, and any move
    * at a node in check are never prunable. A checking move is not prunable either, which the
@@ -1604,7 +1633,7 @@ public class AlphaBeta {
   private static boolean isLateMovePrunable(final int move, final int depth,
                                             final int movesSearched, final boolean inCheckAtNode) {
     return depth <= LATE_MOVE_PRUNING_DEPTH
-            && movesSearched >= LATE_MOVE_PRUNING_BASE + depth * depth
+            && movesSearched >= lateMovePruningMoves(depth)
             && !inCheckAtNode
             && !MoveCode.isCapture(move)
             && MoveCode.promotionType(move) == null;
@@ -1696,7 +1725,7 @@ public class AlphaBeta {
   private static boolean lateMovePruningActive(final int depth, final int movesSearched,
                                                final int alpha) {
     return depth <= LATE_MOVE_PRUNING_DEPTH
-            && movesSearched >= LATE_MOVE_PRUNING_BASE + depth * depth
+            && movesSearched >= lateMovePruningMoves(depth)
             && alpha > -MATE_THRESHOLD;
   }
 
@@ -1834,12 +1863,15 @@ public class AlphaBeta {
    *   <li>A transposition table entry at least as deep as the node returns its score if exact, and
    *       narrows the window if a bound. The node's returned score is kept within the bounds the
    *       entry proves.
-   *   <li>At depth one, a static evaluation more than {@link #RAZOR_MARGIN} below alpha sends the
-   *       node to quiescence search, unless alpha is a winning mate score.
+   *   <li>At {@link #RAZOR_DEPTH} or less, unless alpha is a winning mate score, a static
+   *       evaluation more than {@link #RAZOR_MARGIN} per ply of depth below alpha sends the node to
+   *       quiescence search. At depth one the node returns the quiescence score; deeper, it
+   *       returns that score only when the score is below alpha, and is searched as usual
+   *       otherwise.
    *   <li>A zero-window node at {@link #FUTILITY_PRUNING_DEPTH} or less whose static evaluation is
-   *       at least {@link #FUTILITY_MARGIN} per ply of depth above beta, one ply fewer when the
-   *       node {@link #isImproving is improving}, returns that evaluation, unless beta is a mate
-   *       score against the side to move.
+   *       at least {@link #FUTILITY_MARGIN} per ply of depth above beta, less
+   *       {@link #FUTILITY_IMPROVING_MARGIN} when the node {@link #isImproving is improving},
+   *       returns that evaluation, unless beta is a mate score against the side to move.
    *   <li>A zero-window node at {@link #NULL_MOVE_DEPTH} or more whose static evaluation reaches
    *       beta, whose beta is not a winning mate score, and whose side to move has a piece other
    *       than pawns and its king, searches a null move to a reduced depth. If that reaches beta,
@@ -1979,18 +2011,22 @@ public class AlphaBeta {
     evals[ply] = staticEval;
     final boolean improving = !inCheckAtNode && isImproving(evals, ply, staticEval);
 
-    if (depth == 1 && !inCheckAtNode && !excluding && alpha < MATE_THRESHOLD) {
-      if (staticEval + RAZOR_MARGIN < alpha) {
-        if (COLLECT_STATISTICS) {
-          statistics().razored();
+    if (depth <= RAZOR_DEPTH && !inCheckAtNode && !excluding && alpha < MATE_THRESHOLD) {
+      if (staticEval + depth * RAZOR_MARGIN < alpha) {
+        final int razorScore = quiescenceSearch(state, board, alpha, beta, ply);
+        if (depth == 1 || razorScore < alpha) {
+          if (COLLECT_STATISTICS) {
+            statistics().razored();
+          }
+          return razorScore;
         }
-        return quiescenceSearch(state, board, alpha, beta, ply);
       }
     }
 
     if (depth <= FUTILITY_PRUNING_DEPTH && !openWindow && !inCheckAtNode && !excluding
             && beta > -MATE_THRESHOLD) {
-      if (staticEval >= beta + (improving ? depth - 1 : depth) * FUTILITY_MARGIN) {
+      if (staticEval >= beta + depth * FUTILITY_MARGIN
+              - (improving ? FUTILITY_IMPROVING_MARGIN : 0)) {
         if (COLLECT_STATISTICS) {
           statistics().reverseFutility();
         }
@@ -2270,10 +2306,8 @@ public class AlphaBeta {
                 statistics().singularReductionIncreased();
               }
             }
-            if (units > 0 && history.historyOf(move, historySide) +
-                    history.continuationOf(previous, movedPiece) +
-                    history.continuationOf(ownPrevious, movedPiece)
-                    > LATE_MOVE_REDUCTION_HISTORY_THRESHOLD) {
+            if (units > 0 && history.quietScore(move, historySide, movedPiece, previous,
+                    ownPrevious) > LATE_MOVE_REDUCTION_HISTORY_THRESHOLD) {
               units -= LMR_GOOD_HISTORY;
             }
             if (units > 0 && openWindow) {

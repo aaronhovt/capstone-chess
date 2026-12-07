@@ -17,12 +17,13 @@ final class MoveHistory {
 
   /**
    * The bound on the magnitude of a history or continuation history score, which
-   * {@link #historyAfter} keeps every score within. Three times this bound must fit in the 32 bits
-   * a packed ordering key holds a quiet score in.
+   * {@link #historyAfter} keeps every score within. This bound times the sum of the three quiet
+   * score weights, in sixteenths, must fit in the 32 bits a packed ordering key holds a quiet score
+   * in.
    */
   private static final int HISTORY_MAX = Tunable.intValue("HISTORY_MAX", 974);
 
-  /** The number of parts a history bonus or malus coefficient divides one unit of score into. */
+  /** The number of parts a coefficient or weight given in sixteenths divides one unit into. */
   private static final int HISTORY_COEFFICIENT_UNITS = 16;
 
   /** The coefficient of the square of the depth in a history bonus, in sixteenths. */
@@ -44,6 +45,28 @@ final class MoveHistory {
 
   /** The largest history malus. */
   private static final int HISTORY_MALUS_MAX = Tunable.intValue("HISTORY_MALUS_MAX", 974);
+
+  /** The weight of a move's history score in its quiet score, in sixteenths. */
+  private static final int QUIET_HISTORY_WEIGHT = Tunable.intValue("QUIET_HISTORY_WEIGHT", 16);
+
+  /**
+   * The weight of a move's continuation history score after the move one ply earlier in its quiet
+   * score, in sixteenths.
+   */
+  private static final int QUIET_PREVIOUS_WEIGHT = Tunable.intValue("QUIET_PREVIOUS_WEIGHT", 16);
+
+  /**
+   * The weight of a move's continuation history score after the move two plies earlier in its
+   * quiet score, in sixteenths.
+   */
+  private static final int QUIET_OWN_PREVIOUS_WEIGHT =
+          Tunable.intValue("QUIET_OWN_PREVIOUS_WEIGHT", 16);
+
+  /**
+   * The part of every history and continuation history score kept when the tables are aged, in
+   * sixteenths.
+   */
+  private static final int HISTORY_AGING_KEPT = Tunable.intValue("HISTORY_AGING_KEPT", 8);
 
   /**
    * The number of {@link #pieceDestinationOf piece and destination} indices: one for each colour,
@@ -109,8 +132,7 @@ final class MoveHistory {
   }
 
   /**
-   * Returns the ordering score of a quiet move: its history heuristic score plus its continuation
-   * history scores after the two earlier moves given.
+   * Returns the {@link #quietScore quiet score} of a quiet move.
    *
    * @param board The position the move is played from.
    * @param move The packed quiet move to score.
@@ -119,13 +141,34 @@ final class MoveHistory {
    *                 {@link #NO_PIECE_DESTINATION}.
    * @param ownPrevious The piece and destination of the move two plies earlier, or
    *                    {@link #NO_PIECE_DESTINATION}.
-   * @return The score, within three times HISTORY_MAX of zero.
+   * @return The score.
    */
   int quietScoreOf(final Board board, final int move, final int historySide,
                    final int previous, final int ownPrevious) {
-    final int movedPiece = pieceDestinationOf(board, move);
-    return historyOf(move, historySide) + continuationOf(previous, movedPiece) +
-            continuationOf(ownPrevious, movedPiece);
+    return quietScore(move, historySide, pieceDestinationOf(board, move), previous, ownPrevious);
+  }
+
+  /**
+   * Returns the quiet score of a quiet move, which orders it and can lessen its late move
+   * reduction: its history heuristic score and its continuation history scores after the two
+   * earlier moves given, each times its weight in sixteenths, summed and divided by sixteen,
+   * rounded toward zero.
+   *
+   * @param move The packed quiet move to score.
+   * @param historySide The index of the side that plays the move within the history table.
+   * @param movedPiece The {@link #pieceDestinationOf piece and destination} of the move.
+   * @param previous The piece and destination of the move one ply earlier, or
+   *                 {@link #NO_PIECE_DESTINATION}.
+   * @param ownPrevious The piece and destination of the move two plies earlier, or
+   *                    {@link #NO_PIECE_DESTINATION}.
+   * @return The score.
+   */
+  int quietScore(final int move, final int historySide, final int movedPiece,
+                 final int previous, final int ownPrevious) {
+    return (QUIET_HISTORY_WEIGHT * historyOf(move, historySide)
+            + QUIET_PREVIOUS_WEIGHT * continuationOf(previous, movedPiece)
+            + QUIET_OWN_PREVIOUS_WEIGHT * continuationOf(ownPrevious, movedPiece))
+            / HISTORY_COEFFICIENT_UNITS;
   }
 
   /**
@@ -267,19 +310,22 @@ final class MoveHistory {
   }
 
   /**
-   * Halves every score in the history heuristic and continuation history tables toward zero.
-   * Called by the thread that owns the tables, before it starts a search.
+   * Multiplies every score in the history heuristic and continuation history tables by
+   * {@link #HISTORY_AGING_KEPT} sixteenths, rounded toward zero. Called by the thread that owns
+   * the tables, before it starts a search.
    */
-  void halve() {
+  void age() {
     for (final int[][] origins : historyHeuristic) {
       for (final int[] destinations : origins) {
         for (int destination = 0; destination < destinations.length; destination++) {
-          destinations[destination] /= 2;
+          destinations[destination] =
+                  destinations[destination] * HISTORY_AGING_KEPT / HISTORY_COEFFICIENT_UNITS;
         }
       }
     }
     for (int index = 0; index < continuationHistory.length; index++) {
-      continuationHistory[index] /= 2;
+      continuationHistory[index] = (short)
+              (continuationHistory[index] * HISTORY_AGING_KEPT / HISTORY_COEFFICIENT_UNITS);
     }
   }
 
