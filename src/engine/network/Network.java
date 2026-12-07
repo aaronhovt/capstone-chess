@@ -156,8 +156,8 @@ public final class Network {
   private final int[] outputBias;
 
   /**
-   * The number of products of a clipped value squared and an output weight an int can hold the
-   * sum of.
+   * The number of steps of the output sum whose products of a clipped value squared and an output
+   * weight an int lane can hold the sum of, from {@link VectorArithmetic#productsPerLane}.
    */
   private final int productsPerLane;
 
@@ -249,21 +249,18 @@ public final class Network {
     this.featureBias = readShorts(buffer, this.hidden);
     this.moverWeights = new int[this.buckets][];
     this.otherWeights = new int[this.buckets][];
-    int largestOutputWeight = 1;
     for (int bucket = 0; bucket < this.buckets; bucket++) {
       this.moverWeights[bucket] = readShortsAsInts(buffer, this.hidden);
       this.otherWeights[bucket] = readShortsAsInts(buffer, this.hidden);
-      for (int i = 0; i < this.hidden; i++) {
-        largestOutputWeight = Math.max(largestOutputWeight,
-                Math.max(Math.abs(this.moverWeights[bucket][i]),
-                        Math.abs(this.otherWeights[bucket][i])));
-      }
     }
     this.outputBias = new int[this.buckets];
     for (int bucket = 0; bucket < this.buckets; bucket++) {
       this.outputBias[bucket] = buffer.getInt();
     }
-    this.productsPerLane = Integer.MAX_VALUE / (QA * QA * largestOutputWeight);
+    final int[][] outputWeights = new int[2 * this.buckets][];
+    System.arraycopy(this.moverWeights, 0, outputWeights, 0, this.buckets);
+    System.arraycopy(this.otherWeights, 0, outputWeights, this.buckets, this.buckets);
+    this.productsPerLane = VectorArithmetic.productsPerLane(outputWeights, QA);
     final int largestAccumulator = largestAccumulatorMagnitude();
     if (largestAccumulator > Short.MAX_VALUE) {
       throw new IllegalArgumentException("An accumulator value of this network can reach " +
