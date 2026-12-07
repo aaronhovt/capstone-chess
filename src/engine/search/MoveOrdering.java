@@ -10,9 +10,9 @@ import engine.piece.Piece;
 import java.util.Arrays;
 
 /**
- * The move ordering of an {@link AlphaBeta} engine's search: the order of the root moves, the
- * packed ordering keys the main search and quiescence search sort their moves by, and the
- * placement of the transposition table move ahead of the other moves.
+ * The move ordering of one search thread of an {@link AlphaBeta} engine: the order of the root
+ * moves, the packed ordering keys the main search and quiescence search sort their moves by, and
+ * the placement of the transposition table move ahead of the other moves.
  * <p>
  * A standard ordering key holds the index of its move in the generated move buffer in its low
  * {@link #ORDER_INDEX_BITS} bits, {@link Integer#MAX_VALUE} less the move's static exchange score
@@ -76,16 +76,16 @@ final class MoveOrdering {
    */
   static final int SELECTED_MOVES = 3;
 
-  /** The history tables of the engine the ordering belongs to. */
+  /** The history tables of the search thread the ordering belongs to. */
   private final MoveHistory history;
 
   /** The static exchange evaluator. */
   private final StaticExchangeEvaluator seeEvaluator = StaticExchangeEvaluator.get();
 
   /**
-   * Creates the move ordering of an engine.
+   * Creates the move ordering of a search thread.
    *
-   * @param history The history tables of the engine, which every search thread shares.
+   * @param history The history tables of the search thread.
    */
   MoveOrdering(final MoveHistory history) {
     this.history = history;

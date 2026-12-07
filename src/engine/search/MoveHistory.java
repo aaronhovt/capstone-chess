@@ -7,9 +7,9 @@ import engine.piece.Piece;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 
 /**
- * The quiet move ordering tables an {@link AlphaBeta} engine keeps from one search to the next:
- * the history heuristic, the continuation history and the countermoves. Every search thread of
- * the engine reads and writes the same tables without locking.
+ * The quiet move ordering tables one search thread of an {@link AlphaBeta} engine keeps from one
+ * search to the next: the history heuristic, the continuation history and the countermoves. Only
+ * the thread that owns the tables reads and writes them.
  *
  * @author Aaron Ho
  */
@@ -203,7 +203,7 @@ final class MoveHistory {
 
   /**
    * Halves every score in the history heuristic and continuation history tables toward zero.
-   * The caller must not let any search thread use the tables while they are halved.
+   * Called by the thread that owns the tables, before it starts a search.
    */
   void halve() {
     for (final int[][] origins : historyHeuristic) {

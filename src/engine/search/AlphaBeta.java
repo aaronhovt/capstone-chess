@@ -28,10 +28,10 @@ import java.util.function.Consumer;
  * Every thread searches its own copy of the position. The calling thread's result is the one
  * returned, and the helper threads contribute only the entries they store in the table.
  * <p>
- * An engine keeps its transposition table, evaluation cache, {@link MoveHistory} tables, and each
- * search thread's killer moves, from one search to the next; the history tables are halved at the
- * start of each search. An engine runs one search at a time,
- * and {@link #shutdown()} ends it.
+ * An engine keeps its transposition table and evaluation cache from one search to the next, and
+ * each search thread keeps its own killer moves and {@link MoveHistory} tables from one search it
+ * runs to the next; a thread halves its history tables at the start of each search. An engine
+ * runs one search at a time, and {@link #shutdown()} ends it.
  * <p>
  * A position is scored zero when {@link Evaluation#isDrawnByMaterial}, by
  * {@link Evaluation#mopUpScore} when one side has a bare king against mating material, and
@@ -122,15 +122,6 @@ public class AlphaBeta {
   private final EvaluationCache evaluationCache = new EvaluationCache();
 
   /**
-   * The history, continuation history and countermove tables every search thread of this engine
-   * shares, which move ordering reads and every search thread writes without locking.
-   */
-  private final MoveHistory history = new MoveHistory();
-
-  /** The move ordering every search thread of this engine uses. */
-  private final MoveOrdering ordering = new MoveOrdering(history);
-
-  /**
    * The number of quiet moves searched at one node that are held for penalizing. A node that cuts
    * off after searching more quiet moves than this leaves the ones past the limit unpenalized.
    */
@@ -191,6 +182,15 @@ public class AlphaBeta {
      * next.
      */
     final short[][] killers = new short[2][MAX_SEARCH_DEPTH];
+
+    /**
+     * The history, continuation history and countermove tables the thread orders and reduces its
+     * quiet moves by. They are kept from one search to the next and halved at the start of each.
+     */
+    final MoveHistory history = new MoveHistory();
+
+    /** The move ordering the thread orders its moves with, which reads {@link #history}. */
+    final MoveOrdering ordering = new MoveOrdering(history);
 
     /**
      * The array {@link AttackDetector#writeCheckSquares} writes for the node at each ply. A ply's
@@ -730,7 +730,6 @@ public class AlphaBeta {
 
     this.cacheHits.set(0);
     this.cacheMisses.set(0);
-    history.halve();
 
     final Board mainBoard = board.copy();
     final long rootHash = mainBoard.getZobristHash();
@@ -738,6 +737,7 @@ public class AlphaBeta {
 
     final SearchStats stats = new SearchStats();
     final ThreadState mainState = this.threadStates.get();
+    mainState.history.halve();
     mainState.stats = stats;
     Arrays.fill(mainState.rootMoveNodes, 0L);
     mainState.rootNodes = 0;
@@ -804,7 +804,7 @@ public class AlphaBeta {
           }
         }
 
-        history.recordHistory(mainBoard, bestMove, currentDepth);
+        mainState.history.recordHistory(mainBoard, bestMove, currentDepth);
 
         final long totalNodes = this.nodes.get() + stats.nodes;
         final long executionTime = System.currentTimeMillis() - startTime;
@@ -979,9 +979,10 @@ public class AlphaBeta {
   }
 
   /**
-   * Runs one helper's iterative deepening over its own copy of the position with a full window at
-   * every depth, discarding the moves it finds. Odd-numbered helpers start at depth two and the
-   * others at depth one, and no helper searches past the depth the main search was asked for.
+   * Halves the calling thread's history tables, then runs one helper's iterative deepening over
+   * its own copy of the position with a full window at every depth, discarding the moves it finds.
+   * Odd-numbered helpers start at depth two and the others at depth one, and no helper searches
+   * past the depth the main search was asked for.
    *
    * @param board The helper's private copy of the root position.
    * @param searchDepth The maximum depth for iterative deepening on this search.
@@ -990,6 +991,7 @@ public class AlphaBeta {
   private void runHelperSearch(final Board board, final int searchDepth, final int helperId) {
     final long rootHash = board.getZobristHash();
     int bestMove = MoveCode.NONE;
+    this.threadStates.get().history.halve();
 
     for (int depth = 1 + (helperId % 2); depth <= searchDepth && !searchStopped; depth++) {
       final SearchStats stats = new SearchStats();
@@ -1353,7 +1355,8 @@ public class AlphaBeta {
   private RootResult searchRoot(final Board board, final int depth, final int alpha,
                                 final int beta, final int previousBestMove,
                                 final int[] excludedMoves, final int excludedCount) {
-    final int[] rootMoves = ordering.orderRootMoves(board);
+    final ThreadState state = threadStates.get();
+    final int[] rootMoves = state.ordering.orderRootMoves(board);
 
     if (rootMoves.length == 0) {
       return new RootResult(MoveCode.NONE, 0, NO_VARIATION);
@@ -1369,7 +1372,6 @@ public class AlphaBeta {
       }
     }
 
-    final ThreadState state = threadStates.get();
     state.rootDepth = depth;
     state.staticEvals[0] = board.currentPlayer().isInCheck() ? NO_SCORE :
             evaluateForSideToMove(state.stats, board);
@@ -1428,7 +1430,7 @@ public class AlphaBeta {
         System.arraycopy(state.principalVariations[1], 0, bestVariation, 1, childLength);
 
         if (bestScore >= beta) {
-          history.recordCounterMove(board, move);
+          state.history.recordCounterMove(board, move);
           break;
         }
       }
@@ -2083,6 +2085,8 @@ public class AlphaBeta {
     boolean singularQuietTableMove = false;
     int bestFoundMove = MoveCode.NONE;
     final short[][] killers = state.killers;
+    final MoveHistory history = state.history;
+    final MoveOrdering ordering = state.ordering;
     int movesSearched = 0;
     final short[] quietsSearched = state.searchedQuiets[ply];
     int quietCount = 0;
