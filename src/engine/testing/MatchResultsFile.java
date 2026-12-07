@@ -299,6 +299,7 @@ final class MatchResultsFile {
             "engine-b " + settings.engineBCommand(),
             limits,
             "hash " + settings.tableSizeMB(),
+            "threads " + settings.threadsA() + " " + settings.threadsB(),
             "book " + (settings.useBook() ? settings.bookPath() : "off"),
             "pairs " + settings.pairs(),
             "seed " + settings.seed(),

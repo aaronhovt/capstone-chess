@@ -13,6 +13,8 @@ import java.nio.file.Path;
  * @param timeControl The game clock both engines play on, or {@code null} if each search is held
  *                    to a limit instead.
  * @param tableSizeMB The transposition table size in megabytes given to each engine.
+ * @param threadsA The number of search threads the first engine is given.
+ * @param threadsB The number of search threads the second engine is given.
  * @param bookPath The path of the opening book.
  * @param pairs The number of openings played, each of them played twice.
  * @param seed The seed the book shuffle uses.
@@ -39,7 +41,8 @@ import java.nio.file.Path;
  */
 public record MatchSettings(String engineACommand, String engineBCommand,
                             EngineProcess.Limit limitA, EngineProcess.Limit limitB,
-                            TimeControl timeControl, int tableSizeMB, String bookPath, int pairs,
+                            TimeControl timeControl, int tableSizeMB, int threadsA, int threadsB,
+                            String bookPath, int pairs,
                             long seed, int openingIndex, boolean useBook, int plyCap,
                             boolean adjudicate, int resignScore, int resignPlies, int drawScore,
                             int drawPlies, int drawAfter,
@@ -52,6 +55,12 @@ public record MatchSettings(String engineACommand, String engineBCommand,
 
   /** The transposition table size in megabytes given to each engine when no other size is given. */
   private static final int DEFAULT_TABLE_SIZE_MB = 64;
+
+  /** The number of search threads given to each engine when no other number is given. */
+  private static final int DEFAULT_THREADS = 1;
+
+  /** The largest number of search threads an engine may be given, the UCI engine's limit. */
+  private static final int MAXIMUM_THREADS = 64;
 
   /**
    * The largest number of plies a game may reach before it is stopped, when no other cap is given.
@@ -108,7 +117,8 @@ public record MatchSettings(String engineACommand, String engineBCommand,
    * engines, and --nodes-a and --nodes-b each set the limit of one engine and override --nodes
    * whatever order they are given in. The argument --movetime and its two counterparts state a
    * move time the same way, in place of a node limit rather than alongside one, and --tc states
-   * a time control for both engines in place of either. Adjudication is on unless
+   * a time control for both engines in place of either. The argument --threads and its two
+   * counterparts set the search thread counts the same way as --nodes. Adjudication is on unless
    * --no-adjudication is given, and the sequential test is off unless --sprt is given.
    *
    * @param args The command line arguments, as described by the usage text.
@@ -118,6 +128,7 @@ public record MatchSettings(String engineACommand, String engineBCommand,
    *                                  value that is not a number, if either engine command line
    *                                  is missing, if fewer than one pair is asked for, if
    *                                  arguments naming different openings are given together, if
+   *                                  a thread count is below one or above 64, if
    *                                  an adjudication value is out of range, if an adjudication
    *                                  value is given with --no-adjudication, if fewer than one
    *                                  pair is played at once, if a sequential
@@ -141,6 +152,9 @@ public record MatchSettings(String engineACommand, String engineBCommand,
     String moveTimeArgument = null;
     TimeControl timeControl = null;
     int tableSizeMB = DEFAULT_TABLE_SIZE_MB;
+    int threadsBoth = DEFAULT_THREADS;
+    Integer threadsA = null;
+    Integer threadsB = null;
     String bookPath = OpeningBook.DEFAULT_BOOK_PATH;
     int pairs = DEFAULT_PAIRS;
     boolean pairsGiven = false;
@@ -223,6 +237,9 @@ public record MatchSettings(String engineACommand, String engineBCommand,
         }
         case "--tc" -> timeControl = TimeControl.parse(value, argument);
         case "--hash" -> tableSizeMB = (int) number(value, argument);
+        case "--threads" -> threadsBoth = (int) number(value, argument);
+        case "--threads-a" -> threadsA = (int) number(value, argument);
+        case "--threads-b" -> threadsB = (int) number(value, argument);
         case "--book" -> bookPath = value;
         case "--pairs" -> {
           pairs = (int) number(value, argument);
@@ -285,6 +302,16 @@ public record MatchSettings(String engineACommand, String engineBCommand,
     }
     if (concurrency < 1) {
       throw new IllegalArgumentException("The value of --concurrency must be at least one");
+    }
+    if (threadsA == null) {
+      threadsA = threadsBoth;
+    }
+    if (threadsB == null) {
+      threadsB = threadsBoth;
+    }
+    if (Math.min(threadsA, threadsB) < 1 || Math.max(threadsA, threadsB) > MAXIMUM_THREADS) {
+      throw new IllegalArgumentException("A search thread count must be from one to " +
+              MAXIMUM_THREADS);
     }
     if (openingIndex >= 0) {
       if (!useBook) {
@@ -359,8 +386,8 @@ public record MatchSettings(String engineACommand, String engineBCommand,
       resultsPath = Path.of(logDirectory, DEFAULT_RESULTS_FILE_NAME).toString();
     }
     return new MatchSettings(engineACommand, engineBCommand, limitA, limitB, timeControl,
-            tableSizeMB, bookPath, pairs, seed, openingIndex, useBook, plyCap, adjudicate,
-            resignScore, resignPlies, drawScore, drawPlies, drawAfter, sequentialTest,
+            tableSizeMB, threadsA, threadsB, bookPath, pairs, seed, openingIndex, useBook, plyCap,
+            adjudicate, resignScore, resignPlies, drawScore, drawPlies, drawAfter, sequentialTest,
             concurrency, timeoutSeconds, logDirectory, resultsPath, resume, verbose);
   }
 
@@ -446,6 +473,12 @@ public record MatchSettings(String engineACommand, String engineBCommand,
             "increment in seconds, such as 10+0.1, in place of --nodes");
     System.out.println("  --hash <megabytes>   transposition table size, " + DEFAULT_TABLE_SIZE_MB +
             " by default");
+    System.out.println("  --threads <count>    search threads for both engines, " +
+            DEFAULT_THREADS + " by default");
+    System.out.println("  --threads-a <count>  search threads for the first engine, overriding " +
+            "--threads");
+    System.out.println("  --threads-b <count>  search threads for the second engine, overriding " +
+            "--threads");
     System.out.println("  --book <path>        the opening book, " + OpeningBook.DEFAULT_BOOK_PATH +
             " by default");
     System.out.println("  --plycap <count>     the longest game allowed, " + DEFAULT_PLY_CAP +
@@ -490,6 +523,8 @@ public record MatchSettings(String engineACommand, String engineBCommand,
     System.out.println("than what it searches, so a match under one is only as repeatable as the");
     System.out.println("load on the machine is, and playing more pairs at once than the machine");
     System.out.println("has cores leaves every engine searching less than its time suggests.");
+    System.out.println("An engine given several threads needs that many cores while it searches,");
+    System.out.println("so --concurrency multiplies them as well.");
     System.out.println();
     System.out.println("Under a time control the arbiter keeps the clocks, and a side whose " +
             "search");
