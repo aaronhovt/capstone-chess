@@ -43,3 +43,6 @@ HISTORY_BONUS_MAX                      int     974   100    4096  60    0.002
 HISTORY_MALUS_QUADRATIC                int     16    4      48    2     0.002
 HISTORY_MALUS_LINEAR                   int     0     -64    256   8     0.002
 HISTORY_MALUS_MAX                      int     974   100    4096  60    0.002
+LMR_SINGULAR_QUIET                     int     1024  0      2048  100   0.002
+LMR_GOOD_HISTORY                       int     1024  0      2048  100   0.002
+LMR_OPEN_WINDOW                        int     1024  0      2048  100   0.002

@@ -457,21 +457,44 @@ public class AlphaBeta {
   private static final int LATE_MOVE_REDUCTION_MOVES =
           Tunable.intValue("LATE_MOVE_REDUCTION_MOVES", 4);
 
-  /** The quiet score above which a late quiet move is reduced one ply less. */
+  /**
+   * The quiet score above which a late quiet move is reduced by {@link #LMR_GOOD_HISTORY} less.
+   */
   private static final int LATE_MOVE_REDUCTION_HISTORY_THRESHOLD =
           Tunable.intValue("LATE_MOVE_REDUCTION_HISTORY_THRESHOLD", 28);
 
+  /** The number of parts of a ply a late move reduction is counted in. */
+  private static final int LMR_UNITS = 1024;
+
   /**
-   * The late move reduction in plies, indexed by remaining depth and then by move number, each
-   * counted from one and capped at the last index.
+   * The reduction added to a late quiet move at a node whose table move is a singular quiet move,
+   * in {@link #LMR_UNITS} parts of a ply.
+   */
+  private static final int LMR_SINGULAR_QUIET = Tunable.intValue("LMR_SINGULAR_QUIET", 1024);
+
+  /**
+   * The reduction taken from a late quiet move whose quiet score is above
+   * {@link #LATE_MOVE_REDUCTION_HISTORY_THRESHOLD}, in {@link #LMR_UNITS} parts of a ply.
+   */
+  private static final int LMR_GOOD_HISTORY = Tunable.intValue("LMR_GOOD_HISTORY", 1024);
+
+  /**
+   * The reduction taken from a late quiet move at an open-window node, in {@link #LMR_UNITS}
+   * parts of a ply.
+   */
+  private static final int LMR_OPEN_WINDOW = Tunable.intValue("LMR_OPEN_WINDOW", 1024);
+
+  /**
+   * The late move reduction in {@link #LMR_UNITS} parts of a ply, rounded down, indexed by
+   * remaining depth and then by move number, each counted from one and capped at the last index.
    */
   private static final int[][] LATE_MOVE_REDUCTIONS = new int[64][64];
 
   static {
     for (int depth = 1; depth < LATE_MOVE_REDUCTIONS.length; depth++) {
       for (int moveNumber = 1; moveNumber < LATE_MOVE_REDUCTIONS[depth].length; moveNumber++) {
-        LATE_MOVE_REDUCTIONS[depth][moveNumber] =
-                (int) (LMR_BASE + Math.log(depth) * Math.log(moveNumber) / LMR_DIVISOR);
+        LATE_MOVE_REDUCTIONS[depth][moveNumber] = (int) Math.floor(LMR_UNITS
+                * (LMR_BASE + Math.log(depth) * Math.log(moveNumber) / LMR_DIVISOR));
       }
     }
   }
@@ -1552,14 +1575,14 @@ public class AlphaBeta {
   }
 
   /**
-   * Returns the number of plies by which the search of a move is reduced, from the remaining depth
-   * at the node and the move's place in the order of moves searched there. Depths and move numbers
-   * past the end of the table read its last entry.
+   * Returns the reduction of the search of a move in {@link #LMR_UNITS} parts of a ply, from the
+   * remaining depth at the node and the move's place in the order of moves searched there. Depths
+   * and move numbers past the end of the table read its last entry.
    *
    * @param depth The remaining search depth at the node, at least one.
    * @param moveNumber The move's number among the legal moves searched at the node, counted from
    *                   one.
-   * @return The reduction in plies.
+   * @return The reduction in {@link #LMR_UNITS} parts of a ply.
    */
   private static int lateMoveReduction(final int depth, final int moveNumber) {
     final int lastIndex = LATE_MOVE_REDUCTIONS.length - 1;
@@ -1868,11 +1891,14 @@ public class AlphaBeta {
    * searched against the node's window, and every later one against a zero window at alpha. A
    * later move that does not capture, at a node not in check at
    * {@link #LATE_MOVE_REDUCTION_DEPTH} or more, after {@link #LATE_MOVE_REDUCTION_MOVES} legal
-   * moves, is reduced by {@link #lateMoveReduction}: one ply more when the node's table move is a
-   * singular quiet move, one ply less when its quiet score is above
-   * {@link #LATE_MOVE_REDUCTION_HISTORY_THRESHOLD}, and one ply less at an open-window node. A
-   * reduced search that raises alpha is searched again unreduced, and a zero-window search that
-   * lands inside the window is searched again against the window.
+   * moves, is reduced by {@link #lateMoveReduction}, counted in parts of a ply: by
+   * {@link #LMR_SINGULAR_QUIET} more when the node's table move is a singular quiet move, then by
+   * {@link #LMR_GOOD_HISTORY} less when its quiet score is above
+   * {@link #LATE_MOVE_REDUCTION_HISTORY_THRESHOLD}, then by {@link #LMR_OPEN_WINDOW} less at an
+   * open-window node. Each of the two cuts applies only while the reduction is above zero, and the
+   * result is rounded down to whole plies, no fewer than none. A reduced search that raises alpha
+   * is searched again unreduced, and a zero-window search that lands inside the window is searched
+   * again against the window.
    * <p>
    * A node whose move reaches beta stores its score in the table as a lower bound and returns it.
    * When that move does not capture, it becomes a killer move and the countermove of the move
@@ -2237,22 +2263,23 @@ public class AlphaBeta {
           int reduction = 0;
           if (depth >= LATE_MOVE_REDUCTION_DEPTH && movesSearched >= LATE_MOVE_REDUCTION_MOVES
                   && !capture && !inCheckAtNode) {
-            reduction = lateMoveReduction(depth, movesSearched + 1);
+            int units = lateMoveReduction(depth, movesSearched + 1);
             if (singularQuietTableMove) {
-              reduction++;
+              units += LMR_SINGULAR_QUIET;
               if (COLLECT_STATISTICS) {
                 statistics().singularReductionIncreased();
               }
             }
-            if (reduction > 0 && history.historyOf(move, historySide) +
+            if (units > 0 && history.historyOf(move, historySide) +
                     history.continuationOf(previous, movedPiece) +
                     history.continuationOf(ownPrevious, movedPiece)
                     > LATE_MOVE_REDUCTION_HISTORY_THRESHOLD) {
-              reduction--;
+              units -= LMR_GOOD_HISTORY;
             }
-            if (reduction > 0 && openWindow) {
-              reduction--;
+            if (units > 0 && openWindow) {
+              units -= LMR_OPEN_WINDOW;
             }
+            reduction = Math.max(0, units) / LMR_UNITS;
           }
 
           if (COLLECT_STATISTICS) {
