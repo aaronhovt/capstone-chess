@@ -280,7 +280,7 @@ as the best move took less or more of the root search, and cut to a tenth when o
 legal. It stops outright at three times the share.
 
 Evaluation is a network of 768 inputs, one for each piece type of each colour on each square,
-feeding an accumulator of 512 values for each side, a squared clipped ReLU, and one output, whose
+feeding an accumulator of 1024 values for each side, a squared clipped ReLU, and one output, whose
 weights come in eight sets chosen by the number of pieces on the board. The accumulators are updated
 as moves are made and unmade, and the network is computed in integer arithmetic on 16-bit
 accumulators with the Vector API. The network in `nets/` was trained on one billion positions from
