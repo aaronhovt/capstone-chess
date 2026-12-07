@@ -22,6 +22,29 @@ final class MoveHistory {
    */
   private static final int HISTORY_MAX = Tunable.intValue("HISTORY_MAX", 974);
 
+  /** The number of parts a history bonus or malus coefficient divides one unit of score into. */
+  private static final int HISTORY_COEFFICIENT_UNITS = 16;
+
+  /** The coefficient of the square of the depth in a history bonus, in sixteenths. */
+  private static final int HISTORY_BONUS_QUADRATIC =
+          Tunable.intValue("HISTORY_BONUS_QUADRATIC", 16);
+
+  /** The coefficient of the depth in a history bonus, in sixteenths. */
+  private static final int HISTORY_BONUS_LINEAR = Tunable.intValue("HISTORY_BONUS_LINEAR", 0);
+
+  /** The largest history bonus. */
+  private static final int HISTORY_BONUS_MAX = Tunable.intValue("HISTORY_BONUS_MAX", 974);
+
+  /** The coefficient of the square of the depth in a history malus, in sixteenths. */
+  private static final int HISTORY_MALUS_QUADRATIC =
+          Tunable.intValue("HISTORY_MALUS_QUADRATIC", 16);
+
+  /** The coefficient of the depth in a history malus, in sixteenths. */
+  private static final int HISTORY_MALUS_LINEAR = Tunable.intValue("HISTORY_MALUS_LINEAR", 0);
+
+  /** The largest history malus. */
+  private static final int HISTORY_MALUS_MAX = Tunable.intValue("HISTORY_MALUS_MAX", 974);
+
   /**
    * The number of {@link #pieceDestinationOf piece and destination} indices: one for each colour,
    * piece type and destination square.
@@ -137,8 +160,50 @@ final class MoveHistory {
   }
 
   /**
-   * Raises the history heuristic score of a move by the square of the given depth, as
-   * {@link #addHistory} adds.
+   * Returns the amount a move that proved good at the given depth raises its history scores by:
+   * {@link #HISTORY_BONUS_QUADRATIC} times the square of the depth plus
+   * {@link #HISTORY_BONUS_LINEAR} times the depth, in sixteenths, truncated, kept from zero to
+   * {@link #HISTORY_BONUS_MAX}.
+   *
+   * @param depth The depth at which the move was found to be good.
+   * @return The bonus, from zero to {@link #HISTORY_BONUS_MAX}.
+   */
+  static int historyBonus(final int depth) {
+    return scaledByDepth(depth, HISTORY_BONUS_QUADRATIC, HISTORY_BONUS_LINEAR, HISTORY_BONUS_MAX);
+  }
+
+  /**
+   * Returns the amount a quiet move searched before a later quiet move failed high at the given
+   * depth lowers its history scores by: {@link #HISTORY_MALUS_QUADRATIC} times the square of the
+   * depth plus {@link #HISTORY_MALUS_LINEAR} times the depth, in sixteenths, truncated, kept from
+   * zero to {@link #HISTORY_MALUS_MAX}.
+   *
+   * @param depth The depth at which the move was searched.
+   * @return The malus, from zero to {@link #HISTORY_MALUS_MAX}.
+   */
+  static int historyMalus(final int depth) {
+    return scaledByDepth(depth, HISTORY_MALUS_QUADRATIC, HISTORY_MALUS_LINEAR, HISTORY_MALUS_MAX);
+  }
+
+  /**
+   * Returns quadratic times the square of the depth plus linear times the depth, divided by
+   * {@link #HISTORY_COEFFICIENT_UNITS} with truncation, kept from zero to the given largest value.
+   *
+   * @param depth The depth.
+   * @param quadratic The coefficient of the square of the depth, in sixteenths.
+   * @param linear The coefficient of the depth, in sixteenths.
+   * @param largest The largest value returned.
+   * @return The amount.
+   */
+  private static int scaledByDepth(final int depth, final int quadratic, final int linear,
+                                   final int largest) {
+    final int amount = (quadratic * depth * depth + linear * depth) / HISTORY_COEFFICIENT_UNITS;
+    return Math.max(0, Math.min(amount, largest));
+  }
+
+  /**
+   * Raises the history heuristic score of a move by the {@link #historyBonus} of the given depth,
+   * as {@link #addHistory} adds.
    *
    * @param board The position the move is played from, whose side to move plays it.
    * @param move The packed move to record in the history heuristic.
@@ -146,13 +211,13 @@ final class MoveHistory {
    */
   void recordHistory(final Board board, final int move, final int depth) {
     addHistory(historySideOf(board), MoveCode.origin(move), MoveCode.destination(move),
-            depth * depth);
+            historyBonus(depth));
   }
 
   /**
-   * Lowers by the square of the given depth the history heuristic score, and the continuation
-   * history scores after each of the two earlier moves given, of each of the given quiet moves,
-   * which were searched at a node before a later quiet move failed high there.
+   * Lowers by the {@link #historyMalus} of the given depth the history heuristic score, and the
+   * continuation history scores after each of the two earlier moves given, of each of the given
+   * quiet moves, which were searched at a node before a later quiet move failed high there.
    *
    * @param board The position the moves are played from, whose side to move plays them.
    * @param quiets The {@link MoveCode#tableCode codes} of the quiet moves searched at the
@@ -166,7 +231,7 @@ final class MoveHistory {
    */
   void penalizeSearchedQuiets(final Board board, final short[] quiets, final int count,
                               final int depth, final int previous, final int ownPrevious) {
-    final int malus = -depth * depth;
+    final int malus = -historyMalus(depth);
     final int historySide = historySideOf(board);
     for (int i = 0; i < count; i++) {
       final int origin = TranspositionTable.originOf(quiets[i]);
