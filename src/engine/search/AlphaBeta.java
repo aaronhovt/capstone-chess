@@ -11,6 +11,7 @@ import engine.player.Player;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
@@ -86,6 +87,9 @@ public class AlphaBeta {
 
   /** Whether the running search has finished its first iteration. */
   private volatile boolean firstIterationFinished;
+
+  /** The number of best root moves each iteration of the main search finds and reports. */
+  private int multiPv = 1;
 
   /**
    * The search state of each thread that searches for this engine. A thread's state is created on
@@ -270,6 +274,13 @@ public class AlphaBeta {
 
   /** The principal variation of a search that found no move. */
   private static final int[] NO_VARIATION = new int[0];
+
+  /** The root moves a search that leaves none out is given as left out. */
+  private static final int[] NO_EXCLUDED_MOVES = new int[0];
+
+  /** The order of an iteration's lines: highest score first, equal scores in search order. */
+  private static final Comparator<RootResult> LINE_ORDER =
+          Comparator.comparingInt(RootResult::score).reversed();
 
   /** The mask a node count is tested against to decide whether the clock is read. */
   private static final long TIME_CHECK_MASK = 1023;
@@ -657,9 +668,20 @@ public class AlphaBeta {
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
    * <p>
+   * When {@link #setMultiPv} has set more than one line, each iteration of the main search, once
+   * it has found its best move, searches the root again for each further line, leaving out the
+   * moves the iteration's earlier lines chose. There are no more lines than the side to move has
+   * legal moves. From depth four a further line is searched with an aspiration window centred on
+   * the score of the line in the same place in the previous iteration. The finished lines are then
+   * ordered by score, highest first and equal scores in the order they were searched, so a further
+   * line that outscores the first takes its place. The move and score returned, the time management
+   * and the move history follow the first line after ordering, though the best move's share of the
+   * root nodes counts the nodes of every line. An iteration stopped during a further line is not
+   * counted as finished, and the move it found first is returned as the best so far.
+   * <p>
    * After each finished iteration the main search passes a report line to the
-   * {@link #setReportListener report listener} and an {@link Iteration} record to the
-   * {@link #setIterationListener iteration listener} if one is set.
+   * {@link #setReportListener report listener} and an {@link Iteration} record for each line, in
+   * order, to the {@link #setIterationListener iteration listener} if one is set.
    *
    * @param board The position to search, which is left unchanged.
    * @param searchDepth The depth of the last iteration.
@@ -685,6 +707,10 @@ public class AlphaBeta {
     int bestScore = 0;
     int bestDepth = 0;
     int stableIterations = 0;
+    final int lines = this.multiPv == 1 ? 1 : Math.max(1,
+            Math.min(this.multiPv, legalMoveCount(board)));
+    final RootResult[] lineResults = new RootResult[lines];
+    final int[] excludedMoves = new int[lines];
 
     this.searchStopped = false;
     this.nodes.set(0);
@@ -711,8 +737,10 @@ public class AlphaBeta {
 
         final long iterationStart = stats.nodes;
         final RootResult result = currentDepth >= 4 ?
-                searchRootAspirationWindow(mainBoard, currentDepth, bestMove, bestScore) :
-                searchRoot(mainBoard, currentDepth, -INFINITE_SCORE, INFINITE_SCORE, bestMove);
+                searchRootAspirationWindow(mainBoard, currentDepth, bestMove, bestScore,
+                        NO_EXCLUDED_MOVES, 0) :
+                searchRoot(mainBoard, currentDepth, -INFINITE_SCORE, INFINITE_SCORE, bestMove,
+                        NO_EXCLUDED_MOVES, 0);
         if (COLLECT_STATISTICS) {
           final long iterationNodes = stats.nodes - iterationStart;
           if (searchStopped) {
@@ -726,10 +754,29 @@ public class AlphaBeta {
           break;
         }
 
-        final boolean sameMove = result.move() == bestMove;
-        bestMove = result.move();
-        bestVariation = result.principalVariation();
-        bestScore = result.score();
+        lineResults[0] = result;
+        for (int line = 1; line < lines && !this.searchStopped; line++) {
+          excludedMoves[line - 1] = lineResults[line - 1].move();
+          final RootResult previous = lineResults[line];
+          final int previousMove = previous == null ? MoveCode.NONE : previous.move();
+          final RootResult lineResult = currentDepth >= 4 && previous != null ?
+                  searchRootAspirationWindow(mainBoard, currentDepth, previousMove,
+                          previous.score(), excludedMoves, line) :
+                  searchRoot(mainBoard, currentDepth, -INFINITE_SCORE, INFINITE_SCORE,
+                          previousMove, excludedMoves, line);
+          if (!this.searchStopped) {
+            lineResults[line] = lineResult;
+          }
+        }
+        if (lines > 1 && !this.searchStopped) {
+          Arrays.sort(lineResults, 0, lines, LINE_ORDER);
+        }
+
+        final RootResult best = lineResults[0];
+        final boolean sameMove = best.move() == bestMove;
+        bestMove = best.move();
+        bestVariation = best.principalVariation();
+        bestScore = best.score();
 
         if (searchStopped) {
           break;
@@ -761,8 +808,13 @@ public class AlphaBeta {
 
         final Consumer<Iteration> listener = this.iterationListener;
         if (listener != null) {
-          listener.accept(new Iteration(currentDepth, bestScore, totalNodes,
+          listener.accept(new Iteration(currentDepth, 1, bestScore, totalNodes,
                   executionTime, extendedVariation(mainBoard, bestVariation, currentDepth)));
+          for (int line = 1; line < lines; line++) {
+            listener.accept(new Iteration(currentDepth, line + 1, lineResults[line].score(),
+                    totalNodes, executionTime, extendedVariation(mainBoard,
+                            lineResults[line].principalVariation(), currentDepth)));
+          }
         }
 
         if (softLimited) {
@@ -924,7 +976,8 @@ public class AlphaBeta {
       final SearchStats stats = new SearchStats();
       this.threadStates.get().stats = stats;
       try {
-        bestMove = searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, bestMove).move();
+        bestMove = searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, bestMove,
+                NO_EXCLUDED_MOVES, 0).move();
       } finally {
         addCounts(stats);
       }
@@ -974,6 +1027,22 @@ public class AlphaBeta {
    */
   public void setIterationListener(final Consumer<Iteration> listener) {
     this.iterationListener = Objects.requireNonNull(listener);
+  }
+
+  /**
+   * Sets the number of lines each iteration of the main search finds, as
+   * {@link #execute(Board, int, long, long, long)} describes them, from the next search on. It must
+   * not be called while a search runs.
+   *
+   * @param lines The number of lines, at least one. One is the default and searches for the best
+   *              move alone.
+   * @throws IllegalArgumentException If the number is less than one.
+   */
+  public void setMultiPv(final int lines) {
+    if (lines < 1) {
+      throw new IllegalArgumentException("A search needs at least one line, requested " + lines);
+    }
+    this.multiPv = lines;
   }
 
   /**
@@ -1056,14 +1125,17 @@ public class AlphaBeta {
    * {@link #setIterationListener iteration listener}.
    *
    * @param depth The depth of the iteration.
-   * @param score The root score from the point of view of the side to move.
+   * @param line The line the record reports, counted from one, as
+   *             {@link #execute(Board, int, long, long, long)} describes the lines. The first line
+   *             holds the iteration's best move.
+   * @param score The root score of the line from the point of view of the side to move.
    * @param nodes The nodes the search has entered so far, counting every thread that took part.
    * @param millis The milliseconds since the search started.
-   * @param principalVariation The packed moves of the line the iteration found best, starting with
-   *                           its best move, as {@link #getLastPrincipalVariation()} describes
-   *                           such a line. The receiver owns the array.
+   * @param principalVariation The packed moves of the line, starting with its root move, as
+   *                           {@link #getLastPrincipalVariation()} describes such a line. The
+   *                           receiver owns the array.
    */
-  public record Iteration(int depth, int score, long nodes, long millis,
+  public record Iteration(int depth, int line, int score, long nodes, long millis,
                           int[] principalVariation) {
   }
 
@@ -1158,21 +1230,27 @@ public class AlphaBeta {
    * search whose score reaches or passes a bound is discarded and repeated with that bound moved
    * to infinity. If the repeated search fails on the other bound, the root is searched again with
    * a full window. A checkmate score from the previous iteration is never narrowed. Scores are from
-   * the point of view of the side to move at the root.
+   * the point of view of the side to move at the root. Every search leaves out the given moves, as
+   * {@link #searchRoot} does.
    *
    * @param board The board this search thread owns, in the root position.
    * @param depth The current search depth.
    * @param previousBestMove The packed best move from the previous iteration.
    * @param previousScore The root score from the previous iteration.
+   * @param excludedMoves The packed root moves to leave out, in the leading entries.
+   * @param excludedCount The number of leading entries of the excluded moves to read.
    * @return The best move found and its score. If the search was stopped, this is the best move of
    *         the attempt that was stopped, which is {@link MoveCode#NONE} if no root move searched
    *         in that attempt scored inside its window.
    */
   private RootResult searchRootAspirationWindow(final Board board, final int depth,
                                                 final int previousBestMove,
-                                                final int previousScore) {
+                                                final int previousScore,
+                                                final int[] excludedMoves,
+                                                final int excludedCount) {
     if (Math.abs(previousScore) >= MATE_THRESHOLD) {
-      return searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove);
+      return searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove,
+              excludedMoves, excludedCount);
     }
 
     int alpha = previousScore - ASPIRATION_WINDOW;
@@ -1183,7 +1261,8 @@ public class AlphaBeta {
     }
     for (int attempt = 0; attempt < 2; attempt++) {
       final long attemptStart = COLLECT_STATISTICS ? threadStates.get().stats.nodes : 0;
-      final RootResult result = searchRoot(board, depth, alpha, beta, previousBestMove);
+      final RootResult result = searchRoot(board, depth, alpha, beta, previousBestMove,
+              excludedMoves, excludedCount);
       if (COLLECT_STATISTICS) {
         final boolean settled = this.searchStopped;
         statistics().aspirationAttempt(threadStates.get().stats.nodes - attemptStart,
@@ -1207,12 +1286,14 @@ public class AlphaBeta {
       statistics().aspirationFullWindow();
       final long attemptStart = threadStates.get().stats.nodes;
       final RootResult result =
-              searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove);
+              searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove,
+                      excludedMoves, excludedCount);
       statistics().aspirationAttempt(threadStates.get().stats.nodes - attemptStart,
               false, false);
       return result;
     }
-    return searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove);
+    return searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, previousBestMove,
+            excludedMoves, excludedCount);
   }
 
   /**
@@ -1224,7 +1305,7 @@ public class AlphaBeta {
    * stopped part way returns the best of the moves whose search finished, and
    * {@link MoveCode#NONE} if none of them scored inside the window. The move being searched
    * when the stop came is not considered. Bounds and scores are from the point of view of the side
-   * to move at the root.
+   * to move at the root. The given root moves are left out, as if they were not legal.
    *
    * @param board The board this search thread owns, in the root position. It is left in that
    *              position when this method returns.
@@ -1233,10 +1314,13 @@ public class AlphaBeta {
    * @param beta The beta bound for alpha-beta search.
    * @param previousBestMove The packed best move from the previous iteration, or
    *                         {@link MoveCode#NONE}.
+   * @param excludedMoves The packed root moves to leave out, in the leading entries.
+   * @param excludedCount The number of leading entries of the excluded moves to read.
    * @return The best move found and its score.
    */
   private RootResult searchRoot(final Board board, final int depth, final int alpha,
-                                final int beta, final int previousBestMove) {
+                                final int beta, final int previousBestMove,
+                                final int[] excludedMoves, final int excludedCount) {
     final int[] rootMoves = ordering.orderRootMoves(board);
 
     if (rootMoves.length == 0) {
@@ -1266,6 +1350,9 @@ public class AlphaBeta {
     for (final int move : rootMoves) {
       if (searchStopped) {
         break;
+      }
+      if (isExcluded(move, excludedMoves, excludedCount)) {
+        continue;
       }
 
       state.principalVariationLengths[1] = 0;
@@ -1329,6 +1416,24 @@ public class AlphaBeta {
    *                           window carries no more of the line than itself.
    */
   private record RootResult(int move, int score, int[] principalVariation) {
+  }
+
+  /**
+   * Returns whether a packed move is among the leading entries of an array.
+   *
+   * @param move The packed move.
+   * @param excludedMoves The packed moves to look among.
+   * @param excludedCount The number of leading entries to read.
+   * @return {@code true} if one of those entries equals the move.
+   */
+  private static boolean isExcluded(final int move, final int[] excludedMoves,
+                                    final int excludedCount) {
+    for (int i = 0; i < excludedCount; i++) {
+      if (excludedMoves[i] == move) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
