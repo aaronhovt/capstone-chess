@@ -24,8 +24,8 @@ import java.util.concurrent.Executors;
  * the position they describe, and answers a search command with the move {@link AlphaBeta}
  * returns.
  * <p>
- * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead, MultiPV and
- * Ponder options, ucinewgame, position, go with a node, move time, depth or clock limit or
+ * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead, MultiPV, Ponder
+ * and UCI_Chess960 options, ucinewgame, position, go with a node, move time, depth or clock limit or
  * infinite and with or without ponder, ponderhit, stop, and quit. Any other command is ignored.
  * <p>
  * A search runs on a thread of its own, and commands are read while it runs. Stop ends the search,
@@ -37,7 +37,12 @@ import java.util.concurrent.Executors;
  * after each finished iteration is written to standard error.
  * <p>
  * Moves are read and written in the long algebraic notation
- * {@link Move#toLongAlgebraicNotation(Board)} produces. A command that names an illegal move
+ * {@link Move#toLongAlgebraicNotation(Board)} produces, except that while the UCI_Chess960 option
+ * is on a castle is read and written as the king's origin square followed by the square of the
+ * rook it castles with, as {@link Board#castlingRookSquare} gives it. While the option is off, a
+ * castle that a king move between the same two squares could also be written as, as in some
+ * Chess960 positions, is read as whichever of the two the move list gives first. A command that
+ * names an illegal move
  * or a malformed position, or a number field that is not a number, is a protocol fault: it is
  * reported on standard error and the process exits with status {@value #PROTOCOL_FAULT_STATUS}.
  *
@@ -93,6 +98,9 @@ public class UciEngine {
   /** The multiple of a move's clock allocation a search under a clock may run for at most. */
   private static final long CLOCK_MAXIMUM_FACTOR = 3;
 
+  /** The file a king castling on the king side arrives on (g). */
+  private static final int KING_SIDE_CASTLE_FILE = 6;
+
   /** The long algebraic notation reported when a search returns no move. */
   private static final String NULL_MOVE_NOTATION = "0000";
 
@@ -147,6 +155,9 @@ public class UciEngine {
 
   /** The number of lines the next search finds and reports. */
   private int multiPv = DEFAULT_MULTI_PV;
+
+  /** Whether castles are read and written as the king's move onto the rook it castles with. */
+  private boolean chess960;
 
   /**
    * Creates an engine that writes its protocol lines to the given stream. {@link #main} creates
@@ -332,6 +343,7 @@ public class UciEngine {
     this.protocol.println("option name MultiPV type spin default " + DEFAULT_MULTI_PV +
             " min 1 max " + MAXIMUM_MULTI_PV);
     this.protocol.println("option name Ponder type check default false");
+    this.protocol.println("option name UCI_Chess960 type check default false");
     this.protocol.println("uciok");
   }
 
@@ -353,7 +365,9 @@ public class UciEngine {
    * new game, or by the first search when no engine exists, not to an engine already created. A
    * Move Overhead or MultiPV value applies from the next search. Values outside an option's range
    * are clamped to it. The Ponder option, which tells the interface it may send go ponder, changes
-   * nothing in the engine, and unrecognised options are ignored.
+   * nothing in the engine. The UCI_Chess960 option is on for the value true, in any case, and off
+   * for any other, and sets how castles are read and written from the next command on. Unrecognised
+   * options are ignored.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If the value of a Hash, Threads, Move Overhead or MultiPV
@@ -376,6 +390,8 @@ public class UciEngine {
       this.moveOverheadMillis = clamp(parseNumber(value, name), 0, MAXIMUM_MOVE_OVERHEAD_MILLIS);
     } else if ("MultiPV".equalsIgnoreCase(name)) {
       this.multiPv = clamp(parseNumber(value, name), 1, MAXIMUM_MULTI_PV);
+    } else if ("UCI_Chess960".equalsIgnoreCase(name)) {
+      this.chess960 = "true".equalsIgnoreCase(value);
     }
   }
 
@@ -397,9 +413,9 @@ public class UciEngine {
   private AlphaBeta createEngine() {
     final AlphaBeta created = new AlphaBeta(this.tableSizeMB, this.threadCount);
     created.setReportListener(System.err::println);
-    created.setIterationListener(iteration -> this.protocol.println(infoLine(iteration.depth(),
-            iteration.line(), iteration.score(), iteration.nodes(), iteration.millis(),
-            iteration.principalVariation())));
+    created.setIterationListener(iteration -> this.protocol.println(infoLine(this.board,
+            iteration.depth(), iteration.line(), iteration.score(), iteration.nodes(),
+            iteration.millis(), iteration.principalVariation())));
     return created;
   }
 
@@ -573,10 +589,10 @@ public class UciEngine {
         this.protocol.println("bestmove " + notation);
       } else {
         final int score = searchEngine.getLastScore();
-        this.protocol.println(infoLine(searchEngine.getLastDepth(), 1, white ? score : -score,
-                searchEngine.getNodeCount(), millis, variation));
+        this.protocol.println(infoLine(position, searchEngine.getLastDepth(), 1,
+                white ? score : -score, searchEngine.getNodeCount(), millis, variation));
         this.protocol.println(variation.length > 1 ?
-                "bestmove " + notation + " ponder " + notationOf(variation[1]) :
+                "bestmove " + notation + " ponder " + notationOf(position, variation[1]) :
                 "bestmove " + notation);
       }
     } catch (final RuntimeException | Error failure) {
@@ -600,6 +616,7 @@ public class UciEngine {
    * checkmate is given as a distance to mate rather than in centipawns. The pv field is left out
    * when the variation is empty.
    *
+   * @param position The position the search runs from.
    * @param depth The depth of the iteration reported.
    * @param line The number of the line reported, counted from one.
    * @param relativeScore The root score of the line from the point of view of the side to move.
@@ -608,8 +625,9 @@ public class UciEngine {
    * @param variation The packed moves of the principal variation, from the root position.
    * @return The info line.
    */
-  private static String infoLine(final int depth, final int line, final int relativeScore,
-                                 final long nodes, final long millis, final int[] variation) {
+  private String infoLine(final Board position, final int depth, final int line,
+                          final int relativeScore, final long nodes, final long millis,
+                          final int[] variation) {
     final StringBuilder info = new StringBuilder("info depth ").append(depth)
             .append(" multipv ").append(line)
             .append(" score ").append(scoreOf(relativeScore))
@@ -619,7 +637,7 @@ public class UciEngine {
     if (variation.length > 0) {
       info.append(" pv");
       for (final int move : variation) {
-        info.append(' ').append(notationOf(move));
+        info.append(' ').append(notationOf(position, move));
       }
     }
     return info.toString();
@@ -702,10 +720,11 @@ public class UciEngine {
   }
 
   /**
-   * Returns the legal move the given long algebraic notation names in the current position. Each
-   * legal move is made and unmade to read its notation, and the board is left as it was.
+   * Returns the legal move the given notation names in the current position, in the notation the
+   * class description gives. Each legal move is made and unmade to read its notation, and the board
+   * is left as it was.
    *
-   * @param notation The long algebraic notation naming the move.
+   * @param notation The notation naming the move.
    * @return The move the notation names, or {@code null} if no legal move in this position carries
    *     it.
    */
@@ -717,7 +736,7 @@ public class UciEngine {
       this.board.makeMove(move);
       final boolean matches;
       try {
-        matches = move.toLongAlgebraicNotation(this.board).equals(notation);
+        matches = notationAfter(this.board, move).equals(notation);
       } finally {
         this.board.unmakeMove();
       }
@@ -729,37 +748,75 @@ public class UciEngine {
   }
 
   /**
-   * Returns a move of the given position in long algebraic notation. The move is made and unmade
-   * to read its notation, and the board is left as it was.
+   * Returns a move of the given position in the notation the class description gives. The move is
+   * made and unmade to read its notation, and the board is left as it was.
    *
    * @param position The position the move is played from.
    * @param move The move to render.
-   * @return The long algebraic notation of the move, or the null move notation if there is none.
+   * @return The notation of the move, or the null move notation if there is none.
    */
-  private static String notationOf(final Board position, final Move move) {
+  private String notationOf(final Board position, final Move move) {
     if (move == null || move == Move.nullMove()) {
       return NULL_MOVE_NOTATION;
     }
     position.makeMove(move);
     try {
-      return move.toLongAlgebraicNotation(position);
+      return notationAfter(position, move);
     } finally {
       position.unmakeMove();
     }
   }
 
   /**
-   * Returns a packed move in long algebraic notation: its origin and destination squares, followed
-   * by the lower case letter of the piece a promotion makes.
+   * Returns a move in the notation the class description gives, read from the board it produced.
    *
-   * @param move The packed move.
-   * @return The long algebraic notation of the move.
+   * @param resultingBoard The board produced by executing the move.
+   * @param move The move to render.
+   * @return The notation of the move.
    */
-  private static String notationOf(final int move) {
+  private String notationAfter(final Board resultingBoard, final Move move) {
+    if (this.chess960 && move.isCastlingMove()) {
+      return castleNotation(resultingBoard, move.getCurrentCoordinate(),
+              move.getDestinationCoordinate());
+    }
+    return move.toLongAlgebraicNotation(resultingBoard);
+  }
+
+  /**
+   * Returns a packed move of the given position, or of a position reached from it, in the notation
+   * the class description gives: its origin and destination squares, followed by the lower case
+   * letter of the piece a promotion makes.
+   *
+   * @param position The position the search runs from.
+   * @param move The packed move.
+   * @return The notation of the move.
+   */
+  private String notationOf(final Board position, final int move) {
+    if (this.chess960 && MoveCode.isCastle(move)) {
+      return castleNotation(position, MoveCode.origin(move), MoveCode.destination(move));
+    }
     final String notation = BoardUtils.squareName(MoveCode.origin(move)) +
             BoardUtils.squareName(MoveCode.destination(move));
     final Piece.PieceType promotion = MoveCode.promotionType(move);
     return promotion == null ? notation : notation + promotion.toString().toLowerCase();
+  }
+
+  /**
+   * Returns a castle as the king's origin square followed by the square of the rook it castles
+   * with.
+   *
+   * @param position A board of the game the castle is played in, whose
+   *                 {@link Board#castlingRookSquare castling rook squares} it uses.
+   * @param origin The king's origin square.
+   * @param destination The king's destination square, on the g-file or the c-file.
+   * @return The notation of the castle.
+   */
+  private static String castleNotation(final Board position, final int origin,
+                                       final int destination) {
+    final boolean white = destination >= BoardUtils.NUM_TILES - BoardUtils.NUM_TILES_PER_ROW;
+    final boolean kingSide = destination % BoardUtils.NUM_TILES_PER_ROW == KING_SIDE_CASTLE_FILE;
+    return BoardUtils.squareName(origin) +
+            BoardUtils.squareName(position.castlingRookSquare(white, kingSide));
   }
 
   /**
