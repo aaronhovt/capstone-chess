@@ -24,14 +24,14 @@ import java.util.concurrent.Executors;
  * the position they describe, and answers a search command with the move {@link AlphaBeta}
  * returns.
  * <p>
- * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead and MultiPV
- * options, ucinewgame, position, go with a node, move time, depth or clock limit or infinite, stop, and
- * quit. Any other command is ignored.
+ * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead, MultiPV and
+ * Ponder options, ucinewgame, position, go with a node, move time, depth or clock limit or
+ * infinite and with or without ponder, ponderhit, stop, and quit. Any other command is ignored.
  * <p>
  * A search runs on a thread of its own, and commands are read while it runs. Stop ends the search,
- * isready is answered at once, and quit ends the search and then the program. Uci, setoption,
- * ucinewgame, position and go wait until the search has reported its move. A stop that arrives
- * when no search runs is ignored.
+ * ponderhit and isready are answered at once, and quit ends the search and then the program.
+ * Uci, setoption, ucinewgame, position and go wait until the search has reported its move. A stop
+ * or ponderhit that arrives when no search runs, or no search ponders, is ignored.
  * <p>
  * Standard output carries nothing but protocol lines. The report line {@link AlphaBeta} builds
  * after each finished iteration is written to standard error.
@@ -116,8 +116,8 @@ public class UciEngine {
   });
 
   /**
-   * The lock that guards {@link #searching} and {@link #stopReceived}, notified when either
-   * changes.
+   * The lock that guards {@link #searching}, {@link #stopReceived} and {@link #pondering},
+   * notified when any of them changes.
    */
   private final Object searchLock = new Object();
 
@@ -126,6 +126,9 @@ public class UciEngine {
 
   /** Whether the stop command has arrived during the current search. */
   private boolean stopReceived;
+
+  /** Whether the current search ponders and the ponderhit command has not arrived. */
+  private boolean pondering;
 
   /** The position the next search runs from. */
   private Board board = Board.createStandardBoard();
@@ -217,6 +220,7 @@ public class UciEngine {
     switch (tokens[0]) {
       case "isready" -> this.protocol.println("readyok");
       case "stop" -> stopSearch();
+      case "ponderhit" -> ponderHit();
       case "quit" -> {
         return false;
       }
@@ -266,6 +270,37 @@ public class UciEngine {
   }
 
   /**
+   * Lets the limits of the pondering search apply and its move be reported, as {@link #go}
+   * describes. Does nothing if no search ponders.
+   */
+  private void ponderHit() {
+    synchronized (this.searchLock) {
+      if (this.searching && this.pondering) {
+        this.pondering = false;
+        this.engine.setPondering(false);
+        this.searchLock.notifyAll();
+      }
+    }
+  }
+
+  /**
+   * Waits until the ponderhit or the stop command has arrived during the current search,
+   * returning early only if the calling thread is interrupted.
+   */
+  private void awaitPonderEnd() {
+    synchronized (this.searchLock) {
+      while (this.pondering && !this.stopReceived) {
+        try {
+          this.searchLock.wait();
+        } catch (final InterruptedException exception) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+    }
+  }
+
+  /**
    * Waits until the stop command has arrived during the current search, returning early only if
    * the calling thread is interrupted.
    */
@@ -296,6 +331,7 @@ public class UciEngine {
             DEFAULT_MOVE_OVERHEAD_MILLIS + " min 0 max " + MAXIMUM_MOVE_OVERHEAD_MILLIS);
     this.protocol.println("option name MultiPV type spin default " + DEFAULT_MULTI_PV +
             " min 1 max " + MAXIMUM_MULTI_PV);
+    this.protocol.println("option name Ponder type check default false");
     this.protocol.println("uciok");
   }
 
@@ -316,10 +352,12 @@ public class UciEngine {
    * Records an option value. A Hash or Threads value is applied to the engine created by the next
    * new game, or by the first search when no engine exists, not to an engine already created. A
    * Move Overhead or MultiPV value applies from the next search. Values outside an option's range
-   * are clamped to it. Unrecognised options are ignored.
+   * are clamped to it. The Ponder option, which tells the interface it may send go ponder, changes
+   * nothing in the engine, and unrecognised options are ignored.
    *
    * @param tokens The whitespace separated tokens of the command.
-   * @throws IllegalArgumentException If the value is not a whole number.
+   * @throws IllegalArgumentException If the value of a Hash, Threads, Move Overhead or MultiPV
+   *                                  option is not a whole number.
    */
   private void setOption(final String[] tokens) {
     final int nameIndex = indexOf(tokens, "name");
@@ -329,15 +367,15 @@ public class UciEngine {
     }
     final String name = String.join(" ",
             Arrays.copyOfRange(tokens, nameIndex + 1, valueIndex));
-    final int value = parseNumber(tokens[valueIndex + 1], name);
+    final String value = tokens[valueIndex + 1];
     if ("Hash".equalsIgnoreCase(name)) {
-      this.tableSizeMB = clamp(value, 1, MAXIMUM_TABLE_SIZE_MB);
+      this.tableSizeMB = clamp(parseNumber(value, name), 1, MAXIMUM_TABLE_SIZE_MB);
     } else if ("Threads".equalsIgnoreCase(name)) {
-      this.threadCount = clamp(value, 1, MAXIMUM_THREAD_COUNT);
+      this.threadCount = clamp(parseNumber(value, name), 1, MAXIMUM_THREAD_COUNT);
     } else if ("Move Overhead".equalsIgnoreCase(name)) {
-      this.moveOverheadMillis = clamp(value, 0, MAXIMUM_MOVE_OVERHEAD_MILLIS);
+      this.moveOverheadMillis = clamp(parseNumber(value, name), 0, MAXIMUM_MOVE_OVERHEAD_MILLIS);
     } else if ("MultiPV".equalsIgnoreCase(name)) {
-      this.multiPv = clamp(value, 1, MAXIMUM_MULTI_PV);
+      this.multiPv = clamp(parseNumber(value, name), 1, MAXIMUM_MULTI_PV);
     }
   }
 
@@ -413,6 +451,12 @@ public class UciEngine {
    * the search has finished. A command naming neither a limit nor infinite searches under a node
    * limit of {@value #DEFAULT_NODE_LIMIT}.
    * <p>
+   * Ponder searches the position, which holds the move the interface expects the opponent to play,
+   * with every limit held, as {@link AlphaBeta#setPondering} describes, until the ponderhit command
+   * arrives. The limits then apply as counted from the go command, so the time spent pondering
+   * counts against them. The move is not reported before ponderhit or stop arrives, even when the
+   * search has finished.
+   * <p>
    * The search finds as many lines as the MultiPV option asks for, as
    * {@link AlphaBeta#execute(Board, int, long, long, long)} describes them, and the move reported
    * is the first line's. The search runs on the search thread and this method returns once it has
@@ -420,7 +464,8 @@ public class UciEngine {
    * {@link #infoLine} gives it. A search that returns no move, as one from a position with no
    * legal move does, is reported as the null move with no further info line. Otherwise a last info
    * line gives the depth of the deepest iteration finished and the score and line of the move
-   * returned, as the first line, before the move itself.
+   * returned, as the first line, before the move itself. The move is followed by the second move
+   * of that line, as the move to ponder on, when the line has one.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If a limit is not a number.
@@ -474,6 +519,8 @@ public class UciEngine {
 
     final AlphaBeta searchEngine = engine();
     searchEngine.setMultiPv(this.multiPv);
+    final boolean ponder = indexOf(tokens, "ponder") >= 0;
+    searchEngine.setPondering(ponder);
     final Board position = this.board;
     final int depth = searchDepth;
     final long nodes = nodeLimit;
@@ -481,9 +528,10 @@ public class UciEngine {
     final long hardMillis = timeLimitMillis;
     synchronized (this.searchLock) {
       this.searching = true;
+      this.pondering = ponder;
     }
     this.searchThread.execute(() -> search(searchEngine, position, white, depth, nodes,
-            softMillis, hardMillis, infinite));
+            softMillis, hardMillis, infinite, ponder));
   }
 
   /**
@@ -502,27 +550,35 @@ public class UciEngine {
    * @param softTimeLimitMillis The soft time limit, as that method takes it.
    * @param timeLimitMillis The time limit, as that method takes it.
    * @param infinite Whether to hold the move back until the stop command arrives.
+   * @param ponder Whether to hold the move back until the ponderhit or stop command arrives.
    */
   private void search(final AlphaBeta searchEngine, final Board position, final boolean white,
                       final int searchDepth, final long nodeLimit,
                       final long softTimeLimitMillis, final long timeLimitMillis,
-                      final boolean infinite) {
+                      final boolean infinite, final boolean ponder) {
     try {
       final long start = System.nanoTime();
       final Move bestMove = searchEngine.execute(position, searchDepth, nodeLimit,
               softTimeLimitMillis, timeLimitMillis);
       final long millis = (System.nanoTime() - start) / 1_000_000L;
+      if (ponder) {
+        awaitPonderEnd();
+      }
       if (infinite) {
         awaitStop();
       }
       final String notation = notationOf(position, bestMove);
-      if (!NULL_MOVE_NOTATION.equals(notation)) {
+      final int[] variation = searchEngine.getLastPrincipalVariation();
+      if (NULL_MOVE_NOTATION.equals(notation)) {
+        this.protocol.println("bestmove " + notation);
+      } else {
         final int score = searchEngine.getLastScore();
         this.protocol.println(infoLine(searchEngine.getLastDepth(), 1, white ? score : -score,
-                searchEngine.getNodeCount(), millis,
-                searchEngine.getLastPrincipalVariation()));
+                searchEngine.getNodeCount(), millis, variation));
+        this.protocol.println(variation.length > 1 ?
+                "bestmove " + notation + " ponder " + notationOf(variation[1]) :
+                "bestmove " + notation);
       }
-      this.protocol.println("bestmove " + notation);
     } catch (final RuntimeException | Error failure) {
       System.err.println("Search fault: " + failure);
       failure.printStackTrace(System.err);
@@ -532,6 +588,7 @@ public class UciEngine {
         searchEngine.clearStopRequest();
         this.searching = false;
         this.stopReceived = false;
+        this.pondering = false;
         this.searchLock.notifyAll();
       }
     }
@@ -539,8 +596,9 @@ public class UciEngine {
 
   /**
    * Returns an info line giving a search's depth, the number of the line reported, its score, the
-   * node count, speed, elapsed time, and the line's principal variation. A score holding a checkmate is given as a distance to mate rather than in
-   * centipawns. The pv field is left out when the variation is empty.
+   * node count, speed, elapsed time, and the line's principal variation. A score holding a
+   * checkmate is given as a distance to mate rather than in centipawns. The pv field is left out
+   * when the variation is empty.
    *
    * @param depth The depth of the iteration reported.
    * @param line The number of the line reported, counted from one.

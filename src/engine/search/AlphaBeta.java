@@ -92,6 +92,12 @@ public class AlphaBeta {
   private int multiPv = 1;
 
   /**
+   * Whether the search, the running one or the next, holds its limits, as {@link #setPondering}
+   * describes.
+   */
+  private volatile boolean pondering;
+
+  /**
    * The search state of each thread that searches for this engine. A thread's state is created on
    * its first search and kept for the life of the engine.
    */
@@ -668,6 +674,12 @@ public class AlphaBeta {
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
    * <p>
+   * While {@link #setPondering} holds the search, neither the node limit nor either time limit
+   * stops it, and it ends only at the last iteration or on a stop request. Once the hold is lifted
+   * the limits apply as they would have from the start of the search: one already reached stops
+   * the search where it stands as soon as the main search next reads the clock, and so does a soft
+   * time limit that passed at the end of an iteration while the search was held.
+   * <p>
    * When {@link #setMultiPv} has set more than one line, each iteration of the main search, once
    * it has found its best move, searches the root again for each further line, leaving out the
    * moves the iteration's earlier lines chose. There are no more lines than the side to move has
@@ -826,7 +838,10 @@ public class AlphaBeta {
                   (NODE_SHARE_BASE - bestMoveShare) * NODE_SHARE_FACTOR;
           final long softLimitNanos = (long) (softTimeLimitMillis * 1_000_000L * scale);
           if (System.nanoTime() - searchStart >= softLimitNanos) {
-            break;
+            if (!this.pondering) {
+              break;
+            }
+            stats.softLimitPassed = true;
           }
         }
       }
@@ -908,17 +923,21 @@ public class AlphaBeta {
 
   /**
    * Reports whether a search thread has reached the node limit or the deadline it is searching
-   * under. The clock is read only on the node counts the check mask selects, so a deadline is
-   * noticed a little after it passes.
+   * under, or has passed the soft time limit while the search was held, and the search is no longer
+   * held by {@link #setPondering}. The clock and the soft time limit are read only on the node
+   * counts the check mask selects, so a deadline is noticed a little after it passes.
    *
    * @param stats The statistics of the calling thread, holding its limits and its node count.
    * @return {@code true} if the search should be stopped.
    */
-  private static boolean limitReached(final SearchStats stats) {
+  private boolean limitReached(final SearchStats stats) {
     if (stats.nodes >= stats.nodeLimit) {
-      return true;
+      return !this.pondering;
     }
-    return (stats.nodes & TIME_CHECK_MASK) == 0 && System.nanoTime() >= stats.deadline;
+    if ((stats.nodes & TIME_CHECK_MASK) != 0) {
+      return false;
+    }
+    return (stats.softLimitPassed || System.nanoTime() >= stats.deadline) && !this.pondering;
   }
 
   /**
@@ -1043,6 +1062,19 @@ public class AlphaBeta {
       throw new IllegalArgumentException("A search needs at least one line, requested " + lines);
     }
     this.multiPv = lines;
+  }
+
+  /**
+   * Holds the search's limits, or lifts the hold. While a search is held, as one that ponders on
+   * the opponent's expected reply is, its node and time limits do not stop it, as
+   * {@link #execute(Board, int, long, long, long)} describes; lifting the hold lets them apply,
+   * counted from the start of the search. The setting holds for the running search and for every
+   * search after it until it is changed. It may be called from any thread.
+   *
+   * @param hold {@code true} to hold the limits, {@code false} to let them apply.
+   */
+  public void setPondering(final boolean hold) {
+    this.pondering = hold;
   }
 
   /**
@@ -2639,6 +2671,11 @@ public class AlphaBeta {
     long nodeLimit = UNLIMITED_NODES;
     /** The reading of {@link System#nanoTime()} at which this thread stops the search. */
     long deadline = NO_DEADLINE;
+    /**
+     * Whether the soft time limit passed at the end of an iteration while the search was held by
+     * {@link #setPondering}.
+     */
+    boolean softLimitPassed;
 
     /** Creates counts of zero, with no node limit and no deadline. */
     private SearchStats() {
