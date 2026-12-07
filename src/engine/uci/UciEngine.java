@@ -8,6 +8,7 @@ import engine.board.MoveCode;
 import engine.network.VectorModule;
 import engine.piece.Piece;
 import engine.search.AlphaBeta;
+import engine.search.Tunable;
 
 import java.io.BufferedReader;
 import java.io.FileDescriptor;
@@ -25,8 +26,8 @@ import java.util.concurrent.Executors;
  * returns.
  * <p>
  * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead, MultiPV, Ponder
- * and UCI_Chess960 options, ucinewgame, position, go with a node, move time, depth or clock limit or
- * infinite and with or without ponder, ponderhit, stop, and quit. Any other command is ignored.
+ * and UCI_Chess960 options, ucinewgame, position, go with a node, move time, depth or clock limit
+ * or infinite and with or without ponder, ponderhit, stop, and quit. Any other command is ignored.
  * <p>
  * A search runs on a thread of its own, and commands are read while it runs. Stop ends the search,
  * ponderhit and isready are answered at once, and quit ends the search and then the program.
@@ -78,7 +79,11 @@ public class UciEngine {
   private static final long DEFAULT_NODE_LIMIT = 100_000;
 
   /** The moves a clock is divided over when the go command names no movestogo. */
-  private static final int DEFAULT_MOVES_TO_GO = 30;
+  private static final double DEFAULT_MOVES_TO_GO = Tunable.doubleValue("DEFAULT_MOVES_TO_GO", 30);
+
+  /** The part of the increment a search under a clock plans to spend on each move. */
+  private static final double CLOCK_INCREMENT_SHARE =
+          Tunable.doubleValue("CLOCK_INCREMENT_SHARE", 0.75);
 
   /**
    * The milliseconds of the remaining clock a search never plans to spend, used until the Move
@@ -96,7 +101,8 @@ public class UciEngine {
   private static final int MAXIMUM_MULTI_PV = 256;
 
   /** The multiple of a move's clock allocation a search under a clock may run for at most. */
-  private static final long CLOCK_MAXIMUM_FACTOR = 3;
+  private static final double CLOCK_MAXIMUM_FACTOR =
+          Tunable.doubleValue("CLOCK_MAXIMUM_FACTOR", 3);
 
   /** The file a king castling on the king side arrives on (g). */
   private static final int KING_SIDE_CASTLE_FILE = 6;
@@ -458,7 +464,7 @@ public class UciEngine {
    * bounds the milliseconds spent, and depth bounds the iterations. The clock of the side to move,
    * wtime or btime, gives the search two limits, using that side's increment, winc or binc, and
    * movestogo when the command names them: no iteration is started once the share
-   * {@link #clockAllocation(long, long, int, long)} gives,
+   * {@link #clockAllocation(long, long, double, long)} gives,
    * scaled by how settled the best move is and by the share of the search spent on it, or cut to a
    * tenth when the side to move has only one legal move, has passed, and the search is stopped
    * where it stands at {@link #clockMaximum(long, long, long)}. Both hold back the Move Overhead
@@ -517,7 +523,7 @@ public class UciEngine {
       if (incrementIndex >= 0 && incrementIndex + 1 < tokens.length) {
         incrementMillis = parseLimit(tokens[incrementIndex + 1], tokens[incrementIndex]);
       }
-      int movesToGo = DEFAULT_MOVES_TO_GO;
+      double movesToGo = DEFAULT_MOVES_TO_GO;
       if (movesToGoIndex >= 0 && movesToGoIndex + 1 < tokens.length) {
         movesToGo = Math.max(1, parseNumber(tokens[movesToGoIndex + 1], "movestogo"));
       }
@@ -645,9 +651,9 @@ public class UciEngine {
 
   /**
    * Returns the milliseconds a search under a game clock plans to spend on this move: an even share
-   * of the remaining time over the moves left to play, plus three quarters of the increment. The
-   * result never exceeds the remaining time less the move overhead, and is at least one
-   * millisecond even when the clock is empty or negative.
+   * of the remaining time over the moves left to play, plus {@link #CLOCK_INCREMENT_SHARE} of the
+   * increment, each rounded toward zero. The result never exceeds the remaining time less the move
+   * overhead, and is at least one millisecond even when the clock is empty or negative.
    *
    * @param remainingMillis The milliseconds left on the clock of the side to move.
    * @param incrementMillis The milliseconds added to that clock after each move.
@@ -656,25 +662,26 @@ public class UciEngine {
    * @return The time limit for this move in milliseconds.
    */
   private static long clockAllocation(final long remainingMillis, final long incrementMillis,
-                                      final int movesToGo, final long overheadMillis) {
-    final long share = remainingMillis / movesToGo + incrementMillis * 3 / 4;
+                                      final double movesToGo, final long overheadMillis) {
+    final long share = (long) (remainingMillis / movesToGo)
+            + (long) (incrementMillis * CLOCK_INCREMENT_SHARE);
     return Math.max(1, Math.min(share, remainingMillis - overheadMillis));
   }
 
   /**
    * Returns the most milliseconds a search under a game clock may spend on this move:
-   * {@link #CLOCK_MAXIMUM_FACTOR} times its allocation. The result never exceeds the remaining
-   * time less the move overhead, and is at least one millisecond.
+   * {@link #CLOCK_MAXIMUM_FACTOR} times its allocation, rounded toward zero. The result never
+   * exceeds the remaining time less the move overhead, and is at least one millisecond.
    *
    * @param remainingMillis The milliseconds left on the clock of the side to move.
-   * @param allocationMillis The milliseconds {@link #clockAllocation(long, long, int, long)} gave
-   *                         the move.
+   * @param allocationMillis The milliseconds {@link #clockAllocation(long, long, double, long)}
+   *                         gave the move.
    * @param overheadMillis The milliseconds of the remaining clock the search never plans to spend.
    * @return The time limit at which the search is stopped, in milliseconds.
    */
   private static long clockMaximum(final long remainingMillis, final long allocationMillis,
                                    final long overheadMillis) {
-    return Math.max(1, Math.min(allocationMillis * CLOCK_MAXIMUM_FACTOR,
+    return Math.max(1, Math.min((long) (allocationMillis * CLOCK_MAXIMUM_FACTOR),
             remainingMillis - overheadMillis));
   }
 

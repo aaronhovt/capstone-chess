@@ -296,13 +296,19 @@ public class AlphaBeta {
    * in a row that returned the same best move as the iteration before them. The last factor holds
    * for any longer run.
    */
-  private static final double[] SOFT_TIME_SCALES = {1.5, 1.2, 1.0, 0.85, 0.75};
+  private static final double[] SOFT_TIME_SCALES = {
+          1.5,
+          Tunable.doubleValue("SOFT_TIME_SCALE_1", 1.2),
+          Tunable.doubleValue("SOFT_TIME_SCALE_2", 1.0),
+          Tunable.doubleValue("SOFT_TIME_SCALE_3", 0.85),
+          Tunable.doubleValue("SOFT_TIME_SCALE_4", 0.75)
+  };
 
   /**
    * The value the share of root nodes spent on the best move is subtracted from to give the factor
    * a soft time limit is multiplied by, before {@link #NODE_SHARE_FACTOR}.
    */
-  private static final double NODE_SHARE_BASE = 1.5;
+  private static final double NODE_SHARE_BASE = Tunable.doubleValue("NODE_SHARE_BASE", 1.5);
 
   /** The multiplier of the soft time limit factor computed from the best move's share of nodes. */
   private static final double NODE_SHARE_FACTOR = 1.0;
