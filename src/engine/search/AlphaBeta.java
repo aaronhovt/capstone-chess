@@ -223,8 +223,8 @@ public class AlphaBeta {
     int rootDepth;
 
     /**
-     * The nodes searched under each root move since the table was last cleared, indexed by the
-     * move's {@link MoveCode#tableCode table code}. Only the main search clears it, at its start.
+     * The nodes searched under each root move since the table was last cleared, indexed by
+     * {@link #rootMoveSlot}. Only the main search clears it, at its start.
      */
     final long[] rootMoveNodes = new long[ROOT_MOVE_SLOTS];
 
@@ -314,7 +314,7 @@ public class AlphaBeta {
   private static final double SINGLE_MOVE_SOFT_SCALE = 0.1;
 
   /** The number of distinct move table codes, the size of a root move node table. */
-  private static final int ROOT_MOVE_SLOTS = 1 << 15;
+  private static final int ROOT_MOVE_SLOTS = 1 << 16;
 
   /** The number of plies the per ply arrays of a search thread hold. */
   private static final int MAX_SEARCH_DEPTH = 100;
@@ -831,7 +831,7 @@ public class AlphaBeta {
 
         if (softLimited) {
           final double bestMoveShare =
-                  (double) mainState.rootMoveNodes[MoveCode.tableCode(bestMove)] /
+                  (double) mainState.rootMoveNodes[rootMoveSlot(bestMove)] /
                   Math.max(1, mainState.rootNodes);
           final double scale = singleMove ? SINGLE_MOVE_SOFT_SCALE :
                   SOFT_TIME_SCALES[Math.min(stableIterations, SOFT_TIME_SCALES.length - 1)] *
@@ -1411,7 +1411,7 @@ public class AlphaBeta {
         board.unmakeMove(move);
       }
       final long moveNodes = state.stats.nodes - nodesBefore;
-      state.rootMoveNodes[MoveCode.tableCode(move)] += moveNodes;
+      state.rootMoveNodes[rootMoveSlot(move)] += moveNodes;
       state.rootNodes += moveNodes;
       firstMove = false;
 
@@ -1448,6 +1448,17 @@ public class AlphaBeta {
    *                           window carries no more of the line than itself.
    */
   private record RootResult(int move, int score, int[] principalVariation) {
+  }
+
+  /**
+   * Returns the slot of a root move's node count: its transposition table code read as an unsigned
+   * number, below {@link #ROOT_MOVE_SLOTS}.
+   *
+   * @param move The packed root move.
+   * @return The slot.
+   */
+  private static int rootMoveSlot(final int move) {
+    return MoveCode.tableCode(move) & 0xFFFF;
   }
 
   /**

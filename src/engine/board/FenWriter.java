@@ -8,7 +8,9 @@ import engine.piece.Piece;
  * It writes all six fields: piece placement, side to move, castling rights,
  * en passant target, halfmove clock, and fullmove number.
  * <p>
- * A castling right is written when {@link ZobristHashing#canCastle} reports it held. The en passant
+ * A castling right is written when {@link ZobristHashing#canCastle} reports it held, in the form
+ * {@link FenParser} reads: K, Q, k or q for a rook in its corner, as in standard chess, and the
+ * rook's file letter otherwise, as Chess960 needs. The en passant
  * target is written whenever the board holds an en passant pawn, which is after every pawn double
  * step whether or not a capture is available. The fullmove number is derived from the board's ply
  * count.
@@ -89,21 +91,22 @@ public class FenWriter {
    * Writes the castling rights field.
    *
    * @param board The board to describe.
-   * @return The rights held, in the order KQkq, or "-" if neither side holds any.
+   * @return The rights held, White's before Black's and the king side before the queen side, each
+   *         as K or Q for a rook on the h-file or the a-file and as the rook's file letter
+   *         otherwise, upper case for White and lower case for Black, or "-" if neither side
+   *         holds any.
    */
   private static String castlingRightsOf(final Board board) {
     final StringBuilder rights = new StringBuilder();
-    if (ZobristHashing.canCastle(board, true, true)) {
-      rights.append('K');
-    }
-    if (ZobristHashing.canCastle(board, true, false)) {
-      rights.append('Q');
-    }
-    if (ZobristHashing.canCastle(board, false, true)) {
-      rights.append('k');
-    }
-    if (ZobristHashing.canCastle(board, false, false)) {
-      rights.append('q');
+    for (int right = 0; right < 4; right++) {
+      final boolean white = right < 2;
+      final boolean kingSide = right % 2 == 0;
+      if (ZobristHashing.canCastle(board, white, kingSide)) {
+        final int file = board.castlingRookSquare(white, kingSide) % NUM_FILES;
+        final char letter = file == (kingSide ? NUM_FILES - 1 : 0) ? (kingSide ? 'k' : 'q') :
+                (char) ('a' + file);
+        rights.append(white ? Character.toUpperCase(letter) : letter);
+      }
     }
     return rights.isEmpty() ? "-" : rights.toString();
   }

@@ -8,10 +8,9 @@ import engine.Alliance;
  * castling flag. A king's move count is always zero.
  * <p>
  * The castling flags are not castling rights. Move generation lets a king castle only while it
- * has not castled and at least one of its two flags is set, and then on either side of the board
- * where the king stands unmoved on its starting square, the rook on that side's corner square has
- * not moved, the squares between them are empty, and the king does not stand in, pass through or
- * arrive in check.
+ * has not castled and at least one of its two flags is set, and then, under the Chess960 rules, on
+ * either side of the board where the king has not moved and that side's castling rook, as
+ * {@link engine.board.Board#castlingRookSquare} gives its square, has not moved either.
  *
  * @author Aaron Ho
  */

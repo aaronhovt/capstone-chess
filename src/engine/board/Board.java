@@ -32,6 +32,11 @@ import java.util.List;
  * be reversed in the opposite order to the one they were applied in. A board is not safe for use
  * by more than one thread.
  * <p>
+ * Castling follows the Chess960 rules, of which standard chess is the case with the king on the
+ * e-file and the rooks in the corners. When a board is built, each side's castling rook on each
+ * side of the king is fixed as the outermost unmoved rook of that side on its back rank, provided
+ * the king has not moved and stands on that rank, as {@link #castlingRookSquare} returns it.
+ * <p>
  * The board also keeps the accumulators of the evaluation {@link Network}, one pair for each move
  * applied and not yet unmade. A move records what it changed, and the accumulators are brought
  * up to date from the pieces each move moved when {@link #evaluateNetwork()} or
@@ -46,6 +51,16 @@ public final class Board {
 
   /** The pieces on the board, indexed by square, with a {@code null} entry for an empty square. */
   private final Piece[] boardConfig;
+
+  /**
+   * The square of the rook of each castling right, fixed when the board is built, or -1 where
+   * there is none, indexed as the Zobrist castling rights are: White king side, White queen side,
+   * Black king side, Black queen side. A copy shares the array, which is never written.
+   */
+  private final int[] castlingRookSquares;
+
+  /** The file a king castling on the king side arrives on (g). */
+  private static final int KING_SIDE_CASTLE_FILE = 6;
 
   /**
    * The white pieces on the board in ascending square order, as of the last time
@@ -335,6 +350,11 @@ public final class Board {
       }
     }
     establishKings();
+    this.castlingRookSquares = new int[] {
+            outermostUnmovedRook(this.whiteKing, true),
+            outermostUnmovedRook(this.whiteKing, false),
+            outermostUnmovedRook(this.blackKing, true),
+            outermostUnmovedRook(this.blackKing, false)};
     this.enPassantPawn = enPassantPawn;
     refreshPlayers(sideToMove);
     this.transitionMove = Move.nullMove();
@@ -374,6 +394,7 @@ public final class Board {
    */
   private Board(final Board source) {
     this.boardConfig = source.boardConfig.clone();
+    this.castlingRookSquares = source.castlingRookSquares;
     this.pieceBitboards = source.pieceBitboards.clone();
     this.whiteOccupancy = source.whiteOccupancy;
     this.blackOccupancy = source.blackOccupancy;
@@ -389,6 +410,50 @@ public final class Board {
     this.positionHistorySize = source.positionHistorySize;
     refreshPlayers(source.currentPlayer.getAlliance());
     startNetworkAccumulators();
+  }
+
+  /**
+   * Returns the square of the outermost rook of the given king's side that stands unmoved on that
+   * side's back rank on the given side of the king, read from this board's pieces.
+   *
+   * @param king The king, or {@code null}.
+   * @param kingSide {@code true} for the side of the h-file, {@code false} for that of the a-file.
+   * @return The rook's square, or -1 if there is no such rook, or the king is missing, has moved,
+   *         or does not stand on its back rank.
+   */
+  private int outermostUnmovedRook(final King king, final boolean kingSide) {
+    if (king == null || !king.isFirstMove()) {
+      return -1;
+    }
+    final Alliance side = king.getPieceAllegiance();
+    final int kingSquare = king.getPiecePosition();
+    final int backRank = side.isWhite() ? BoardUtils.NUM_TILES - BoardUtils.NUM_TILES_PER_ROW : 0;
+    if (kingSquare < backRank || kingSquare >= backRank + BoardUtils.NUM_TILES_PER_ROW) {
+      return -1;
+    }
+    final int step = kingSide ? -1 : 1;
+    for (int square = kingSide ? backRank + BoardUtils.NUM_TILES_PER_ROW - 1 : backRank;
+         square != kingSquare; square += step) {
+      final Piece piece = this.boardConfig[square];
+      if (piece != null && piece.getPieceType() == Piece.PieceType.ROOK &&
+              piece.getPieceAllegiance() == side && piece.isFirstMove()) {
+        return square;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Returns the square of the rook a castling right belongs to, as fixed when the board was built.
+   * The right is held only while that rook and its king have not moved, as
+   * {@link ZobristHashing#canCastle} reports.
+   *
+   * @param white {@code true} for White's right, {@code false} for Black's.
+   * @param kingSide {@code true} for the king side right, {@code false} for the queen side right.
+   * @return The rook's square, or -1 if the board was built without that right.
+   */
+  public int castlingRookSquare(final boolean white, final boolean kingSide) {
+    return this.castlingRookSquares[(white ? 0 : 2) + (kingSide ? 0 : 1)];
   }
 
   /**
@@ -844,7 +909,7 @@ public final class Board {
     this.priorHalfMoveClocks[depth] = this.halfMoveClock;
     this.priorMovedPieces[depth] = moved;
     if (MoveCode.isCastle(move)) {
-      this.priorCastleRooks[depth] = this.boardConfig[castleRookOrigin(origin, destination)];
+      this.priorCastleRooks[depth] = this.boardConfig[castleRookOrigin(destination)];
       this.capturedPieces[depth] = null;
       this.halfMoveClock++;
     } else {
@@ -921,7 +986,7 @@ public final class Board {
             destination : this.currentPlayer.getPlayerKing().getPiecePosition();
     final Piece captured = MoveCode.isCastle(move) ? null : this.boardConfig[captureSquare(move)];
     final Piece castleRook = MoveCode.isCastle(move) ?
-            this.boardConfig[castleRookOrigin(origin, destination)] : null;
+            this.boardConfig[castleRookOrigin(destination)] : null;
     movePieces(move, moved, captured);
     try {
       return !AttackDetector.isSquareAttacked(kingSquare, opponentAlliance, this);
@@ -933,7 +998,8 @@ public final class Board {
   /**
    * Moves the pieces for the given packed move: removes the moved piece and any captured piece,
    * places the moved piece, or the promotion piece, on its destination, and moves the rook of a
-   * castling move.
+   * castling move. A castling move lifts both king and rook before placing either, so the two may
+   * land on each other's squares or stay where they stand.
    *
    * @param move The move.
    * @param moved The piece on the move's origin square.
@@ -945,10 +1011,10 @@ public final class Board {
     final Alliance mover = moved.getPieceAllegiance();
     removePiece(origin);
     if (MoveCode.isCastle(move)) {
-      removePiece(castleRookOrigin(origin, destination));
+      removePiece(castleRookOrigin(destination));
       placePiece(Piece.moved(Piece.PieceType.KING, mover, destination, true));
-      placePiece(Piece.moved(Piece.PieceType.ROOK, mover,
-              castleRookDestination(origin, destination), false));
+      placePiece(Piece.moved(Piece.PieceType.ROOK, mover, castleRookDestination(destination),
+              false));
       return;
     }
     if (captured != null) {
@@ -969,11 +1035,10 @@ public final class Board {
    */
   private void restorePieces(final int move, final Piece moved, final Piece captured,
                              final Piece castleRook) {
-    final int origin = MoveCode.origin(move);
     final int destination = MoveCode.destination(move);
     removePiece(destination);
     if (MoveCode.isCastle(move)) {
-      removePiece(castleRookDestination(origin, destination));
+      removePiece(castleRookDestination(destination));
       placePiece(moved);
       placePiece(castleRook);
       return;
@@ -997,25 +1062,29 @@ public final class Board {
   }
 
   /**
-   * Returns the square the rook of a castling move leaves.
+   * Returns the square the rook of a castling move leaves: the rook of the castling right of the
+   * side and wing the king's destination belongs to.
    *
-   * @param kingOrigin The king's origin.
-   * @param kingDestination The king's destination.
+   * @param kingDestination The king's destination, on the g-file or the c-file of its back rank.
    * @return The rook's origin.
    */
-  private static int castleRookOrigin(final int kingOrigin, final int kingDestination) {
-    return kingDestination > kingOrigin ? kingOrigin + 3 : kingOrigin - 4;
+  int castleRookOrigin(final int kingDestination) {
+    final boolean white =
+            kingDestination >= BoardUtils.NUM_TILES - BoardUtils.NUM_TILES_PER_ROW;
+    return castlingRookSquare(white,
+            kingDestination % BoardUtils.NUM_TILES_PER_ROW == KING_SIDE_CASTLE_FILE);
   }
 
   /**
-   * Returns the square the rook of a castling move arrives on.
+   * Returns the square the rook of a castling move arrives on: the f-file beside a king arriving on
+   * the g-file, and the d-file beside one arriving on the c-file.
    *
-   * @param kingOrigin The king's origin.
-   * @param kingDestination The king's destination.
+   * @param kingDestination The king's destination, on the g-file or the c-file of its back rank.
    * @return The rook's destination.
    */
-  private static int castleRookDestination(final int kingOrigin, final int kingDestination) {
-    return kingDestination > kingOrigin ? kingOrigin + 1 : kingOrigin - 1;
+  static int castleRookDestination(final int kingDestination) {
+    return kingDestination % BoardUtils.NUM_TILES_PER_ROW == KING_SIDE_CASTLE_FILE ?
+            kingDestination - 1 : kingDestination + 1;
   }
 
   /**
@@ -1033,9 +1102,9 @@ public final class Board {
     long hash = this.zobristHash;
 
     if (MoveCode.isCastle(move)) {
-      final int rookOrigin = castleRookOrigin(origin, destination);
+      final int rookOrigin = castleRookOrigin(destination);
       hash = ZobristHashing.updateHashCastle(hash, moved, this.boardConfig[rookOrigin], origin,
-              destination, rookOrigin, castleRookDestination(origin, destination));
+              destination, rookOrigin, castleRookDestination(destination));
       hash = ZobristHashing.updateHashSideToMove(hash);
       if (this.enPassantPawn != null) {
         hash = ZobristHashing.updateHashEnPassant(hash, this.enPassantPawn.getPiecePosition() % 8);
@@ -1085,29 +1154,22 @@ public final class Board {
   }
 
   /**
-   * Removes from the given hash the castling right a rook on the given home square stands for,
-   * if the board still holds that right.
+   * Removes from the given hash the castling right a rook on the given square stands for, if the
+   * square is that right's {@link #castlingRookSquare} and the board still holds the right.
    *
    * @param hash The hash.
    * @param white Whether the rook is white.
-   * @param rookSquare The rook's square, which only clears a right when it is a home square.
+   * @param rookSquare The rook's square.
    * @return The hash without that right.
    */
   private long clearRookCastlingRight(final long hash, final boolean white, final int rookSquare) {
-    if (white) {
-      if (rookSquare == 56 && ZobristHashing.canCastle(this, true, false)) {
-        return ZobristHashing.updateHashCastlingRight(hash, 1);
-      }
-      if (rookSquare == 63 && ZobristHashing.canCastle(this, true, true)) {
-        return ZobristHashing.updateHashCastlingRight(hash, 0);
-      }
-    } else {
-      if (rookSquare == 0 && ZobristHashing.canCastle(this, false, false)) {
-        return ZobristHashing.updateHashCastlingRight(hash, 3);
-      }
-      if (rookSquare == 7 && ZobristHashing.canCastle(this, false, true)) {
-        return ZobristHashing.updateHashCastlingRight(hash, 2);
-      }
+    if (rookSquare == castlingRookSquare(white, true) &&
+            ZobristHashing.canCastle(this, white, true)) {
+      return ZobristHashing.updateHashCastlingRight(hash, white ? 0 : 2);
+    }
+    if (rookSquare == castlingRookSquare(white, false) &&
+            ZobristHashing.canCastle(this, white, false)) {
+      return ZobristHashing.updateHashCastlingRight(hash, white ? 1 : 3);
     }
     return hash;
   }
@@ -1325,9 +1387,9 @@ public final class Board {
         final int rookType = Piece.PieceType.ROOK.ordinal();
         NETWORK.castle(source, target, removed,
                 Network.featureIndex(perspectiveWhite, white, rookType,
-                        castleRookOrigin(origin, destination), key), added,
+                        castleRookOrigin(destination), key), added,
                 Network.featureIndex(perspectiveWhite, white, rookType,
-                        castleRookDestination(origin, destination), key));
+                        castleRookDestination(destination), key));
       } else if (captured != null) {
         NETWORK.capture(source, target, removed,
                 Network.featureIndex(perspectiveWhite, !white, captured.getPieceType().ordinal(),

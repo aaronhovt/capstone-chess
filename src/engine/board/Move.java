@@ -307,7 +307,7 @@ public final class Move {
     final int destination = getDestinationCoordinate();
     final String target = BoardUtils.squareName(destination);
     if (isCastlingMove()) {
-      return destination > origin ? "O-O" : "O-O-O";
+      return destination % BoardUtils.NUM_TILES_PER_ROW == 6 ? "O-O" : "O-O-O";
     }
     if (this.promotionPiece != null) {
       return BoardUtils.squareName(origin) + "-" + target + "=" +

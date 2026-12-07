@@ -322,7 +322,7 @@ public final class TranspositionTable {
    * @return The move's origin square.
    */
   static int originOf(final short moveCode) {
-    return moveCode >>> 9;
+    return (moveCode >>> 9) & 63;
   }
 
   /**

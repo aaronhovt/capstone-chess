@@ -5,9 +5,11 @@ import engine.piece.Piece;
 /**
  * Packs a move into an int and reads it back. Bits 0 to 2 hold the promotion piece type's ordinal
  * plus one, or zero for no promotion; bits 3 to 8 the destination square; bits 9 to 14 the origin
- * square; and bits 16 to 19 the flags {@link #CAPTURE}, {@link #EN_PASSANT}, {@link #CASTLE} and
- * {@link #PAWN_JUMP}. The low sixteen bits are the move's transposition table code, so two moves
- * of a position have the same low sixteen bits exactly when they are equal as {@link Move}s.
+ * square; bit 15 the flag {@link #CASTLE}; and bits 16, 17 and 19 the flags {@link #CAPTURE},
+ * {@link #EN_PASSANT} and {@link #PAWN_JUMP}. The low sixteen bits are the move's transposition
+ * table code, so two moves of a position have the same low sixteen bits exactly when they are
+ * equal as {@link Move}s, even where a Chess960 castling move and a plain king move join the same
+ * two squares. A castling move's code is negative as a {@code short}.
  *
  * @author Aaron Ho
  */
@@ -19,8 +21,12 @@ public final class MoveCode {
   /** The flag of an en passant capture. */
   public static final int EN_PASSANT = 1 << 17;
 
-  /** The flag of a castling move, whose origin and destination are the king's. */
-  public static final int CASTLE = 1 << 18;
+  /**
+   * The flag of a castling move, whose origin and destination are the king's. The destination is
+   * on the g-file for a king side castle and the c-file for a queen side castle, and may be the
+   * origin itself in Chess960.
+   */
+  public static final int CASTLE = 1 << 15;
 
   /** The flag of a pawn's two-square advance. */
   public static final int PAWN_JUMP = 1 << 19;

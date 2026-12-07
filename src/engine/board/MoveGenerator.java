@@ -22,6 +22,24 @@ public final class MoveGenerator {
   /** The least length of an array that can hold every move {@link #generate} writes. */
   public static final int MAX_MOVES = 256;
 
+  /** The first square of White's back rank (a1). */
+  private static final int WHITE_BACK_RANK = 56;
+
+  /** The first square of Black's back rank (a8). */
+  private static final int BLACK_BACK_RANK = 0;
+
+  /** The file a king castling on the king side arrives on (g). */
+  private static final int KING_SIDE_KING_FILE = 6;
+
+  /** The file a king castling on the queen side arrives on (c). */
+  private static final int QUEEN_SIDE_KING_FILE = 2;
+
+  /** The file a rook castling on the king side arrives on (f). */
+  private static final int KING_SIDE_ROOK_FILE = 5;
+
+  /** The file a rook castling on the queen side arrives on (d). */
+  private static final int QUEEN_SIDE_ROOK_FILE = 3;
+
   /** The rank and file steps of the knight, in the order the knight generates them. */
   private static final int[][] KNIGHT_STEPS = {
           { -2, -1 }, { -2, 1 }, { -1, -2 }, { -1, 2 }, { 1, -2 }, { 1, 2 }, { 2, -1 }, { 2, 1 }
@@ -366,11 +384,14 @@ public final class MoveGenerator {
   }
 
   /**
-   * Appends the given side's castling moves, king side first, under these conditions: the king
-   * has not castled, has either castling flag set, is not in check, has not moved and stands on
-   * its home square, and for each side of the board the squares between king and rook are empty,
-   * the piece on the rook's home square is an unmoved rook, and the two squares the king crosses
-   * and arrives on are not attacked.
+   * Appends the given side's castling moves, king side first, under the Chess960 rules, of which
+   * standard chess is a case: the king has not castled, has either castling flag set, has not moved
+   * and is not in check, and for each side of the board the piece on that side's
+   * {@link Board#castlingRookSquare castling rook square} is an unmoved rook, every square from
+   * the leftmost to the rightmost of the king's and the rook's origins and destinations is empty
+   * but for the king and that rook, and no square the king crosses or arrives on is attacked. The
+   * king arrives on the g-file or the c-file, which may be the square it stands on. Whether the
+   * king is attacked once the rook has moved is left to the legality test.
    *
    * @param board The board to generate on.
    * @param side The side whose castling moves are appended.
@@ -386,24 +407,54 @@ public final class MoveGenerator {
       return count;
     }
     final Alliance opponent = side.isWhite() ? Alliance.BLACK : Alliance.WHITE;
-    final int home = side.isWhite() ? 60 : 4;
-    if (AttackDetector.isSquareAttacked(king.getPiecePosition(), opponent, board) ||
-            !king.isFirstMove() || king.getPiecePosition() != home) {
+    final int kingSquare = king.getPiecePosition();
+    if (!king.isFirstMove() ||
+            AttackDetector.isSquareAttacked(kingSquare, opponent, board)) {
       return count;
     }
-    if (board.getPiece(home + 1) == null && board.getPiece(home + 2) == null &&
-            isUnmovedRook(board.getPiece(home + 3)) &&
-            !AttackDetector.isSquareAttacked(home + 1, opponent, board) &&
-            !AttackDetector.isSquareAttacked(home + 2, opponent, board)) {
-      moves[count++] = MoveCode.of(home, home + 2, null, MoveCode.CASTLE);
-    }
-    if (board.getPiece(home - 1) == null && board.getPiece(home - 2) == null &&
-            board.getPiece(home - 3) == null && isUnmovedRook(board.getPiece(home - 4)) &&
-            !AttackDetector.isSquareAttacked(home - 2, opponent, board) &&
-            !AttackDetector.isSquareAttacked(home - 1, opponent, board)) {
-      moves[count++] = MoveCode.of(home, home - 2, null, MoveCode.CASTLE);
+    final int backRank = side.isWhite() ? WHITE_BACK_RANK : BLACK_BACK_RANK;
+    for (int wing = 0; wing < 2; wing++) {
+      final boolean kingSide = wing == 0;
+      final int rookSquare = board.castlingRookSquare(side.isWhite(), kingSide);
+      if (rookSquare < 0 || !isUnmovedRook(board.getPiece(rookSquare))) {
+        continue;
+      }
+      final int kingTarget = backRank + (kingSide ? KING_SIDE_KING_FILE : QUEEN_SIDE_KING_FILE);
+      final int rookTarget = backRank + (kingSide ? KING_SIDE_ROOK_FILE : QUEEN_SIDE_ROOK_FILE);
+      final int low = Math.min(Math.min(kingSquare, kingTarget), Math.min(rookSquare, rookTarget));
+      final int high = Math.max(Math.max(kingSquare, kingTarget), Math.max(rookSquare, rookTarget));
+      final long span = (-1L >>> (63 - high)) & (-1L << low);
+      if ((board.getOccupancy() & span & ~(1L << kingSquare) & ~(1L << rookSquare)) != 0) {
+        continue;
+      }
+      if (crossesAttackedSquare(board, kingSquare, kingTarget, opponent)) {
+        continue;
+      }
+      moves[count++] = MoveCode.of(kingSquare, kingTarget, null, MoveCode.CASTLE);
     }
     return count;
+  }
+
+  /**
+   * Returns whether any square a castling king crosses or arrives on, from beside its square to
+   * its destination, is attacked by the given side. A king that does not move crosses no square.
+   *
+   * @param board The board to test on.
+   * @param kingSquare The square the king stands on.
+   * @param kingTarget The square the king arrives on.
+   * @param opponent The side whose attacks are tested.
+   * @return {@code true} if one of those squares is attacked.
+   */
+  private static boolean crossesAttackedSquare(final Board board, final int kingSquare,
+                                               final int kingTarget, final Alliance opponent) {
+    final int step = kingTarget > kingSquare ? 1 : -1;
+    for (int square = kingSquare; square != kingTarget; ) {
+      square += step;
+      if (AttackDetector.isSquareAttacked(square, opponent, board)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
