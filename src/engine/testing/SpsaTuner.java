@@ -20,8 +20,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Tunes the search constants that {@link Tunable} reads, by simultaneous
- * perturbation stochastic approximation over self-play games.
+ * Tunes the constants that {@link Tunable} reads, by simultaneous perturbation stochastic
+ * approximation over self-play games.
+ * <p>
+ * Each search is held to a node limit, unless a time control is given, in which case every game
+ * is played on that clock instead.
  * <p>
  * Each iteration perturbs every parameter at once, up or down by its perturbation size, plays one
  * pair of games between an engine holding the values raised by the perturbation and an engine
@@ -50,9 +53,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Pairs being played when a run is stopped are not counted, and their iterations are played again
  * when it resumes.
  * <p>
- * Usage: {@code SpsaTuner --params path --iterations n [--engine command] [--nodes n]
- * [--concurrency n] [--hash megabytes] [--book path] [--seed n] [--state path] [--logs directory]
- * [--timeout seconds] [--report-interval n]}
+ * Usage: {@code SpsaTuner --params path --iterations n [--engine command]
+ * [--nodes n | --tc base+inc] [--concurrency n] [--hash megabytes] [--book path] [--seed n]
+ * [--state path] [--logs directory] [--timeout seconds] [--report-interval n]}
  *
  * @author Aaron Ho
  */
@@ -183,7 +186,7 @@ public final class SpsaTuner {
    * @param parametersPath The parameter file.
    * @param iterations The number of iterations in the run.
    * @param engineCommand The command line starting an engine.
-   * @param nodes The node limit of each search.
+   * @param nodes The node limit of each search, unused when the games are played on a clock.
    * @param concurrency The number of iterations played at once.
    * @param seed The seed of the opening shuffle and the perturbations.
    * @param statePath The state file.
@@ -219,9 +222,11 @@ public final class SpsaTuner {
       return;
     }
 
-    System.out.printf("SPSA: %d parameters, %d iterations from %d, %d nodes per move, %d at once%n",
-            parameters.size(), run.iterations(), tuning.completed(), run.nodes(),
-            run.concurrency());
+    final MatchSettings.TimeControl clock = run.match().timeControl();
+    final String effort = clock == null ? run.nodes() + " nodes per move" :
+            "a clock of " + clock.description();
+    System.out.printf("SPSA: %d parameters, %d iterations from %d, %s, %d at once%n",
+            parameters.size(), run.iterations(), tuning.completed(), effort, run.concurrency());
     System.out.println("  " + tuning.valuesText());
     final List<String> command = EngineProcess.tokenize(run.engineCommand());
     final AtomicInteger next = new AtomicInteger(tuning.completed());
@@ -265,7 +270,8 @@ public final class SpsaTuner {
                                 final AtomicInteger next, final Tuning tuning, final long start) {
     final Path logDirectory = Path.of(run.match().logDirectory());
     final long timeoutMillis = run.match().timeoutSeconds() * 1_000L;
-    final EngineProcess.Limit limit = EngineProcess.Limit.ofNodes(run.nodes());
+    final EngineProcess.Limit limit = run.match().timeControl() == null ?
+            EngineProcess.Limit.ofNodes(run.nodes()) : null;
     while (tuning.failure() == null) {
       final int iteration = next.getAndIncrement();
       if (iteration >= run.iterations()) {
@@ -339,7 +345,7 @@ public final class SpsaTuner {
    * @param opening The opening both games start from.
    * @param plusEngine The engine holding the raised values.
    * @param minusEngine The engine holding the lowered values.
-   * @param limit What stops each search.
+   * @param limit What stops each search, or {@code null} when the games are played on a clock.
    * @return The games won by the engine holding the raised values and by the engine holding the
    *         lowered values, in that order, or {@code null} if a game failed.
    */
@@ -411,14 +417,17 @@ public final class SpsaTuner {
    * @param args The command line arguments.
    * @return The settings.
    * @throws IllegalArgumentException If an argument is unrecognised or has no value, if a number
-   *                                  cannot be read, or if the parameter file or the number of
-   *                                  iterations is missing.
+   *                                  or the time control cannot be read, if both a node limit and
+   *                                  a time control are given, or if the parameter file or the
+   *                                  number of iterations is missing.
    */
   private static Run readRun(final String[] args) {
     Path parametersPath = null;
     int iterations = 0;
     String engineCommand = DEFAULT_ENGINE;
     long nodes = DEFAULT_NODES;
+    boolean nodesGiven = false;
+    String timeControl = null;
     int concurrency = DEFAULT_CONCURRENCY;
     int tableSizeMB = DEFAULT_TABLE_SIZE_MB;
     String bookPath = OpeningBook.DEFAULT_BOOK_PATH;
@@ -437,7 +446,11 @@ public final class SpsaTuner {
           case "--params" -> parametersPath = Path.of(value);
           case "--iterations" -> iterations = Integer.parseInt(value);
           case "--engine" -> engineCommand = value;
-          case "--nodes" -> nodes = Long.parseLong(value);
+          case "--nodes" -> {
+            nodes = Long.parseLong(value);
+            nodesGiven = true;
+          }
+          case "--tc" -> timeControl = value;
           case "--concurrency" -> concurrency = Integer.parseInt(value);
           case "--hash" -> tableSizeMB = Integer.parseInt(value);
           case "--book" -> bookPath = value;
@@ -462,10 +475,17 @@ public final class SpsaTuner {
       throw new IllegalArgumentException(
               "--concurrency, --nodes and --report-interval must be at least one");
     }
-    final MatchSettings match = MatchSettings.read(new String[] {
+    final List<String> matchArguments = new ArrayList<>(List.of(
         "--engine-a", engineCommand, "--engine-b", engineCommand,
-        "--nodes", Long.toString(nodes), "--hash", Integer.toString(tableSizeMB),
-        "--book", bookPath, "--logs", logDirectory, "--timeout", Long.toString(timeoutSeconds)});
+        "--hash", Integer.toString(tableSizeMB),
+        "--book", bookPath, "--logs", logDirectory, "--timeout", Long.toString(timeoutSeconds)));
+    if (nodesGiven || timeControl == null) {
+      matchArguments.addAll(List.of("--nodes", Long.toString(nodes)));
+    }
+    if (timeControl != null) {
+      matchArguments.addAll(List.of("--tc", timeControl));
+    }
+    final MatchSettings match = MatchSettings.read(matchArguments.toArray(new String[0]));
     return new Run(parametersPath, iterations, engineCommand, nodes, concurrency, seed, statePath,
             reportInterval, match);
   }
@@ -548,6 +568,8 @@ public final class SpsaTuner {
     System.out.println("                        (default: " + DEFAULT_ENGINE + ")");
     System.out.println("  --nodes <n>           the node limit of each search (default " +
             DEFAULT_NODES + ")");
+    System.out.println("  --tc <base+inc>       a game clock in seconds, such as 10+0.1, in place");
+    System.out.println("                        of --nodes");
     System.out.println("  --concurrency <n>     the iterations played at once (default " +
             DEFAULT_CONCURRENCY + ")");
     System.out.println("  --hash <megabytes>    each engine's table size (default " +
