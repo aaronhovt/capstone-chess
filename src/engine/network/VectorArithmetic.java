@@ -123,15 +123,16 @@ final class VectorArithmetic {
    * Returns the sum over an accumulator pair of each value clipped to [0, ceiling], squared, and
    * multiplied by its output weight.
    * <p>
-   * Products are summed in int lanes and added to a long total after every
-   * {@code productsPerLane} steps, so the caller must choose it so that that many products of
-   * the largest magnitude fit in an int.
+   * Each clipped value is squared in a short lane, so the ceiling must be at most 255 for its
+   * square to fit in 16 unsigned bits. Products are summed in int lanes and added to a long total
+   * after every {@code productsPerLane} steps, so the caller must choose it so that that many
+   * products of the largest magnitude fit in an int.
    *
    * @param mover The side to move's accumulator.
    * @param other The other side's accumulator, as long as the first.
    * @param moverWeights The output weights of the side to move's accumulator.
    * @param otherWeights The output weights of the other side's accumulator.
-   * @param ceiling The clip ceiling.
+   * @param ceiling The clip ceiling, from 0 to 255.
    * @param productsPerLane The number of steps whose products an int lane may hold, at least 1.
    * @return The sum.
    */
@@ -148,7 +149,7 @@ final class VectorArithmetic {
    *
    * @param accumulator The accumulator.
    * @param weights The accumulator's output weights.
-   * @param ceiling The clip ceiling.
+   * @param ceiling The clip ceiling, from 0 to 255.
    * @param productsPerLane The number of steps whose products an int lane may hold, at least 1.
    * @return The sum.
    */
@@ -163,14 +164,16 @@ final class VectorArithmetic {
       IntVector low = IntVector.zero(INTS);
       IntVector high = IntVector.zero(INTS);
       for (int i = start; i < end; i += LANES) {
-        final IntVector lowValues = (IntVector) ShortVector.fromArray(HALF_SHORTS, accumulator, i)
-                .max(zero).min(top).convertShape(VectorOperators.S2I, INTS, 0);
-        final IntVector highValues = (IntVector) ShortVector
-                .fromArray(HALF_SHORTS, accumulator, i + HALF)
-                .max(zero).min(top).convertShape(VectorOperators.S2I, INTS, 0);
-        low = low.add(lowValues.mul(lowValues).mul(IntVector.fromArray(INTS, weights, i)));
-        high = high.add(highValues.mul(highValues)
-                .mul(IntVector.fromArray(INTS, weights, i + HALF)));
+        final ShortVector lowValues = ShortVector.fromArray(HALF_SHORTS, accumulator, i)
+                .max(zero).min(top);
+        final ShortVector highValues = ShortVector.fromArray(HALF_SHORTS, accumulator, i + HALF)
+                .max(zero).min(top);
+        final IntVector lowSquares = ((IntVector) lowValues.mul(lowValues)
+                .convertShape(VectorOperators.S2I, INTS, 0)).and(0xFFFF);
+        final IntVector highSquares = ((IntVector) highValues.mul(highValues)
+                .convertShape(VectorOperators.S2I, INTS, 0)).and(0xFFFF);
+        low = low.add(lowSquares.mul(IntVector.fromArray(INTS, weights, i)));
+        high = high.add(highSquares.mul(IntVector.fromArray(INTS, weights, i + HALF)));
       }
       total += ((LongVector) low.convertShape(VectorOperators.I2L, LONGS, 0))
               .add(low.convertShape(VectorOperators.I2L, LONGS, 1))
