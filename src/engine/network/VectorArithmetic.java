@@ -125,8 +125,8 @@ final class VectorArithmetic {
    * <p>
    * Each clipped value is squared in a short lane, so the ceiling must be at most 255 for its
    * square to fit in 16 unsigned bits. Products are summed in int lanes and added to a long total
-   * after every {@code productsPerLane} steps, so the caller must choose it so that that many
-   * products of the largest magnitude fit in an int.
+   * after every {@code productsPerLane} steps, so the caller must choose it with
+   * {@link #productsPerLane} for these weights and ceiling.
    *
    * @param mover The side to move's accumulator.
    * @param other The other side's accumulator, as long as the first.
@@ -141,6 +141,58 @@ final class VectorArithmetic {
                                      final short ceiling, final int productsPerLane) {
     return clippedProducts(mover, moverWeights, ceiling, productsPerLane)
             + clippedProducts(other, otherWeights, ceiling, productsPerLane);
+  }
+
+  /**
+   * Returns the largest number of steps, at most the length of a weight set divided by
+   * {@link #LANES}, after which {@link #squaredClippedProducts} may add its int lanes to its long
+   * total without any lane overflowing, for values clipped to [0, ceiling] and output weights from
+   * any of the given sets. Every weight must fit in 16 bits, so that a single product always fits
+   * in an int and the result is at least 1.
+   *
+   * @param weightSets The output weight sets, all of the same length, a multiple of
+   *                   {@link #LANES}.
+   * @param ceiling The clip ceiling, from 0 to 255.
+   * @return The number of steps.
+   */
+  static int productsPerLane(final int[][] weightSets, final int ceiling) {
+    final long square = (long) ceiling * ceiling;
+    for (int steps = weightSets[0].length / LANES; steps > 1; steps--) {
+      if (fitsInIntLanes(weightSets, square, steps)) {
+        return steps;
+      }
+    }
+    return 1;
+  }
+
+  /**
+   * Returns whether, with the weights split into blocks of the given number of steps from the
+   * first, every lane's sum over a block of the largest square times the weight's magnitude fits
+   * in an int.
+   *
+   * @param weightSets The output weight sets.
+   * @param square The square of the clip ceiling.
+   * @param steps The number of steps in a block.
+   * @return Whether every block fits.
+   */
+  private static boolean fitsInIntLanes(final int[][] weightSets, final long square,
+                                        final int steps) {
+    final int blockLength = steps * LANES;
+    for (final int[] weights : weightSets) {
+      for (int start = 0; start < weights.length; start += blockLength) {
+        final int end = Math.min(weights.length, start + blockLength);
+        for (int lane = 0; lane < LANES; lane++) {
+          long magnitude = 0;
+          for (int i = start + lane; i < end; i += LANES) {
+            magnitude += Math.abs(weights[i]);
+          }
+          if (square * magnitude > Integer.MAX_VALUE) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
   }
 
   /**
