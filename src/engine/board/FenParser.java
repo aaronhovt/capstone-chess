@@ -22,6 +22,14 @@ import java.util.Map;
  * each king and rook has moved, a pawn is unmoved only on its home rank, a knight, bishop or queen
  * is unmoved only on a square it starts the game on, and a king with no castling right standing
  * where castling would put it is taken to have castled.
+ * <p>
+ * The castling field may name a right in the X-FEN or the Shredder-FEN form, upper case for White
+ * and lower case for Black, which together cover standard chess and Chess960: K or k names the
+ * outermost rook of that side on its back rank on the h-file side of its king, Q or q the outermost
+ * on the a-file side, and a file letter, A to H or a to h, the rook of that side on that file of
+ * its back rank. A right is held only by a king standing on its back rank and a rook a letter
+ * names there; a rook is unmoved only when it holds a right, and a king only when it holds one.
+ * Other characters, and letters that name no rook, are ignored.
  *
  * @author Aaron Ho
  */
@@ -45,18 +53,6 @@ public class FenParser {
    * contain.
    */
   private static final int MINIMUM_FIELD_COUNT = 4;
-
-  /** The board coordinate of the square on which the white king side rook begins the game (h1). */
-  private static final int WHITE_KING_SIDE_ROOK_TILE = 63;
-
-  /** The board coordinate of the square on which the white queen side rook begins the game (a1). */
-  private static final int WHITE_QUEEN_SIDE_ROOK_TILE = 56;
-
-  /** The board coordinate of the square on which the black king side rook begins the game (h8). */
-  private static final int BLACK_KING_SIDE_ROOK_TILE = 7;
-
-  /** The board coordinate of the square on which the black queen side rook begins the game (a8). */
-  private static final int BLACK_QUEEN_SIDE_ROOK_TILE = 0;
 
   /** The index of the halfmove clock field within a Forsyth-Edwards Notation string. */
   private static final int HALF_MOVE_CLOCK_FIELD = 4;
@@ -137,7 +133,8 @@ public class FenParser {
 
   /**
    * Parses the piece placement field of a Forsyth-Edwards Notation string and adds every piece
-   * it describes to the given array. Ranks are listed from the eighth rank to the first,
+   * it describes to the given array, once the whole field has been read and the castling field
+   * has decided which rooks hold a right. Ranks are listed from the eighth rank to the first,
    * which matches the coordinate ordering used by the engine, where coordinate zero is a8.
    *
    * @param placement The piece placement field of the notation string.
@@ -159,6 +156,7 @@ public class FenParser {
               "A FEN piece placement field requires eight ranks, found " + ranks.length + ": " +
               placement);
     }
+    final char[] symbols = new char[BoardUtils.NUM_TILES];
     for (int rank = 0; rank < NUM_RANKS; rank++) {
       int file = 0;
       for (final char symbol : ranks[rank].toCharArray()) {
@@ -170,7 +168,7 @@ public class FenParser {
           throw new IllegalArgumentException("Rank " + (NUM_RANKS - rank) +
                   " describes more than eight files: " + ranks[rank]);
         }
-        placePiece(symbol, (rank * NUM_FILES) + file, castlingRights, squares, placedPawns);
+        symbols[(rank * NUM_FILES) + file] = symbol;
         file++;
       }
       if (file != NUM_FILES) {
@@ -178,17 +176,99 @@ public class FenParser {
                 " describes " + file + " files rather than eight: " + ranks[rank]);
       }
     }
+    final boolean[] castlingRooks = castlingRooksOf(symbols, castlingRights);
+    for (int coordinate = 0; coordinate < BoardUtils.NUM_TILES; coordinate++) {
+      if (symbols[coordinate] != 0) {
+        placePiece(symbols[coordinate], coordinate, castlingRooks, squares, placedPawns);
+      }
+    }
+  }
+
+  /**
+   * Returns which squares hold a rook the castling field gives a right to, as the class
+   * description explains.
+   *
+   * @param symbols The placement symbol on each square, zero for an empty square.
+   * @param castlingRights The castling rights field of the notation string.
+   * @return For each square, whether it holds a rook with a castling right.
+   */
+  private static boolean[] castlingRooksOf(final char[] symbols, final String castlingRights) {
+    final boolean[] castlingRooks = new boolean[BoardUtils.NUM_TILES];
+    for (final char right : castlingRights.toCharArray()) {
+      final boolean white = Character.isUpperCase(right);
+      final int backRank = white ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN;
+      final char rook = white ? 'R' : 'r';
+      final int kingFile = fileOf(symbols, backRank, white ? 'K' : 'k');
+      if (kingFile < 0) {
+        continue;
+      }
+      final char letter = Character.toLowerCase(right);
+      final int rookFile;
+      if (letter == 'k') {
+        rookFile = outermostRookFile(symbols, backRank, rook, kingFile, true);
+      } else if (letter == 'q') {
+        rookFile = outermostRookFile(symbols, backRank, rook, kingFile, false);
+      } else if (letter >= 'a' && letter < 'a' + NUM_FILES) {
+        rookFile = letter - 'a';
+      } else {
+        rookFile = -1;
+      }
+      if (rookFile >= 0 && symbols[backRank + rookFile] == rook) {
+        castlingRooks[backRank + rookFile] = true;
+      }
+    }
+    return castlingRooks;
+  }
+
+  /**
+   * Returns the file of the first square of a back rank holding the given symbol.
+   *
+   * @param symbols The placement symbol on each square, zero for an empty square.
+   * @param backRank The first square of the back rank.
+   * @param symbol The symbol to find.
+   * @return The file, or -1 if no square of the rank holds the symbol.
+   */
+  private static int fileOf(final char[] symbols, final int backRank, final char symbol) {
+    for (int file = 0; file < NUM_FILES; file++) {
+      if (symbols[backRank + file] == symbol) {
+        return file;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Returns the file of the outermost rook of the given symbol on a back rank on one side of the
+   * king.
+   *
+   * @param symbols The placement symbol on each square, zero for an empty square.
+   * @param backRank The first square of the back rank.
+   * @param rook The rook's placement symbol.
+   * @param kingFile The file of the king.
+   * @param kingSide {@code true} for the h-file side of the king, {@code false} for the a-file
+   *                 side.
+   * @return The rook's file, or -1 if there is no such rook.
+   */
+  private static int outermostRookFile(final char[] symbols, final int backRank, final char rook,
+                                       final int kingFile, final boolean kingSide) {
+    final int step = kingSide ? -1 : 1;
+    for (int file = kingSide ? NUM_FILES - 1 : 0; file != kingFile; file += step) {
+      if (symbols[backRank + file] == rook) {
+        return file;
+      }
+    }
+    return -1;
   }
 
   /**
    * Creates the piece denoted by a single placement symbol and stores it in the given array.
    * Uppercase symbols denote white pieces and lowercase symbols denote black pieces. Rooks and
-   * kings are created with the first move status implied by the castling rights field, and pawns
-   * are created with the first move status implied by the rank they stand on.
+   * kings are created with the first move status implied by the castling rights, and pawns are
+   * created with the first move status implied by the rank they stand on.
    *
    * @param symbol The placement symbol describing the piece.
    * @param coordinate The board coordinate the piece occupies.
-   * @param castlingRights The castling rights field of the notation string.
+   * @param castlingRooks For each square, whether it holds a rook with a castling right.
    * @param squares The array, indexed by square, collecting the pieces described by the notation
    *                string.
    * @param placedPawns A map recording every placed pawn by coordinate for later en passant
@@ -197,7 +277,7 @@ public class FenParser {
    */
   private static void placePiece(final char symbol,
                                  final int coordinate,
-                                 final String castlingRights,
+                                 final boolean[] castlingRooks,
                                  final Piece[] squares,
                                  final Map<Integer, Pawn> placedPawns) {
     final Alliance alliance = Character.isUpperCase(symbol) ? Alliance.WHITE : Alliance.BLACK;
@@ -214,14 +294,14 @@ public class FenParser {
         final boolean isUnmoved = isOnHomeSquare(alliance, coordinate, 'b');
         squares[coordinate] = new Bishop(alliance, coordinate, isUnmoved, isUnmoved ? 0 : 1);
       } case 'r' -> {
-        final boolean retainsRight = retainsRookCastlingRight(alliance, coordinate, castlingRights);
+        final boolean retainsRight = castlingRooks[coordinate];
         squares[coordinate] = new Rook(alliance, coordinate, retainsRight, retainsRight ? 0 : 1);
       } case 'q' -> {
         final boolean isUnmoved = isOnHomeSquare(alliance, coordinate, 'q');
         squares[coordinate] = new Queen(alliance, coordinate, isUnmoved, isUnmoved ? 0 : 1);
       }       case 'k' -> {
-        final boolean kingSide = castlingRights.indexOf(alliance.isWhite() ? 'K' : 'k') >= 0;
-        final boolean queenSide = castlingRights.indexOf(alliance.isWhite() ? 'Q' : 'q') >= 0;
+        final boolean kingSide = hasCastlingRook(castlingRooks, alliance, coordinate, true);
+        final boolean queenSide = hasCastlingRook(castlingRooks, alliance, coordinate, false);
         final boolean retainsRight = kingSide || queenSide;
         squares[coordinate] = new King(alliance, coordinate, retainsRight,
                 !retainsRight && isOnCastledSquare(alliance, coordinate), kingSide, queenSide);
@@ -283,24 +363,31 @@ public class FenParser {
   }
 
   /**
-   * Returns whether a rook of the given side standing on the given coordinate retains
-   * a castling right according to the castling rights field. Only a rook standing on its original
-   * corner square can retain a right, and only when the corresponding character is present.
+   * Returns whether a king standing on its own back rank has a rook with a castling right on that
+   * rank on one side of it. Castling rights are only given to rooks on their side's back rank, so
+   * such a rook belongs to the king's side.
    *
-   * @param alliance The side of the rook being placed.
-   * @param coordinate The board coordinate the rook occupies.
-   * @param castlingRights The castling rights field of the notation string.
-   * @return {@code true} if the rook retains a castling right, {@code false} otherwise.
+   * @param castlingRooks For each square, whether it holds a rook with a castling right.
+   * @param alliance The side of the king.
+   * @param kingSquare The square the king stands on.
+   * @param kingSide {@code true} for the h-file side of the king, {@code false} for the a-file
+   *                 side.
+   * @return {@code true} if there is such a rook.
    */
-  private static boolean retainsRookCastlingRight(final Alliance alliance,
-                                                  final int coordinate,
-                                                  final String castlingRights) {
-    if (alliance.isWhite()) {
-      return (coordinate == WHITE_KING_SIDE_ROOK_TILE && castlingRights.indexOf('K') >= 0) ||
-              (coordinate == WHITE_QUEEN_SIDE_ROOK_TILE && castlingRights.indexOf('Q') >= 0);
+  private static boolean hasCastlingRook(final boolean[] castlingRooks, final Alliance alliance,
+                                         final int kingSquare, final boolean kingSide) {
+    final int rankStart = kingSquare - (kingSquare % NUM_FILES);
+    if (rankStart != (alliance.isWhite() ? WHITE_BACK_RANK_ORIGIN : BLACK_BACK_RANK_ORIGIN)) {
+      return false;
     }
-    return (coordinate == BLACK_KING_SIDE_ROOK_TILE && castlingRights.indexOf('k') >= 0) ||
-            (coordinate == BLACK_QUEEN_SIDE_ROOK_TILE && castlingRights.indexOf('q') >= 0);
+    final int from = kingSide ? kingSquare + 1 : rankStart;
+    final int to = kingSide ? rankStart + NUM_FILES : kingSquare;
+    for (int square = from; square < to; square++) {
+      if (castlingRooks[square]) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

@@ -274,10 +274,10 @@ public final class AttackDetector {
       orthogonalSliders |= destinationBit;
     }
     if (MoveCode.isCastle(move)) {
-      final boolean kingSide = destination > origin;
-      final long rookOriginBit = 1L << (kingSide ? origin + 3 : origin - 4);
-      final long rookDestinationBit = 1L << (kingSide ? origin + 1 : origin - 1);
-      occupancy = (occupancy & ~rookOriginBit) | rookDestinationBit;
+      final long rookOriginBit = 1L << board.castleRookOrigin(destination);
+      final long rookDestinationBit = 1L << Board.castleRookDestination(destination);
+      occupancy = (board.getOccupancy() & ~originBit & ~rookOriginBit) | destinationBit
+              | rookDestinationBit;
       orthogonalSliders = (orthogonalSliders & ~rookOriginBit) | rookDestinationBit;
     } else if (MoveCode.isEnPassant(move)) {
       occupancy &= ~(1L << board.getEnPassantPawn().getPiecePosition());

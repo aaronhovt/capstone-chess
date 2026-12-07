@@ -10,10 +10,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Checks move generation against published perft counts for seven positions: the starting
- * position and the six standard test positions that exercise castling through attacked squares,
+ * Checks move generation against published perft counts for seventeen positions: the starting
+ * position, the six standard test positions that exercise castling through attacked squares,
  * en passant captures that expose the king, underpromotion and other rules engines commonly get
- * wrong. A failing count is followed by a divide of the position, the count under each root move.
+ * wrong, and the first ten positions of the published Chess960 perft table, given in
+ * Shredder-FEN. A failing count is followed by a divide of the position, the count under each
+ * root move.
  * <p>
  * It can also check, at every node to a small depth, the incrementally updated Zobrist hash
  * against one computed from scratch, the board copy and null move round trips, the round trip of
@@ -83,7 +85,7 @@ public class PerftSuite {
    * The reference positions the suite tests, each paired with its published node counts from depth
    * one upward.
    */
-  private static final List<PerftPosition> STANDARD_POSITIONS = List.of(
+  private static final List<PerftPosition> POSITIONS = List.of(
           new PerftPosition("Initial Position",
                   FenParser.STARTING_POSITION_FEN,
                   new long[] { 20L, 400L, 8902L, 197281L, 4865609L, 119060324L }),
@@ -104,7 +106,37 @@ public class PerftSuite {
                   new long[] { 44L, 1486L, 62379L, 2103487L, 89941194L }),
           new PerftPosition("Position 6",
                   "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
-                  new long[] { 46L, 2079L, 89890L, 3894594L, 164075551L }));
+                  new long[] { 46L, 2079L, 89890L, 3894594L, 164075551L }),
+          new PerftPosition("Chess960 1",
+                  "bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9",
+                  new long[] { 21L, 528L, 12189L, 326672L, 8146062L, 227689589L }),
+          new PerftPosition("Chess960 2",
+                  "2nnrbkr/p1qppppp/8/1ppb4/6PP/3PP3/PPP2P2/BQNNRBKR w HEhe - 1 9",
+                  new long[] { 21L, 807L, 18002L, 667366L, 16253601L, 590751109L }),
+          new PerftPosition("Chess960 3",
+                  "b1q1rrkb/pppppppp/3nn3/8/P7/1PPP4/4PPPP/BQNNRKRB w GE - 1 9",
+                  new long[] { 20L, 479L, 10471L, 273318L, 6417013L, 177654692L }),
+          new PerftPosition("Chess960 4",
+                  "qbbnnrkr/2pp2pp/p7/1p2pp2/8/P3PP2/1PPP1KPP/QBBNNR1R w hf - 0 9",
+                  new long[] { 22L, 593L, 13440L, 382958L, 9183776L, 274103539L }),
+          new PerftPosition("Chess960 5",
+                  "1nbbnrkr/p1p1ppp1/3p4/1p3P1p/3Pq2P/8/PPP1P1P1/QNBBNRKR w HFhf - 0 9",
+                  new long[] { 28L, 1120L, 31058L, 1171749L, 34030312L, 1250970898L }),
+          new PerftPosition("Chess960 6",
+                  "qnbnr1kr/ppp1b1pp/4p3/3p1p2/8/2NPP3/PPP1BPPP/QNB1R1KR w HEhe - 1 9",
+                  new long[] { 29L, 899L, 26578L, 824055L, 24851983L, 775718317L }),
+          new PerftPosition("Chess960 7",
+                  "q1bnrkr1/ppppp2p/2n2p2/4b1p1/2NP4/8/PPP1PPPP/QNB1RRKB w ge - 1 9",
+                  new long[] { 30L, 860L, 24566L, 732757L, 21093346L, 649209803L }),
+          new PerftPosition("Chess960 8",
+                  "qbn1brkr/ppp1p1p1/2n4p/3p1p2/P7/6PP/QPPPPP2/1BNNBRKR w HFhf - 0 9",
+                  new long[] { 25L, 635L, 17054L, 465806L, 13203304L, 377184252L }),
+          new PerftPosition("Chess960 9",
+                  "qnnbbrkr/1p2ppp1/2pp3p/p7/1P5P/2NP4/P1P1PPP1/Q1NBBRKR w HFhf - 0 9",
+                  new long[] { 24L, 572L, 15243L, 384260L, 11110203L, 293989890L }),
+          new PerftPosition("Chess960 10",
+                  "qn1rbbkr/ppp2p1p/1n1pp1p1/8/3P4/P6P/1PP1PPPK/QNNRBB1R w hd - 2 9",
+                  new long[] { 28L, 811L, 23175L, 679699L, 19836606L, 594527992L }));
 
   /** Prevents instantiation. */
   private PerftSuite() {
@@ -228,11 +260,11 @@ public class PerftSuite {
                             final boolean verifyMutation, final boolean verifyFen,
                             final boolean verifyNetwork, final boolean intMoves) {
     System.out.printf("Perft suite: %d positions, maximum depth %d%n%n",
-            STANDARD_POSITIONS.size(), maxDepth);
+            POSITIONS.size(), maxDepth);
     int checksRun = 0;
     int failures = 0;
     int positionsFailed = 0;
-    for (final PerftPosition position : STANDARD_POSITIONS) {
+    for (final PerftPosition position : POSITIONS) {
       final PositionOutcome outcome =
               runPosition(position, maxDepth, verifyHashes, verifyMutation, verifyFen,
                       verifyNetwork, intMoves);
@@ -244,7 +276,7 @@ public class PerftSuite {
     }
     System.out.printf("%d checks run, %d passed, %d failed, across %d positions of which " +
                     "%d failed%n",
-            checksRun, checksRun - failures, failures, STANDARD_POSITIONS.size(), positionsFailed);
+            checksRun, checksRun - failures, failures, POSITIONS.size(), positionsFailed);
     return failures == 0;
   }
 

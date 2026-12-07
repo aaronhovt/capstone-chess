@@ -112,10 +112,11 @@ public class ZobristHashing {
 
   /**
    * Determines whether the given side still holds the given castling right, which is the case when
-   * its king has not moved and the rook standing on the corresponding corner square is that side's
-   * own rook and has not moved. The corner squares are 63 for white king side, 56 for white queen
-   * side, 7 for black king side, and 0 for black queen side. This reports only the persistent
-   * right, not whether a castling move is legal from the current position.
+   * its king has not moved and the rook standing on the right's
+   * {@link Board#castlingRookSquare castling rook square} is that side's own rook and has not
+   * moved. In standard chess those squares are 63 for white king side, 56 for white queen side, 7
+   * for black king side, and 0 for black queen side. This reports only the persistent right, not
+   * whether a castling move is legal from the current position.
    *
    * @param board The board.
    * @param isWhite {@code true} to test white's right, {@code false} to test black's.
@@ -130,7 +131,10 @@ public class ZobristHashing {
     if (!king.isFirstMove()) {
       return false;
     }
-    final int rookPosition = isWhite ? (kingSide ? 63 : 56) : (kingSide ? 7 : 0);
+    final int rookPosition = board.castlingRookSquare(isWhite, kingSide);
+    if (rookPosition < 0) {
+      return false;
+    }
     final Piece rook = board.getPiece(rookPosition);
     return rook != null && rook.getPieceType() == Piece.PieceType.ROOK &&
             rook.getPieceAllegiance() == king.getPieceAllegiance() && rook.isFirstMove();
