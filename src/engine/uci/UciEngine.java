@@ -24,8 +24,8 @@ import java.util.concurrent.Executors;
  * the position they describe, and answers a search command with the move {@link AlphaBeta}
  * returns.
  * <p>
- * The commands are uci, isready, setoption for the Hash, Threads and Move Overhead options,
- * ucinewgame, position, go with a node, move time, depth or clock limit or infinite, stop, and
+ * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead and MultiPV
+ * options, ucinewgame, position, go with a node, move time, depth or clock limit or infinite, stop, and
  * quit. Any other command is ignored.
  * <p>
  * A search runs on a thread of its own, and commands are read while it runs. Stop ends the search,
@@ -84,6 +84,12 @@ public class UciEngine {
   /** The largest value in milliseconds the Move Overhead option accepts. */
   private static final int MAXIMUM_MOVE_OVERHEAD_MILLIS = 5000;
 
+  /** The number of lines a search reports until the MultiPV option sets another. */
+  private static final int DEFAULT_MULTI_PV = 1;
+
+  /** The largest number of lines the MultiPV option accepts. */
+  private static final int MAXIMUM_MULTI_PV = 256;
+
   /** The multiple of a move's clock allocation a search under a clock may run for at most. */
   private static final long CLOCK_MAXIMUM_FACTOR = 3;
 
@@ -135,6 +141,9 @@ public class UciEngine {
 
   /** The milliseconds of the remaining clock a search never plans to spend. */
   private int moveOverheadMillis = DEFAULT_MOVE_OVERHEAD_MILLIS;
+
+  /** The number of lines the next search finds and reports. */
+  private int multiPv = DEFAULT_MULTI_PV;
 
   /**
    * Creates an engine that writes its protocol lines to the given stream. {@link #main} creates
@@ -285,6 +294,8 @@ public class UciEngine {
             " min 1 max " + MAXIMUM_THREAD_COUNT);
     this.protocol.println("option name Move Overhead type spin default " +
             DEFAULT_MOVE_OVERHEAD_MILLIS + " min 0 max " + MAXIMUM_MOVE_OVERHEAD_MILLIS);
+    this.protocol.println("option name MultiPV type spin default " + DEFAULT_MULTI_PV +
+            " min 1 max " + MAXIMUM_MULTI_PV);
     this.protocol.println("uciok");
   }
 
@@ -304,8 +315,8 @@ public class UciEngine {
   /**
    * Records an option value. A Hash or Threads value is applied to the engine created by the next
    * new game, or by the first search when no engine exists, not to an engine already created. A
-   * Move Overhead value applies from the next search. Values outside an option's range are
-   * clamped to it. Unrecognised options are ignored.
+   * Move Overhead or MultiPV value applies from the next search. Values outside an option's range
+   * are clamped to it. Unrecognised options are ignored.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If the value is not a whole number.
@@ -325,6 +336,8 @@ public class UciEngine {
       this.threadCount = clamp(value, 1, MAXIMUM_THREAD_COUNT);
     } else if ("Move Overhead".equalsIgnoreCase(name)) {
       this.moveOverheadMillis = clamp(value, 0, MAXIMUM_MOVE_OVERHEAD_MILLIS);
+    } else if ("MultiPV".equalsIgnoreCase(name)) {
+      this.multiPv = clamp(value, 1, MAXIMUM_MULTI_PV);
     }
   }
 
@@ -338,8 +351,8 @@ public class UciEngine {
   }
 
   /**
-   * Returns a new engine with the current Hash and Threads values that reports each finished
-   * iteration as an info line and writes its report line to {@link System#err}.
+   * Returns a new engine with the current Hash and Threads values that reports each line of each
+   * finished iteration as an info line and writes its report line to {@link System#err}.
    *
    * @return The new engine.
    */
@@ -347,7 +360,7 @@ public class UciEngine {
     final AlphaBeta created = new AlphaBeta(this.tableSizeMB, this.threadCount);
     created.setReportListener(System.err::println);
     created.setIterationListener(iteration -> this.protocol.println(infoLine(iteration.depth(),
-            iteration.score(), iteration.nodes(), iteration.millis(),
+            iteration.line(), iteration.score(), iteration.nodes(), iteration.millis(),
             iteration.principalVariation())));
     return created;
   }
@@ -400,11 +413,14 @@ public class UciEngine {
    * the search has finished. A command naming neither a limit nor infinite searches under a node
    * limit of {@value #DEFAULT_NODE_LIMIT}.
    * <p>
-   * The search runs on the search thread and this method returns once it has started. Each
-   * finished iteration is reported in an info line, as {@link #infoLine} gives it. A search that
-   * returns no move, as one from a position with no legal move does, is reported as the null move
-   * with no further info line. Otherwise a last info line gives the depth of the deepest iteration
-   * finished and the score and line of the move returned, before the move itself.
+   * The search finds as many lines as the MultiPV option asks for, as
+   * {@link AlphaBeta#execute(Board, int, long, long, long)} describes them, and the move reported
+   * is the first line's. The search runs on the search thread and this method returns once it has
+   * started. Each line of each finished iteration is reported in an info line, as
+   * {@link #infoLine} gives it. A search that returns no move, as one from a position with no
+   * legal move does, is reported as the null move with no further info line. Otherwise a last info
+   * line gives the depth of the deepest iteration finished and the score and line of the move
+   * returned, as the first line, before the move itself.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If a limit is not a number.
@@ -457,6 +473,7 @@ public class UciEngine {
     }
 
     final AlphaBeta searchEngine = engine();
+    searchEngine.setMultiPv(this.multiPv);
     final Board position = this.board;
     final int depth = searchDepth;
     final long nodes = nodeLimit;
@@ -501,7 +518,7 @@ public class UciEngine {
       final String notation = notationOf(position, bestMove);
       if (!NULL_MOVE_NOTATION.equals(notation)) {
         final int score = searchEngine.getLastScore();
-        this.protocol.println(infoLine(searchEngine.getLastDepth(), white ? score : -score,
+        this.protocol.println(infoLine(searchEngine.getLastDepth(), 1, white ? score : -score,
                 searchEngine.getNodeCount(), millis,
                 searchEngine.getLastPrincipalVariation()));
       }
@@ -521,31 +538,33 @@ public class UciEngine {
   }
 
   /**
-   * Returns an info line giving a search's depth, score, node count, speed, elapsed time, and
-   * principal variation. A score holding a checkmate is given as a distance to mate rather than in
+   * Returns an info line giving a search's depth, the number of the line reported, its score, the
+   * node count, speed, elapsed time, and the line's principal variation. A score holding a checkmate is given as a distance to mate rather than in
    * centipawns. The pv field is left out when the variation is empty.
    *
    * @param depth The depth of the iteration reported.
-   * @param relativeScore The root score from the point of view of the side to move.
+   * @param line The number of the line reported, counted from one.
+   * @param relativeScore The root score of the line from the point of view of the side to move.
    * @param nodes The nodes the search has entered.
    * @param millis The milliseconds the search has run for.
    * @param variation The packed moves of the principal variation, from the root position.
    * @return The info line.
    */
-  private static String infoLine(final int depth, final int relativeScore, final long nodes,
-                                 final long millis, final int[] variation) {
-    final StringBuilder line = new StringBuilder("info depth ").append(depth)
+  private static String infoLine(final int depth, final int line, final int relativeScore,
+                                 final long nodes, final long millis, final int[] variation) {
+    final StringBuilder info = new StringBuilder("info depth ").append(depth)
+            .append(" multipv ").append(line)
             .append(" score ").append(scoreOf(relativeScore))
             .append(" nodes ").append(nodes)
             .append(" nps ").append(nodes * 1000 / Math.max(1, millis))
             .append(" time ").append(millis);
     if (variation.length > 0) {
-      line.append(" pv");
+      info.append(" pv");
       for (final int move : variation) {
-        line.append(' ').append(notationOf(move));
+        info.append(' ').append(notationOf(move));
       }
     }
-    return line.toString();
+    return info.toString();
   }
 
   /**
