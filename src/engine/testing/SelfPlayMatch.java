@@ -27,7 +27,8 @@ import java.util.concurrent.Executors;
  * sets for both engines at once or for one engine at a time, or both engines play on a game clock
  * under one time control. A match is played under one kind of limit throughout.
  * <p>
- * Search threads are fixed at one for both engines.
+ * Each engine searches on the number of threads the command line gives it, one unless it says
+ * otherwise.
  * <p>
  * A match may also be stopped by the sequential test {@link MatchStatistics} holds, which ends it
  * as soon as the games have settled on one of two hypotheses rather than playing every pair asked
@@ -45,9 +46,6 @@ public class SelfPlayMatch {
 
   /** The number of games played from each opening, one with each engine as White. */
   private static final int GAMES_PER_PAIR = 2;
-
-  /** The search thread count both engines are held to. */
-  private static final int SEARCH_THREADS = 1;
 
   /** The name the first engine is reported and logged under. */
   private static final String ENGINE_A_NAME = "A";
@@ -209,8 +207,8 @@ public class SelfPlayMatch {
             logDirectory.resolve("engine-a-" + worker + ".log"), timeoutMillis);
          EngineProcess engineB = new EngineProcess(ENGINE_B_NAME, commandB,
                  logDirectory.resolve("engine-b-" + worker + ".log"), timeoutMillis)) {
-      prepare(engineA, settings);
-      prepare(engineB, settings);
+      prepare(engineA, settings, settings.threadsA());
+      prepare(engineB, settings, settings.threadsB());
       while (true) {
         final int pair = coordinator.nextPair();
         if (pair < 0) {
@@ -323,12 +321,14 @@ public class SelfPlayMatch {
    *
    * @param engine The engine to prepare.
    * @param settings The settings the match is played under.
+   * @param threads The number of search threads the engine is given.
    * @throws EngineProcess.Fault If the engine does not answer.
    */
-  private static void prepare(final EngineProcess engine, final MatchSettings settings) {
+  private static void prepare(final EngineProcess engine, final MatchSettings settings,
+                              final int threads) {
     engine.handshake();
     engine.setOption("Hash", settings.tableSizeMB());
-    engine.setOption("Threads", SEARCH_THREADS);
+    engine.setOption("Threads", threads);
   }
 
   /**
@@ -399,8 +399,12 @@ public class SelfPlayMatch {
       limit = settings.limitA().description() + " for " + ENGINE_A_NAME + " and " +
               settings.limitB().description() + " for " + ENGINE_B_NAME + " per move";
     }
+    final String threads = settings.threadsA() == settings.threadsB() ?
+            threadCount(settings.threadsA()) :
+            threadCount(settings.threadsA()) + " for " + ENGINE_A_NAME + " and " +
+                    threadCount(settings.threadsB()) + " for " + ENGINE_B_NAME;
     System.out.println("Limit: " + limit + ", hash " + settings.tableSizeMB() + " MB, " +
-            SEARCH_THREADS + " search thread");
+            threads);
     if (!settings.useBook()) {
       System.out.println("Openings: the standard starting position");
     } else if (settings.openingIndex() >= 0) {
@@ -433,6 +437,16 @@ public class SelfPlayMatch {
               test.upperBound());
     }
     System.out.println();
+  }
+
+  /**
+   * Names a number of search threads as the header reports it.
+   *
+   * @param threads The number of search threads.
+   * @return The number followed by "search thread" or "search threads".
+   */
+  private static String threadCount(final int threads) {
+    return threads + (threads == 1 ? " search thread" : " search threads");
   }
 
   /**
