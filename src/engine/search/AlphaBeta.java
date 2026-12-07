@@ -2306,7 +2306,8 @@ public class AlphaBeta {
               killers[0][ply] = code;
             }
             history.recordHistory(board, move, depth);
-            history.addContinuations(previous, ownPrevious, movedPiece, depth * depth);
+            history.addContinuations(previous, ownPrevious, movedPiece,
+                    MoveHistory.historyBonus(depth));
             history.penalizeSearchedQuiets(board, quietsSearched, quietCount, depth, previous,
                     ownPrevious);
           }

@@ -37,3 +37,9 @@ LATE_MOVE_REDUCTION_DEPTH              int     3     2      6     1     0.002
 LATE_MOVE_REDUCTION_MOVES              int     4     1      8     1     0.002
 LATE_MOVE_REDUCTION_HISTORY_THRESHOLD  int     28    -1000  1000  60    0.002
 HISTORY_MAX                            int     974   256    4096  100   0.002
+HISTORY_BONUS_QUADRATIC                int     16    4      48    2     0.002
+HISTORY_BONUS_LINEAR                   int     0     -64    256   8     0.002
+HISTORY_BONUS_MAX                      int     974   100    4096  60    0.002
+HISTORY_MALUS_QUADRATIC                int     16    4      48    2     0.002
+HISTORY_MALUS_LINEAR                   int     0     -64    256   8     0.002
+HISTORY_MALUS_MAX                      int     974   100    4096  60    0.002
