@@ -4,8 +4,6 @@ import engine.board.Board;
 import engine.board.MoveCode;
 import engine.piece.Piece;
 
-import java.util.concurrent.atomic.AtomicIntegerArray;
-
 /**
  * The quiet move ordering tables one search thread of an {@link AlphaBeta} engine keeps from one
  * search to the next: the history heuristic, the continuation history and the countermoves. Only
@@ -97,7 +95,7 @@ final class MoveHistory {
    * {@link MoveCode#tableCode code} of the last quiet move that failed high in reply to it, or
    * {@link TranspositionTable#NO_MOVE} if none is recorded.
    */
-  private final AtomicIntegerArray counterMoves = new AtomicIntegerArray(64 * 64);
+  private final int[] counterMoves = new int[64 * 64];
 
   /** Creates tables with every score zero and no countermove recorded. */
   MoveHistory() {
@@ -117,7 +115,7 @@ final class MoveHistory {
     if (lastMove == MoveCode.NONE) {
       return TranspositionTable.NO_MOVE;
     }
-    return counterMoves.get(MoveCode.origin(lastMove) * 64 + MoveCode.destination(lastMove));
+    return counterMoves[MoveCode.origin(lastMove) * 64 + MoveCode.destination(lastMove)];
   }
 
   /**
@@ -197,8 +195,8 @@ final class MoveHistory {
     }
     final int lastMove = board.getTransitionCode();
     if (lastMove != MoveCode.NONE) {
-      counterMoves.set(MoveCode.origin(lastMove) * 64 + MoveCode.destination(lastMove),
-              MoveCode.tableCode(move));
+      counterMoves[MoveCode.origin(lastMove) * 64 + MoveCode.destination(lastMove)] =
+              MoveCode.tableCode(move);
     }
   }
 
