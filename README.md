@@ -186,12 +186,12 @@ aspiration windows behaved.
 stochastic approximation. Each iteration starts two engines from the UCI jar, one with every
 parameter raised by its perturbation size and one with every parameter lowered by it, passing the
 values as `-Dtune.NAME=value` system properties, plays one pair of games between them under a node
-limit, and moves each parameter towards the side that scored better. `tune/search.txt` lists the
+limit, a move time or a clock, and moves each parameter towards the side that scored better. `tune/search.txt` lists the
 parameters with their bounds and step schedules. The values and totals are written to a state file
 after every pair, so a stopped run resumes where it left off.
 
 ```
-java --add-modules jdk.incubator.vector -cp "out\spsa" engine.testing.SpsaTuner --params tune/search.txt --iterations 20000 --concurrency 14
+java --add-modules jdk.incubator.vector -cp "out\spsa" engine.testing.SpsaTuner --params tune/search.txt --iterations 20000 --movetime 55 --concurrency 8
 ```
 
 ## Network Training
