@@ -2,7 +2,7 @@
 
 A chess engine written in Java. It began as a STEM Academy capstone project at Essex High School
 between January 2023 and May 2025 and has been developed continuously since. The repository holds
-18,887 lines of Java and Javadoc across 51 source files and carries three front ends: a Swing
+20,867 lines of Java and Javadoc across 66 source files and carries three front ends: a Swing
 interface for playing the engine by hand, a UCI adapter that lets another program drive it, and a
 testing package that validates move generation, search, and evaluation. It also holds the PyTorch
 trainer for the engine's evaluation network.
@@ -24,8 +24,8 @@ build script will not run there.
 
 ## Running a Release
 
-Both jars are attached to each entry on the
-[Releases](https://github.com/aaronhovt/capstone-chess/releases) page.
+Each entry on the [Releases](https://github.com/aaronhovt/capstone-chess/releases) page attaches
+both jars, and from 4.2 on also the UCI engine packaged for Windows.
 
 `capstone-chess-gui.jar` is the graphical interface. It is self contained, evaluation network and
 piece artwork included.
@@ -41,24 +41,31 @@ self contained, evaluation network included, and can be pointed at by a chess GU
 java -jar capstone-chess-uci.jar
 ```
 
-It answers `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `stop`, and `quit`. The
-`position` command accepts `startpos` or `fen` with an optional `moves` list, and `go` accepts
-`depth`, `nodes`, and `movetime` limits, the `wtime`, `btime`, `winc`, `binc`, and `movestogo`
-clock, and `infinite`. Commands are read while a search runs, so `stop` plays the best move found so
-far, and each finished iteration is reported in an `info` line with its depth, score, nodes, speed,
-time, and principal variation.
-`Hash`, `Threads`, and `Move Overhead`, the milliseconds of the clock a search never plans to
-spend, are exposed as options. It identifies itself as `capstone-chess` followed by the version
-the jar was built as, such as `capstone-chess 4.2`.
+It answers `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `stop`, `ponderhit`, and
+`quit`. The `position` command accepts `startpos` or `fen` with an optional `moves` list, and `go`
+accepts `depth`, `nodes`, and `movetime` limits, the `wtime`, `btime`, `winc`, `binc`, and
+`movestogo` clock, `infinite`, and `ponder`. Commands are read while a search runs, so `stop` plays
+the best move found so far, and each finished iteration is reported in an `info` line with its
+depth, score, nodes, speed, time, and principal variation.
+
+It has six options. `Hash` is the transposition table in megabytes, 256 by default, and `Threads`
+the number of search threads, one by default. `Move Overhead` is the milliseconds of the clock a
+search never plans to spend. `MultiPV` searches and reports that many best lines instead of one.
+`Ponder` lets the interface send `go ponder`, which searches the expected reply until `ponderhit`
+or `stop` arrives, with the time spent pondering counted against the move's limits. With
+`UCI_Chess960` on, castles are read and written as the king taking its own rook, as Chess960
+interfaces expect. `fen` reads castling rights in both the X-FEN and Shredder-FEN forms, so it sets
+up Chess960 positions as well as standard ones. The engine identifies itself as `capstone-chess`
+followed by the version the jar was built as, such as `capstone-chess 4.2`.
 
 Each jar started without `--add-modules jdk.incubator.vector` starts Java again with it, so both
 start faster as `java --add-modules jdk.incubator.vector -jar <jar>`.
 
-A release may also attach `capstone-chess-<version>-windows-x64.zip`, the UCI engine bundled with
-its own Java runtime for 64-bit Windows, which needs no Java installation. Unzip it and point a chess
-GUI or match runner at `capstone-chess.exe`, which speaks UCI exactly as the UCI jar does. It starts
-with the vector module already added and with the Java heap capped at 75% of physical memory, which
-bounds the largest `Hash` it can allocate.
+`capstone-chess-<version>-windows-x64.zip` is the UCI engine bundled with its own Java runtime
+for 64-bit Windows, which needs no Java installation. Unzip it and point a chess GUI or match
+runner at `capstone-chess.exe`, which speaks UCI exactly as the UCI jar does. It starts with the
+vector module already added and with the Java heap capped at 75% of physical memory, which bounds
+the largest `Hash` it can allocate.
 
 A release documents one build. The repository moves ahead of it between releases, so build from
 source to run current code.
@@ -84,16 +91,14 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | `rescore` | Compiles `RescoreRun`. |
 | `spsa` | Compiles `SpsaTuner`. |
 | `docs` | Writes the Javadoc to `out/docs` and reports what doclint finds in the comments. |
-| `package` | Builds the `uci` target, bundles the jar with a Java runtime holding only the modules it needs as `out/package/capstone-chess-<version>-windows-x64/capstone-chess.exe`, and zips that folder with `LICENSE` and `NOTICE`. `package <ref>` packages that revision, such as a release tag, built with its own `build.bat`, instead of the working tree. Uses the JDK's `jlink` and `jpackage`. |
+| `package` | Builds the `uci` target, bundles its jar with a Java runtime as `capstone-chess.exe`, and zips it with `LICENSE` and `NOTICE` under `out/package/`. `package <ref>` packages a revision, such as a release tag, instead of the working tree. |
 | `compare` | Plays one revision against another. Described under Validation Tooling. |
 | `all` | Every target above except `docs`, `package`, and `compare`. This is the default. |
 | `clean` | Removes `out/` and both jars, leaving the `jars/` cache alone. |
 
-The `uci` and `package` targets take the version from the newest release tag reachable from what
-they build, through `git describe`. A tagged commit builds as `4.2`, a commit six past that tag as
-`4.2-6-g<hash>`, and a working tree with uncommitted changes adds `-dirty`. The version goes into
-the UCI jar's manifest and the package's name, and `package` refuses to build without one.
-Releases tagged before the version was recorded report `capstone-chess` alone, even when packaged.
+The `uci` and `package` targets name the build by the newest release tag it descends from, such as
+`4.2` for the tagged commit or `4.2-6-g<hash>` six commits past it, with `-dirty` added for
+uncommitted changes. `package` refuses to build without a release tag to name it by.
 
 The suite targets compile only. Each one prints the command that runs what it just built, for
 example:
@@ -157,12 +162,12 @@ tabs.
 
 **SelfPlayMatch** plays two engine processes against each other over paired openings, each opening
 played twice with the colours reversed. Both sides run under the same node limit, 100,000 per move by
-default, or under the same move time. It reports the result, an Elo estimate with a confidence
-interval, and the time and mean depth of each engine. Adjudication from the reported scores is on by
-default; `--no-adjudication` plays every game out, which matters when the two sides evaluate on
-different scales, because asymmetric resign thresholds confound the result. `--sprt` stops the match
-once a sequential test settles it. The suite exits with status 2 on a usage error and 1 when the
-match itself fails. Run the class with `--help` for the full option list.
+default, the same move time, or the same clock. It reports the result, an Elo estimate with a
+confidence interval, and the time and mean depth of each engine. Adjudication from the reported
+scores is on by default; `--no-adjudication` plays every game out, which matters when the two sides
+evaluate on different scales, because asymmetric resign thresholds confound the result. `--sprt`
+stops the match once a sequential test settles it. The suite exits with status 2 on a usage error
+and 1 when the match itself fails. Run the class with `--help` for the full option list.
 
 Matches are normally started through the build script:
 
@@ -186,9 +191,10 @@ aspiration windows behaved.
 stochastic approximation. Each iteration starts two engines from the UCI jar, one with every
 parameter raised by its perturbation size and one with every parameter lowered by it, passing the
 values as `-Dtune.NAME=value` system properties, plays one pair of games between them under a node
-limit, a move time or a clock, and moves each parameter towards the side that scored better. `tune/search.txt` lists the
-parameters with their bounds and step schedules. The values and totals are written to a state file
-after every pair, so a stopped run resumes where it left off.
+limit, a move time, or a clock, and moves each parameter towards the side that scored better.
+`tune/search.txt` and `tune/time.txt` list the search and time management parameters with their
+bounds and step schedules. The values and totals are written to a state file after every pair, so
+a stopped run resumes where it left off.
 
 ```
 java --add-modules jdk.incubator.vector -cp "out\spsa" engine.testing.SpsaTuner --params tune/search.txt --iterations 20000 --movetime 55 --concurrency 8
@@ -211,12 +217,6 @@ every few epochs. `trainer/nnue.py` defines the network, its file format, and an
 evaluation that the engine's implementation reproduces exactly. `trainer/pack.py` packs the text
 into shuffled shards of fixed-size records for training sets too large to hold in memory, which
 `train.py` streams one shard at a time, holding out the positions of a separately packed file.
-`--init` starts a run from the network weights of another run's checkpoint, with a new optimiser
-and learning rate schedule, to train an existing network further on other data or settings.
-`--label-weights` multiplies each position's loss by a weight chosen by the size of its
-search score, from a file of score bands, to shift what a network learns towards some positions.
-`trainer/score.py` scores checkpoints and quantised networks on one packed set of positions, split
-into bands by the size of each position's search score, to compare networks before they play.
 
 ```
 python trainer/prepare.py data/training.txt data/training
@@ -237,15 +237,15 @@ into a virtual environment at the repository root.
 
 | Package | Lines | Responsibility |
 | --- | --- | --- |
-| `engine` | 150 | The alliance type and the entry point that opens the interface. |
-| `engine.board` | 3,369 | Board state with piece bitboards, the move class and packed int moves, FEN reading and writing, the int move generator, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
-| `engine.piece` | 726 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
-| `engine.player` | 287 | Per-colour move lists and check, mate, and castling state. |
-| `engine.search` | 4,525 | Search, move ordering, history tables, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
-| `engine.network` | 737 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
-| `engine.gui` | 1,779 | The Swing interface: the board view, move history, search report strip, game setup dialog, and the reader that draws the SVG piece artwork as shapes. |
-| `engine.testing` | 7,088 | Perft and tactical suites, the opening book, the self-play harness with its match statistics and adjudication, the search statistics and training data runs, and the SPSA tuner. |
-| `engine.uci` | 484 | The UCI adapter. |
+| `engine` | 190 | The alliance type and the entry point that opens the interface. |
+| `engine.board` | 4,100 | Board state with piece bitboards, the move class and packed int moves, FEN reading and writing, the int move generator with castling in standard chess and Chess960, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
+| `engine.piece` | 746 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
+| `engine.player` | 302 | Per-colour move lists and check, mate, and castling state. |
+| `engine.search` | 4,840 | Search, move ordering, history tables, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
+| `engine.network` | 806 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
+| `engine.gui` | 1,800 | The Swing interface: the board view, move history, search report strip, game setup dialog, and the reader that draws the SVG piece artwork as shapes. |
+| `engine.testing` | 7,253 | Perft and tactical suites, the opening book, the self-play harness with its match statistics and adjudication, the search statistics, training data and rescoring runs, and the SPSA tuner. |
+| `engine.uci` | 830 | The UCI adapter. |
 
 Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `nets/`
 holds the evaluation network the jars are built with, and `trainer/` holds the Python scripts that
@@ -253,24 +253,25 @@ train it. `match-nps.sh` reports the engine's speed from the logs of a move time
 
 ## Current Capability
 
-Move generation runs on bitboards, with magic bitboard tables for the sliding pieces, matches the
-published perft counts at the tested depths, and passes the hash consistency, make and unmake, FEN
-round trip, and network accumulator walks.
+Move generation runs on bitboards, with magic bitboard tables for the sliding pieces, castles in
+Chess960 as well as standard chess, matches the published perft counts at the tested depths, and
+passes the hash consistency, make and unmake, FEN round trip, and network accumulator walks.
 
 Search is a fail-soft negamax alpha-beta with principal variation search, iterative deepening,
-aspiration windows, Lazy SMP across threads, a transposition table, and a quiescence search with
-delta pruning and pruning of losing captures by static exchange evaluation. It extends checks and
-singular table moves, a singular move by two plies when every other move falls short by a further
-margin, and searches a table move that is not singular one ply shallower when its table score
-reaches beta. It cuts off nodes where the singular test finds several moves reaching beta, and
-prunes with null moves verified at depth, ProbCut, reverse futility pruning with a margin one ply
-smaller while the static evaluation is improving, futility pruning, razoring, late move pruning,
-and pruning of captures and quiet moves that lose material by static exchange evaluation. Nodes the
-transposition table holds no move for are searched at reduced depth. Late move reductions are
-logarithmic, one ply less for quiet moves with a good history and continuation history and at
-open-window nodes, and one ply more when the table move is a singular quiet move. Moves are ordered
-by killer moves, countermoves, history, continuation history after the previous two moves, and
-static exchange evaluation. The search constants were tuned with the SPSA tuner.
+aspiration windows, Lazy SMP across threads that each keep their own history tables, a
+transposition table, and a quiescence search with delta pruning and pruning of losing captures by
+static exchange evaluation. It extends checks and singular table moves, a singular move by two
+plies when every other move falls short by a further margin, and searches a table move that is not
+singular one ply shallower when its table score reaches beta. It cuts off nodes where the singular
+test finds several moves reaching beta and nodes whose window lies beyond the nearest possible
+mate, and prunes with null moves verified at depth, ProbCut, reverse futility pruning with a
+margin one ply smaller while the static evaluation is improving, futility pruning, razoring, late
+move pruning, and pruning of captures and quiet moves that lose material by static exchange
+evaluation. Nodes the transposition table holds no move for are searched at reduced depth. Late
+move reductions are logarithmic, one ply less for quiet moves with a good history and continuation
+history and at open-window nodes, and one ply more when the table move is a singular quiet move.
+Moves are ordered by killer moves, countermoves, history, continuation history after the previous
+two moves, and static exchange evaluation. The search constants were tuned with the SPSA tuner.
 
 Under a clock it plans the remaining time divided by the moves to go, thirty when the command
 names none, plus three quarters of the increment, and never plans to spend the last Move Overhead
