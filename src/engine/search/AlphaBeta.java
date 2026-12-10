@@ -1863,8 +1863,10 @@ public class AlphaBeta {
    * <p>
    * A node below the root that {@link #isDrawnByRule} scores zero. At depth zero or below the node
    * is a quiescence search, and at {@link #MAX_PLY}, or once the search has been stopped, it
-   * returns its static evaluation. Otherwise it takes these steps in order, of which the second to
-   * the fifth are skipped when the side to move is in check:
+   * returns its static evaluation. Otherwise the window is narrowed to the scores a mate from the
+   * node can reach, no lower than being mated at the node and no higher than mating with the next
+   * move, and a node left with no window returns alpha. It then takes these steps in order, of
+   * which the second to the fifth are skipped when the side to move is in check:
    * <ol>
    *   <li>A transposition table entry at least as deep as the node returns its score if exact, and
    *       narrows the window if a bound. The node's returned score is kept within the bounds the
@@ -1979,6 +1981,12 @@ public class AlphaBeta {
       return quiescenceSearch(state, board, alpha, beta, ply);
     } if (ply >= MAX_PLY) {
       return evaluateForSideToMove(stats, board);
+    }
+
+    alpha = Math.max(alpha, -(MATE_VALUE - ply));
+    beta = Math.min(beta, MATE_VALUE - ply - 1);
+    if (alpha >= beta) {
+      return alpha;
     }
 
     final boolean openWindow = beta - alpha > ZERO_WINDOW;
