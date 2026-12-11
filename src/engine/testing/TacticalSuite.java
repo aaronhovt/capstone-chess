@@ -69,6 +69,9 @@ public class TacticalSuite {
   /** The command line flag requesting usage information. */
   private static final String HELP_FLAG = "--help";
 
+  /** The exit status used when the command line could not be read. */
+  private static final int USAGE_STATUS = 2;
+
   /** The depth override meaning that every position is searched to its own recorded depth. */
   private static final int NO_DEPTH_OVERRIDE = 0;
 
@@ -170,7 +173,9 @@ public class TacticalSuite {
    * Runs the suite from the command line. With no arguments every position is searched to its own
    * recorded depth, a single numeric argument overrides that depth for every position, the category
    * flag restricts the run to the named categories, the workers flag sets how many positions are
-   * searched at once, and the verbose flag prints the engine's own search output.
+   * searched at once, and the verbose flag prints the engine's own search output. Exits with status
+   * 1 when any position is failed, and with status 2, after printing the usage text, when the
+   * command line cannot be read.
    *
    * @param args The command line arguments, as described by the usage text.
    */
@@ -192,7 +197,7 @@ public class TacticalSuite {
         } catch (final IllegalArgumentException exception) {
           System.out.println("Unrecognised category: " + argument);
           printUsage();
-          return;
+          System.exit(USAGE_STATUS);
         }
       } else if (argument.startsWith(WORKERS_FLAG_PREFIX)) {
         try {
@@ -200,7 +205,7 @@ public class TacticalSuite {
         } catch (final NumberFormatException exception) {
           System.out.println("The worker count must be a number: " + argument);
           printUsage();
-          return;
+          System.exit(USAGE_STATUS);
         }
       } else {
         try {
@@ -208,19 +213,19 @@ public class TacticalSuite {
         } catch (final NumberFormatException exception) {
           System.out.println("Unrecognised argument: " + argument);
           printUsage();
-          return;
+          System.exit(USAGE_STATUS);
         }
       }
     }
     if (depthOverride != NO_DEPTH_OVERRIDE && depthOverride < 1) {
       System.out.println("The depth override must be at least one.");
       printUsage();
-      return;
+      System.exit(USAGE_STATUS);
     }
     if (workerThreads < 1) {
       System.out.println("The worker count must be at least one.");
       printUsage();
-      return;
+      System.exit(USAGE_STATUS);
     }
     System.exit(run(depthOverride, verbose, workerThreads, categories) ? 0 : 1);
   }
@@ -552,7 +557,8 @@ public class TacticalSuite {
             it raises peak memory in proportion. A verbose run uses one worker whatever is asked
             for, so that the engine's own output stays readable.
 
-            The suite exits with a non-zero status when any position is failed.""");
+            The suite exits with status 1 when any position is failed, and with status 2 when its
+            command line cannot be read.""");
   }
 
   /**
