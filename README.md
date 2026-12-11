@@ -290,12 +290,13 @@ before it, and the first on the games of the hand-tuned evaluators. Endings in w
 only its king against enough material to mate are scored by a mop-up rule that drives the bare king
 to the edge, and positions drawn by material are scored zero.
 
-In a gauntlet of 2,408 games at 60 seconds plus 0.6 seconds a move, played single-threaded against
-Leorik 3.1, Seer 2.4.0, Koivisto 6.0, and Halogen 12, revision fe5447d rated 3475 ± 10 on the CCRL
-Blitz scale, fitted with Ordo using those four engines' CCRL Blitz ratings as anchors. Leorik 3.1
-and Seer 2.4.0 are rated below it and Koivisto 6.0 and Halogen 12 above. The self-play harness
-measures the difference between two revisions of this engine and nothing else, so it shows whether
-a change helped, while a gauntlet against rated engines is what says where the engine stands.
+In a gauntlet of 2,408 games at 60 seconds plus 0.6 seconds a move, played single-threaded with
+256 MB of hash for every engine against Seer 2.4.0, Koivisto 6.0, Halogen 12, and Serendipity 1.0,
+revision 36c232c rated 3501 ± 10 on the CCRL Blitz scale, fitted with Ordo using those four engines'
+CCRL Blitz ratings as anchors. Seer 2.4.0 and Koivisto 6.0 are rated below it and Halogen 12 and
+Serendipity 1.0 above. The self-play harness measures the difference between two revisions of this
+engine and nothing else, so it shows whether a change helped, while a gauntlet against rated engines
+is what says where the engine stands.
 
 ## Acknowledgments
 
