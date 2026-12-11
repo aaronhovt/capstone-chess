@@ -21,7 +21,7 @@ import java.util.Map;
  * against one computed from scratch, the board copy and null move round trips, the round trip of
  * each position through {@link FenWriter} and {@link FenParser}, and the evaluation network
  * accumulators the board keeps. Run from the command line, it exits with status 1 when any check
- * fails.
+ * fails and with status 2 when its command line cannot be read.
  *
  * @author Aaron Ho
  */
@@ -66,6 +66,9 @@ public class PerftSuite {
 
   /** The command line flag requesting usage information. */
   private static final String HELP_FLAG = "--help";
+
+  /** The exit status used when the command line could not be read. */
+  private static final int USAGE_STATUS = 2;
 
   /** The command line keyword requesting a divide breakdown of a single position. */
   private static final String DIVIDE_COMMAND = "divide";
@@ -148,7 +151,8 @@ public class PerftSuite {
    * Zobrist consistency walk, the verify mutation flag adds a copy and null move round trip walk,
    * the verify FEN flag adds a FEN writer and parser round trip walk, the verify NNUE flag adds a
    * network accumulator walk, and the divide keyword breaks a single position down by root move
-   * instead of running the suite.
+   * instead of running the suite. Exits with status 1 when any check fails, and with status 2 when
+   * the command line cannot be read.
    *
    * @param args The command line arguments, as described by the usage text.
    */
@@ -184,14 +188,14 @@ public class PerftSuite {
         } catch (final NumberFormatException exception) {
           System.out.println("Unrecognised argument: " + argument);
           printUsage();
-          return;
+          System.exit(USAGE_STATUS);
         }
       }
     }
     if (maxDepth < 1) {
       System.out.println("The maximum depth must be at least one.");
       printUsage();
-      return;
+      System.exit(USAGE_STATUS);
     }
     System.exit(run(maxDepth, verifyHashes, verifyMutation, verifyFen, verifyNetwork, intMoves) ?
             0 : 1);
@@ -471,7 +475,7 @@ public class PerftSuite {
   private static void runDivide(final String[] args) {
     if (args.length < 3) {
       printUsage();
-      return;
+      System.exit(USAGE_STATUS);
     }
     final int depth;
     try {
@@ -479,11 +483,12 @@ public class PerftSuite {
     } catch (final NumberFormatException exception) {
       System.out.println("The divide depth must be a whole number: " + args[1]);
       printUsage();
+      System.exit(USAGE_STATUS);
       return;
     }
     if (depth < 1) {
       System.out.println("The divide depth must be at least one.");
-      return;
+      System.exit(USAGE_STATUS);
     }
     final String fen = STARTING_POSITION_KEYWORD.equalsIgnoreCase(args[2])
             ? FenParser.STARTING_POSITION_FEN
@@ -493,6 +498,7 @@ public class PerftSuite {
       board = FenParser.parse(fen);
     } catch (final IllegalArgumentException exception) {
       System.out.println("The position could not be parsed: " + exception.getMessage());
+      System.exit(USAGE_STATUS);
       return;
     }
     System.out.println(fen);
@@ -527,9 +533,10 @@ public class PerftSuite {
               PerftSuite divide <depth> startpos      break the starting position down by root move
               PerftSuite --help                       print this message
 
-            The suite exits with a non-zero status when any check fails. Depths beyond five are
-            expensive in this engine, which regenerates the legal moves of both players at every
-            node, so raise the depth only for a position under active investigation.""");
+            The suite exits with status 1 when any check fails, and with status 2 when its command
+            line cannot be read. Depths beyond five are expensive in this engine, which regenerates
+            the legal moves of both players at every node, so raise the depth only for a position
+            under active investigation.""");
   }
 
   /**
