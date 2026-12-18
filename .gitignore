@@ -6,3 +6,4 @@ capstone-chess-gui.jar
 capstone-chess-uci.jar
 data/
 __pycache__/
+/capstone-chess
