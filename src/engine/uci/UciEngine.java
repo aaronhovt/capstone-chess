@@ -179,13 +179,21 @@ public class UciEngine {
    * Runs the command loop on standard input, with standard output as the protocol channel.
    * Started without the module {@value VectorModule#NAME}, it runs the engine in a new Java process
    * that has it, as {@link VectorModule#relaunchIfMissing} describes.
+   * <p>
+   * Given {@value Bench#COMMAND} as its only argument, it instead runs {@link Bench#run} with
+   * standard output as the result channel, reads no command, and exits with status 0, or with
+   * status 1 if the bench's runs entered different node counts.
    *
-   * @param args The command line arguments, which are ignored.
+   * @param args The command line arguments: {@value Bench#COMMAND} alone, or anything else, which
+   *             is ignored.
    * @throws IOException If standard input cannot be read.
    */
   public static void main(final String[] args) throws IOException {
     VectorModule.relaunchIfMissing(UciEngine.class, args);
     final PrintStream protocol = new PrintStream(new FileOutputStream(FileDescriptor.out), true);
+    if (args.length == 1 && Bench.COMMAND.equals(args[0])) {
+      System.exit(Bench.run(protocol) ? 0 : 1);
+    }
     try (BufferedReader input = new BufferedReader(new InputStreamReader(System.in))) {
       new UciEngine(protocol).run(input);
     }
