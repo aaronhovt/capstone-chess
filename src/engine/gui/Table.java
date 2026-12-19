@@ -14,12 +14,10 @@ import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
-import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
-import java.awt.GridBagLayout;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -53,9 +51,6 @@ public final class Table {
   /** The position being played. */
   private Board board = Board.createStandardBoard();
 
-  /** The computer's last move, marked on the board, or {@code null}. */
-  private Move engineMove;
-
   /** The square of the piece the human has selected, or -1. */
   private int selectedSquare = -1;
 
@@ -83,9 +78,7 @@ public final class Table {
     this.historyPanel = new GameHistoryPanel();
     this.reportPanel = new DebugPanel();
     this.setup = new GameSetup(frame, true);
-    final JPanel boardHolder = new JPanel(new GridBagLayout());
-    boardHolder.add(this.boardView);
-    frame.add(boardHolder, BorderLayout.CENTER);
+    frame.add(this.boardView, BorderLayout.CENTER);
     frame.add(this.historyPanel, BorderLayout.EAST);
     frame.add(this.reportPanel, BorderLayout.SOUTH);
     JDialog.setDefaultLookAndFeelDecorated(true);
@@ -198,11 +191,12 @@ public final class Table {
   }
 
   /**
-   * Shows the position on the board view, with the selected piece outlined and the computer's
-   * last move marked.
+   * Shows the position on the board view, with the selected piece and the last move played
+   * marked.
    */
   private void redrawBoard() {
-    this.boardView.drawBoard(this.board, this.selectedSquare, this.engineMove);
+    final Move lastMove = this.moveLog.size() == 0 ? null : this.moveLog.getMoves().getLast();
+    this.boardView.drawBoard(this.board, this.selectedSquare, lastMove);
   }
 
   /**
@@ -230,12 +224,8 @@ public final class Table {
     positionReplaced();
   }
 
-  /**
-   * Clears the selection and the mark of the computer's last move, which belong to the position
-   * just left, and moves the game on.
-   */
+  /** Clears the selection, which belongs to the position just left, and moves the game on. */
   private void positionReplaced() {
-    this.engineMove = null;
     this.selectedSquare = -1;
     afterPositionChange();
   }
@@ -461,7 +451,6 @@ public final class Table {
           return;
         }
         final String notation = bestMove.toNotation(Table.this.board);
-        Table.this.engineMove = bestMove;
         Table.this.board.makeMove(bestMove);
         Table.this.moveLog.add(bestMove, notation);
         afterPositionChange();
