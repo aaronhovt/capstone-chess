@@ -74,7 +74,22 @@ public final class Table {
   private Table() {
     final JFrame frame = new JFrame("Capstone Chess");
     frame.setJMenuBar(createMenuBar());
-    this.boardView = new BoardView(this::squareClicked);
+    this.boardView = new BoardView(new BoardView.BoardListener() {
+      @Override
+      public boolean canPickUp(final int square) {
+        return isOwnPieceOnHumanTurn(square);
+      }
+
+      @Override
+      public void squareClicked(final int square, final MouseEvent event) {
+        Table.this.squareClicked(square, event);
+      }
+
+      @Override
+      public void pieceDropped(final int origin, final int destination) {
+        Table.this.pieceDropped(origin, destination);
+      }
+    });
     this.historyPanel = new GameHistoryPanel();
     this.reportPanel = new DebugPanel();
     this.setup = new GameSetup(frame, true);
@@ -131,12 +146,14 @@ public final class Table {
   }
 
   /**
-   * Brings every panel up to date with the position and moves the game on: reports the end of
-   * the game if it has ended, or starts a search if the computer is to move. While a search is
-   * still running, the game is moved on only once that search finishes, so one search runs at a
-   * time. Starting a search prints a line to {@link System#out}.
+   * Hides the promotion choice if it is shown, brings every panel up to date with the position
+   * and moves the game on: reports the end of the game if it has ended, or starts a search if the
+   * computer is to move. While a search is still running, the game is moved on only once that
+   * search finishes, so one search runs at a time. Starting a search prints a line to
+   * {@link System#out}.
    */
   private void afterPositionChange() {
+    this.boardView.cancelPromotionChoice();
     this.historyPanel.redo(this.board, this.moveLog);
     redrawBoard();
     this.reportPanel.redo();
@@ -276,17 +293,41 @@ public final class Table {
   }
 
   /**
-   * Handles a click on a square of the board. A left click selects a piece of the side to move,
-   * or, with one selected, plays the move from its square to this one if that is a legal move,
-   * and clears the selection either way. A right click clears the selection. Clicks are ignored
-   * while the computer is to move or the game is over.
+   * Returns whether a human is to move in a game that has not ended.
+   *
+   * @return {@code true} if the human to move may play a move now.
+   */
+  private boolean isHumanTurn() {
+    return !this.setup.isAIPlayer(this.board.currentPlayer()) &&
+            !BoardUtils.isEndOfGame(this.board) && !BoardUtils.isDrawnPosition(this.board);
+  }
+
+  /**
+   * Returns whether it is a human's turn and the given square holds a piece of the side to move.
+   *
+   * @param square The square.
+   * @return {@code true} if the piece on the square may be moved now.
+   */
+  private boolean isOwnPieceOnHumanTurn(final int square) {
+    if (!isHumanTurn()) {
+      return false;
+    }
+    final Piece piece = this.board.getPiece(square);
+    return piece != null && piece.getPieceAllegiance() == this.board.currentPlayer().getAlliance();
+  }
+
+  /**
+   * Handles a click on a square of the board. A left click on a piece of the side to move selects
+   * it, or clears the selection if that piece is already selected; with a piece selected, a left
+   * click on any other square tries the move from the selected square to it and clears the
+   * selection. A right click clears the selection. Clicks are ignored while the computer is to
+   * move or the game is over.
    *
    * @param square The square clicked.
    * @param event The click.
    */
   private void squareClicked(final int square, final MouseEvent event) {
-    if (this.setup.isAIPlayer(this.board.currentPlayer()) || BoardUtils.isEndOfGame(this.board) ||
-            BoardUtils.isDrawnPosition(this.board)) {
+    if (!isHumanTurn()) {
       return;
     }
     if (SwingUtilities.isRightMouseButton(event)) {
@@ -297,68 +338,86 @@ public final class Table {
     if (!SwingUtilities.isLeftMouseButton(event)) {
       return;
     }
+    if (square == this.selectedSquare) {
+      this.selectedSquare = -1;
+      redrawBoard();
+      return;
+    }
+    if (isOwnPieceOnHumanTurn(square)) {
+      this.selectedSquare = square;
+      redrawBoard();
+      return;
+    }
     if (this.selectedSquare < 0) {
-      final Piece piece = this.board.getPiece(square);
-      if (piece != null && piece.getPieceAllegiance() == this.board.currentPlayer().getAlliance()) {
-        this.selectedSquare = square;
-      }
-      redrawBoard();
       return;
     }
-    final Move move = chooseMove(this.selectedSquare, square);
+    final int origin = this.selectedSquare;
     this.selectedSquare = -1;
-    if (move == null) {
+    tryMove(origin, square);
+  }
+
+  /**
+   * Handles a piece dragged from one square and dropped on another: clears the selection and
+   * tries the move between them. Ignored unless a human is to move.
+   *
+   * @param origin The square the piece was picked up from.
+   * @param destination The square it was dropped on.
+   */
+  private void pieceDropped(final int origin, final int destination) {
+    if (!isHumanTurn()) {
+      return;
+    }
+    this.selectedSquare = -1;
+    tryMove(origin, destination);
+  }
+
+  /**
+   * Plays the legal move of the side to move between the given squares, if there is one. For a
+   * promotion it first shows the promotion choice on the board, and plays the move with the
+   * chosen piece once the player chooses, unless the choice is dismissed or the position has
+   * changed by then. Without such a move the board is redrawn and nothing else happens.
+   *
+   * @param origin The square the move leaves.
+   * @param destination The square it arrives on.
+   */
+  private void tryMove(final int origin, final int destination) {
+    final Move move = Move.find(this.board, origin, destination);
+    if (move == Move.nullMove() ||
+            move.getMovedPiece().getPieceAllegiance() != this.board.currentPlayer().getAlliance() ||
+            !this.board.isLegal(move)) {
       redrawBoard();
       return;
     }
+    if (move.getPromotionPiece() == null) {
+      play(move);
+      return;
+    }
+    redrawBoard();
+    final Board position = this.board;
+    final int plyCount = position.getPlyCount();
+    final long zobristHash = position.getZobristHash();
+    this.boardView.choosePromotion(destination, position.currentPlayer().getAlliance(),
+            promotion -> {
+              if (promotion == null || this.board != position ||
+                      position.getPlyCount() != plyCount ||
+                      position.getZobristHash() != zobristHash) {
+                redrawBoard();
+                return;
+              }
+              play(Move.find(position, origin, destination, promotion));
+            });
+  }
+
+  /**
+   * Plays a legal move of the human to move, records it and moves the game on.
+   *
+   * @param move The move.
+   */
+  private void play(final Move move) {
     final String notation = move.toNotation(this.board);
     this.board.makeMove(move);
     this.moveLog.add(move, notation);
     afterPositionChange();
-  }
-
-  /**
-   * Returns the legal move of the side to move between the given squares, asking which piece to
-   * promote to when it is a promotion.
-   *
-   * @param origin The square the move leaves.
-   * @param destination The square it arrives on.
-   * @return The move, or {@code null} if there is no such legal move or the promotion was
-   *     cancelled.
-   */
-  private Move chooseMove(final int origin, final int destination) {
-    Move move = Move.find(this.board, origin, destination);
-    if (move == Move.nullMove() ||
-            move.getMovedPiece().getPieceAllegiance() != this.board.currentPlayer().getAlliance()) {
-      return null;
-    }
-    if (move.getPromotionPiece() != null) {
-      final Piece.PieceType promotion = askForPromotion();
-      if (promotion == null) {
-        return null;
-      }
-      move = Move.find(this.board, origin, destination, promotion);
-    }
-    return this.board.isLegal(move) ? move : null;
-  }
-
-  /**
-   * Asks the player which piece a promoting pawn should become.
-   *
-   * @return The chosen piece type, or {@code null} if the player dismissed the dialog.
-   */
-  private Piece.PieceType askForPromotion() {
-    final String[] choices = { "Queen", "Rook", "Bishop", "Knight" };
-    final int chosen = JOptionPane.showOptionDialog(this.boardView, "Promote the pawn to:",
-            "Pawn Promotion", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null,
-            choices, choices[0]);
-    return switch (chosen) {
-      case 0 -> Piece.PieceType.QUEEN;
-      case 1 -> Piece.PieceType.ROOK;
-      case 2 -> Piece.PieceType.BISHOP;
-      case 3 -> Piece.PieceType.KNIGHT;
-      default -> null;
-    };
   }
 
   /**

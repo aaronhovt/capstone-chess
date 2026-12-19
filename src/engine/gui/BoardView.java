@@ -1,5 +1,6 @@
 package engine.gui;
 
+import engine.Alliance;
 import engine.board.Board;
 import engine.board.BoardUtils;
 import engine.board.Move;
@@ -24,30 +25,53 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * The chess board as one component. It draws the board as large as the component allows,
  * centred, with the files and ranks named in the frame, the two squares of the last move tinted,
  * the square of the selected piece tinted more strongly, and a red glow under the king of the side
- * to move when it is in check, and reports which square a click lands on. The board can be shown
- * from either side.
+ * to move when it is in check. It reports clicks on the squares, lets the player drag a piece the
+ * listener allows to be picked up and reports where it is dropped, and shows the choice of piece
+ * for a promoting pawn over the board. The board can be shown from either side.
  *
  * @author Aaron Ho
  */
 @SuppressWarnings("serial")
 final class BoardView extends JComponent {
 
-  /** Receives the clicks on the board's squares. */
-  @FunctionalInterface
-  interface SquareClickListener {
+  /**
+   * Receives what the player does on the board. Every method is called on the event dispatch
+   * thread.
+   */
+  interface BoardListener {
 
     /**
-     * Called on the event dispatch thread when a square is clicked.
+     * Returns whether the piece on the given square may be picked up and dragged now.
+     *
+     * @param square The square pressed, 0 for a8 through 63 for h1.
+     * @return {@code true} if the piece there may be dragged.
+     */
+    boolean canPickUp(int square);
+
+    /**
+     * Called when a square is clicked: a mouse button pressed and released on it, with no piece
+     * dragged off it in between. A piece picked up and dropped back on its own square counts as a
+     * click on that square.
      *
      * @param square The square clicked, 0 for a8 through 63 for h1.
-     * @param event The click.
+     * @param event The release of the button.
      */
     void squareClicked(int square, MouseEvent event);
+
+    /**
+     * Called when a piece picked up from one square is dropped on another square of the board. A
+     * piece dropped off the board is put back and reported to no method.
+     *
+     * @param origin The square the piece was picked up from.
+     * @param destination The square it was dropped on.
+     */
+    void pieceDropped(int origin, int destination);
   }
 
   /**
@@ -141,6 +165,25 @@ final class BoardView extends JComponent {
   private static final float CHECK_GLOW_RADIUS = 0.7f;
 
   /**
+   * The pieces a pawn may promote to, in the order the promotion choice shows them, from the
+   * promotion square towards the middle of the board.
+   */
+  private static final Piece.PieceType[] PROMOTION_CHOICES = { Piece.PieceType.QUEEN,
+      Piece.PieceType.KNIGHT, Piece.PieceType.ROOK, Piece.PieceType.BISHOP };
+
+  /** The translucent shade laid over the board while the promotion choice is shown. */
+  private static final Color PROMOTION_SHADE = new Color(0, 0, 0, 130);
+
+  /** The disc behind each piece of the promotion choice. */
+  private static final Color PROMOTION_DISC_COLOR = new Color(0xF4EEE2);
+
+  /** The disc behind the piece of the promotion choice under the mouse. */
+  private static final Color PROMOTION_HOVER_DISC_COLOR = new Color(0xEBC75A);
+
+  /** The width of a piece of the promotion choice, as a fraction of the square's width. */
+  private static final double PROMOTION_PIECE_SHARE = 0.86;
+
+  /**
    * The piece images read so far, keyed by SVG file path, with {@code null} for a file that could
    * not be read. Only ever touched on the event dispatch thread.
    */
@@ -161,23 +204,227 @@ final class BoardView extends JComponent {
   /** Whether the board is shown from Black's side. */
   private boolean flipped;
 
+  /** The receiver of what the player does on the board. */
+  private final BoardListener listener;
+
+  /**
+   * The mouse button held down since it was pressed on the board, or
+   * {@link MouseEvent#NOBUTTON} when none is.
+   */
+  private int heldButton = MouseEvent.NOBUTTON;
+
+  /** The square the held button was pressed on, or -1 if it was pressed off the squares. */
+  private int pressedSquare = -1;
+
+  /** The square of the piece picked up with the held button, or -1 if none was. */
+  private int dragOrigin = -1;
+
+  /**
+   * Where the mouse is while a picked-up piece is being dragged, or {@code null} if the mouse has
+   * not moved since the piece was picked up.
+   */
+  private Point dragPoint;
+
+  /** The square of the pawn's promotion while the promotion choice is shown, or -1. */
+  private int promotionSquare = -1;
+
+  /** The side whose pawn is promoting while the promotion choice is shown. */
+  private Alliance promotionSide;
+
+  /** The receiver of the piece chosen while the promotion choice is shown, or {@code null}. */
+  private Consumer<Piece.PieceType> promotionReceiver;
+
+  /** The square of the promotion choice under the mouse, or -1. */
+  private int promotionHover = -1;
+
   /**
    * Creates the board view, showing no position until {@link #drawBoard} is called.
    *
-   * @param listener The receiver of clicks on the squares.
+   * @param listener The receiver of what the player does on the board.
    */
-  BoardView(final SquareClickListener listener) {
+  BoardView(final BoardListener listener) {
+    this.listener = listener;
     setPreferredSize(PREFERRED_SIZE);
     setFocusable(false);
-    addMouseListener(new MouseAdapter() {
+    final MouseAdapter mouse = new MouseAdapter() {
       @Override
-      public void mouseClicked(final MouseEvent event) {
-        final int square = squareAt(event.getPoint());
-        if (square >= 0) {
-          listener.squareClicked(square, event);
-        }
+      public void mousePressed(final MouseEvent event) {
+        buttonPressed(event);
       }
-    });
+
+      @Override
+      public void mouseDragged(final MouseEvent event) {
+        mouseDraggedTo(event.getPoint());
+      }
+
+      @Override
+      public void mouseReleased(final MouseEvent event) {
+        buttonReleased(event);
+      }
+
+      @Override
+      public void mouseMoved(final MouseEvent event) {
+        hoverPromotionChoice(squareAt(event.getPoint()));
+      }
+
+      @Override
+      public void mouseExited(final MouseEvent event) {
+        hoverPromotionChoice(-1);
+      }
+    };
+    addMouseListener(mouse);
+    addMouseMotionListener(mouse);
+  }
+
+  /**
+   * Shows the choice of piece for a promoting pawn over the board, as a column of four pieces
+   * running from the promotion square towards the middle of the board. A click on one of them
+   * hides the choice and passes its piece type to the receiver; a click anywhere else hides it and
+   * passes {@code null}. Until then the board takes no other clicks or drags. Must be called on
+   * the event dispatch thread.
+   *
+   * @param square The square the pawn promotes on, on the first or last rank.
+   * @param side The side of the promoting pawn.
+   * @param receiver The receiver of the chosen piece type, or of {@code null} if the choice was
+   *     dismissed.
+   */
+  void choosePromotion(final int square, final Alliance side,
+                       final Consumer<Piece.PieceType> receiver) {
+    this.promotionSquare = square;
+    this.promotionSide = side;
+    this.promotionReceiver = receiver;
+    this.promotionHover = -1;
+    repaint();
+  }
+
+  /**
+   * Hides the promotion choice, if it is shown, without passing anything to its receiver. Must be
+   * called on the event dispatch thread.
+   */
+  void cancelPromotionChoice() {
+    if (this.promotionReceiver != null) {
+      this.promotionSquare = -1;
+      this.promotionSide = null;
+      this.promotionReceiver = null;
+      this.promotionHover = -1;
+      repaint();
+    }
+  }
+
+  /**
+   * Handles a mouse button pressed on the component: with the promotion choice shown, a left
+   * press makes or dismisses the choice; otherwise the button is held, and a left press on a piece
+   * the listener allows picks it up. A press while another button is held is ignored.
+   *
+   * @param event The press.
+   */
+  private void buttonPressed(final MouseEvent event) {
+    if (this.heldButton != MouseEvent.NOBUTTON) {
+      return;
+    }
+    final int square = squareAt(event.getPoint());
+    if (this.promotionReceiver != null) {
+      if (SwingUtilities.isLeftMouseButton(event)) {
+        final Consumer<Piece.PieceType> receiver = this.promotionReceiver;
+        final Piece.PieceType chosen = promotionChoiceAt(square);
+        cancelPromotionChoice();
+        receiver.accept(chosen);
+      }
+      return;
+    }
+    this.heldButton = event.getButton();
+    this.pressedSquare = square;
+    if (square >= 0 && SwingUtilities.isLeftMouseButton(event) &&
+            this.listener.canPickUp(square)) {
+      this.dragOrigin = square;
+    }
+  }
+
+  /**
+   * Moves the picked-up piece, if there is one, to follow the mouse.
+   *
+   * @param point Where the mouse is.
+   */
+  private void mouseDraggedTo(final Point point) {
+    if (this.dragOrigin >= 0) {
+      this.dragPoint = point;
+      repaint();
+    }
+  }
+
+  /**
+   * Handles the release of the held mouse button: drops the picked-up piece, if one was dragged
+   * off its square, or reports a click if the button is released on the square it was pressed on.
+   *
+   * @param event The release.
+   */
+  private void buttonReleased(final MouseEvent event) {
+    if (event.getButton() != this.heldButton) {
+      return;
+    }
+    final int square = squareAt(event.getPoint());
+    final int origin = this.dragOrigin;
+    final int pressed = this.pressedSquare;
+    this.heldButton = MouseEvent.NOBUTTON;
+    this.pressedSquare = -1;
+    this.dragOrigin = -1;
+    this.dragPoint = null;
+    if (origin >= 0 && square >= 0 && square != origin) {
+      this.listener.pieceDropped(origin, square);
+    } else if (square >= 0 && square == pressed) {
+      this.listener.squareClicked(square, event);
+    }
+    repaint();
+  }
+
+  /**
+   * Marks the piece of the promotion choice on the given square, if there is one, as under the
+   * mouse.
+   *
+   * @param square The square under the mouse, or -1.
+   */
+  private void hoverPromotionChoice(final int square) {
+    final int hover = promotionChoiceAt(square) == null ? -1 : square;
+    if (hover != this.promotionHover) {
+      this.promotionHover = hover;
+      repaint();
+    }
+  }
+
+  /**
+   * Returns the piece type the promotion choice shows on the given square.
+   *
+   * @param square The square.
+   * @return The piece type, or {@code null} if the choice is not shown or does not cover the
+   *     square.
+   */
+  private Piece.PieceType promotionChoiceAt(final int square) {
+    if (this.promotionReceiver == null || square < 0) {
+      return null;
+    }
+    for (int index = 0; index < PROMOTION_CHOICES.length; index++) {
+      if (promotionChoiceSquare(index) == square) {
+        return PROMOTION_CHOICES[index];
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns the square the promotion choice shows the piece at the given index of
+   * {@link #PROMOTION_CHOICES} on: the promotion square for the first, then the squares of the
+   * same file running towards the middle of the board as it is shown.
+   *
+   * @param index The index of the piece.
+   * @return The square.
+   */
+  private int promotionChoiceSquare(final int index) {
+    final int shown = this.flipped ? BoardUtils.NUM_TILES - 1 - this.promotionSquare :
+            this.promotionSquare;
+    final int row = shown / BoardUtils.NUM_TILES_PER_ROW;
+    final int column = shown % BoardUtils.NUM_TILES_PER_ROW;
+    final int choiceRow = row == 0 ? index : row - index;
+    return squareShownAt(choiceRow, column);
   }
 
   /**
@@ -232,23 +479,73 @@ final class BoardView extends JComponent {
             canvas.setColor(LAST_MOVE_TINT);
             canvas.fillRect(x, y, size, size);
           }
-          if (square == this.selectedSquare) {
+          final boolean lifted = this.dragPoint != null && square == this.dragOrigin;
+          if (square == this.selectedSquare || lifted) {
             canvas.setColor(SELECTED_TINT);
             canvas.fillRect(x, y, size, size);
           }
           if (square == checkedKingSquare) {
             paintCheckGlow(canvas, x, y, size);
           }
-          final Piece piece = this.board == null ? null : this.board.getPiece(square);
-          final VectorImage image = piece == null ? null : pieceImage(piece);
+          final VectorImage image = lifted ? null : pieceImageOn(square);
           if (image != null) {
             image.draw(canvas, x, y, size, size);
           }
         }
       }
+      if (this.dragPoint != null) {
+        final VectorImage dragged = pieceImageOn(this.dragOrigin);
+        if (dragged != null) {
+          dragged.draw(canvas, this.dragPoint.x - size / 2.0, this.dragPoint.y - size / 2.0,
+                  size, size);
+        }
+      }
+      if (this.promotionReceiver != null) {
+        paintPromotionChoice(canvas, layout);
+      }
     } finally {
       canvas.dispose();
     }
+  }
+
+  /**
+   * Shades the squares and draws the promotion choice over them, each piece on a disc, the one
+   * under the mouse on a disc of another colour.
+   *
+   * @param canvas The graphics context to draw on.
+   * @param layout Where the board lies.
+   */
+  private void paintPromotionChoice(final Graphics2D canvas, final Layout layout) {
+    final int size = layout.square();
+    canvas.setColor(PROMOTION_SHADE);
+    canvas.fillRect(layout.squaresLeft(), layout.squaresTop(), layout.span(), layout.span());
+    final double pieceSize = size * PROMOTION_PIECE_SHARE;
+    final double inset = (size - pieceSize) / 2.0;
+    for (int index = 0; index < PROMOTION_CHOICES.length; index++) {
+      final int square = promotionChoiceSquare(index);
+      final int shown = this.flipped ? BoardUtils.NUM_TILES - 1 - square : square;
+      final int x = layout.squaresLeft() + (shown % BoardUtils.NUM_TILES_PER_ROW) * size;
+      final int y = layout.squaresTop() + (shown / BoardUtils.NUM_TILES_PER_ROW) * size;
+      canvas.setColor(square == this.promotionHover ? PROMOTION_HOVER_DISC_COLOR :
+              PROMOTION_DISC_COLOR);
+      canvas.fillOval(x + 1, y + 1, size - 2, size - 2);
+      final VectorImage image = pieceImage(this.promotionSide, PROMOTION_CHOICES[index]);
+      if (image != null) {
+        image.draw(canvas, x + inset, y + inset, pieceSize, pieceSize);
+      }
+    }
+  }
+
+  /**
+   * Returns the image of the piece on the given square of the position shown.
+   *
+   * @param square The square.
+   * @return The image, or {@code null} if there is no position, the square is empty or the
+   *     piece's image could not be read.
+   */
+  private VectorImage pieceImageOn(final int square) {
+    final Piece piece = this.board == null ? null : this.board.getPiece(square);
+    return piece == null ? null : pieceImage(piece.getPieceAllegiance(), piece.getPieceType());
   }
 
   /**
@@ -403,16 +700,16 @@ final class BoardView extends JComponent {
   }
 
   /**
-   * Returns the image of the given piece, reading it from its SVG file the first time it is
-   * needed. A file that cannot be read is reported on {@link System#out} once and its piece is not
-   * drawn.
+   * Returns the image of a piece of the given side and type, reading it from its SVG file the
+   * first time it is needed. A file that cannot be read is reported on {@link System#out} once and
+   * its piece is not drawn.
    *
-   * @param piece The piece.
+   * @param side The piece's side.
+   * @param type The piece's type.
    * @return The image, or {@code null} if the file could not be read.
    */
-  private static VectorImage pieceImage(final Piece piece) {
-    final String path = PIECE_IMAGE_DIRECTORY + piece.getPieceAllegiance().toString().charAt(0) +
-            piece + ".svg";
+  private static VectorImage pieceImage(final Alliance side, final Piece.PieceType type) {
+    final String path = PIECE_IMAGE_DIRECTORY + side.toString().charAt(0) + type + ".svg";
     VectorImage image = PIECE_IMAGES.get(path);
     if (image == null && !PIECE_IMAGES.containsKey(path)) {
       try {
