@@ -14,10 +14,13 @@ import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.KeyboardFocusManager;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -26,12 +29,17 @@ import java.util.List;
 /**
  * The game window: the board, the move list, the search report strip and the Options menu. A
  * human plays a side by clicking squares, and the computer plays the sides the Setup Game dialog
- * gives it, searching on a background thread. Everything else runs on the event dispatch thread.
+ * gives it, searching on a background thread for the time per move or to the depth that dialog
+ * sets. Options, Move now, or the space bar while the computer is searching, makes it play the
+ * best move it has found so far. Everything else runs on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
  */
 public final class Table {
+
+  /** The depth a search for a time per move is limited to, as UCI limits a search by time. */
+  private static final int TIME_LIMITED_DEPTH = 64;
 
   /** The view of the board. */
   private final BoardView boardView;
@@ -42,8 +50,11 @@ public final class Table {
   /** The search report strip below the board. */
   private final DebugPanel reportPanel;
 
-  /** The Setup Game dialog, which says who plays each side and how deep the computer searches. */
+  /** The Setup Game dialog, which says who plays each side and how long the computer searches. */
   private final GameSetup setup;
+
+  /** The Move now menu item, enabled only while a search is running. */
+  private final JMenuItem moveNowItem = menuItem("Move now", KeyEvent.VK_N, this::moveNow);
 
   /** The moves played since the game or the loaded position began. */
   private final MoveLog moveLog = new MoveLog();
@@ -99,6 +110,8 @@ public final class Table {
     JDialog.setDefaultLookAndFeelDecorated(true);
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
     frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
+    KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(
+            event -> isMoveNowKey(event, frame));
     frame.setVisible(true);
   }
 
@@ -117,9 +130,15 @@ public final class Table {
     options.setMnemonic(KeyEvent.VK_O);
     options.add(menuItem("New Game", KeyEvent.VK_P, () -> startFrom(Board.createStandardBoard())));
     options.add(menuItem("Undo last move", KeyEvent.VK_M, this::undoLastMove));
+    this.moveNowItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0));
+    this.moveNowItem.setEnabled(false);
+    options.add(this.moveNowItem);
     options.add(menuItem("Load FEN", KeyEvent.VK_F, this::loadPosition));
     options.add(menuItem("Setup Game", KeyEvent.VK_S, () -> {
       this.setup.promptUser();
+      if (!this.setup.isAIPlayer(this.board.currentPlayer())) {
+        stopSearch();
+      }
       afterPositionChange();
     }));
     options.add(menuItem("Flip board", KeyEvent.VK_UNDEFINED, () -> {
@@ -146,6 +165,45 @@ public final class Table {
   }
 
   /**
+   * Returns whether a key event is a press, release or typing of the space bar, with no modifier,
+   * in the game window while a search is running, and if it is a press, makes the computer move
+   * now. The key events this returns {@code true} for go no further, so the component with the
+   * keyboard focus does not receive them.
+   *
+   * @param event The key event.
+   * @param frame The game window.
+   * @return {@code true} if the event was taken as Move now.
+   */
+  private boolean isMoveNowKey(final KeyEvent event, final JFrame frame) {
+    final boolean space = event.getID() == KeyEvent.KEY_TYPED ? event.getKeyChar() == ' '
+            : event.getKeyCode() == KeyEvent.VK_SPACE;
+    final Component source = event.getComponent();
+    if (!space || event.getModifiersEx() != 0 || this.activeSearch == null || source == null ||
+            source != frame && SwingUtilities.getWindowAncestor(source) != frame) {
+      return false;
+    }
+    if (event.getID() == KeyEvent.KEY_PRESSED) {
+      moveNow();
+    }
+    return true;
+  }
+
+  /**
+   * Makes the computer play the best move it has found so far, if it is searching. A search that
+   * has not finished its first iteration plays its move once that iteration finishes.
+   */
+  private void moveNow() {
+    stopSearch();
+  }
+
+  /** Asks the running search, if there is one, to stop. */
+  private void stopSearch() {
+    if (this.activeSearch != null) {
+      this.engine.requestStop();
+    }
+  }
+
+  /**
    * Hides the promotion choice if it is shown, brings every panel up to date with the position
    * and moves the game on: reports the end of the game if it has ended, or starts a search if the
    * computer is to move. While a search is still running, the game is moved on only once that
@@ -169,6 +227,7 @@ public final class Table {
     } else if (this.setup.isAIPlayer(toMove)) {
       System.out.println(toMove + " is thinking....");
       this.activeSearch = new EngineSearch();
+      this.moveNowItem.setEnabled(true);
       this.activeSearch.execute();
     }
   }
@@ -241,8 +300,12 @@ public final class Table {
     positionReplaced();
   }
 
-  /** Clears the selection, which belongs to the position just left, and moves the game on. */
+  /**
+   * Stops the running search, whose move belongs to the position just left, clears the selection,
+   * which belongs to that position too, and moves the game on.
+   */
   private void positionReplaced() {
+    stopSearch();
     this.selectedSquare = -1;
     afterPositionChange();
   }
@@ -423,7 +486,7 @@ public final class Table {
   /**
    * A search for the computer's move, run on a background thread against a private copy of the
    * position. The move it finds is played when it finishes, unless the game has moved on in the
-   * meantime.
+   * meantime or a human now plays the side to move.
    */
   private final class EngineSearch extends SwingWorker<Move, Void> {
 
@@ -435,6 +498,12 @@ public final class Table {
 
     /** The search depth, read from the Setup Game dialog when this search is created. */
     private final int searchDepth;
+
+    /**
+     * The milliseconds to search for, or {@link AlphaBeta#UNLIMITED_TIME} for a search to a fixed
+     * depth, read from the Setup Game dialog when this search is created.
+     */
+    private final long timeLimitMillis;
 
     /** The engine this search runs on. */
     private final AlphaBeta searchEngine;
@@ -453,15 +522,20 @@ public final class Table {
 
     /**
      * Creates the search on the event dispatch thread, reading there everything the search needs
-     * from the game and the Setup Game dialog.
+     * from the game and the Setup Game dialog, and withdraws any stop requested of the engine
+     * before.
      */
     private EngineSearch() {
       this.gameBoard = Table.this.board;
       this.plyCountAtStart = this.gameBoard.getPlyCount();
       this.zobristHashAtStart = this.gameBoard.getZobristHash();
       this.searchBoard = this.gameBoard.copy();
-      this.searchDepth = Table.this.setup.getSearchDepth();
+      final GameSetup choices = Table.this.setup;
+      this.searchDepth = choices.isDepthLimited() ? choices.getSearchDepth() : TIME_LIMITED_DEPTH;
+      this.timeLimitMillis = choices.isDepthLimited() ? AlphaBeta.UNLIMITED_TIME :
+              choices.getMoveTimeMillis();
       this.searchEngine = engine();
+      this.searchEngine.clearStopRequest();
     }
 
     /**
@@ -471,7 +545,8 @@ public final class Table {
      */
     @Override
     protected Move doInBackground() {
-      return this.searchEngine.execute(this.searchBoard, this.searchDepth);
+      return this.searchEngine.execute(this.searchBoard, this.searchDepth,
+              AlphaBeta.UNLIMITED_NODES, this.timeLimitMillis);
     }
 
     /**
@@ -490,12 +565,13 @@ public final class Table {
 
     /**
      * Plays the move the search found and moves the game on, unless the position the search was
-     * run against has since changed or the search found no move, either of which it reports on
-     * {@link System#out}. Runs on the event dispatch thread.
+     * run against has since changed, a human now plays the side to move or the search found no
+     * move, any of which it reports on {@link System#out}. Runs on the event dispatch thread.
      */
     @Override
     protected void done() {
       Table.this.activeSearch = null;
+      Table.this.moveNowItem.setEnabled(false);
       try {
         final Move bestMove = get();
         assert this.searchBoard.getZobristHash() == this.zobristHashAtStart :
@@ -503,6 +579,10 @@ public final class Table {
         if (positionHasMovedOn(Table.this.board)) {
           System.out.println("Discarding the computer's move: the position changed while it " +
                   "was thinking.");
+          return;
+        }
+        if (!Table.this.setup.isAIPlayer(Table.this.board.currentPlayer())) {
+          System.out.println("Discarding the computer's move: a human now plays that side.");
           return;
         }
         if (bestMove == Move.nullMove()) {
