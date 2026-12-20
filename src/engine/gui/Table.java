@@ -817,9 +817,10 @@ public final class Table {
   }
 
   /**
-   * Plays a legal move of the side to move, records it and moves the game on. Under a game clock,
-   * outside analysis mode, the move is first recorded on the clock; if the side to move has run
-   * out of time the move is not played, and moving the game on reports the loss on time.
+   * Plays a legal move of the side to move, records it with its check or mate sign and moves the
+   * game on. Under a game clock, outside analysis mode, the move is first recorded on the clock;
+   * if the side to move has run out of time the move is not played, and moving the game on
+   * reports the loss on time.
    *
    * @param move The move.
    */
@@ -831,8 +832,21 @@ public final class Table {
     }
     final String notation = move.toNotation(this.board);
     this.board.makeMove(move);
-    this.moveLog.add(move, notation);
+    this.moveLog.add(move, notation + checkSign(this.board.currentPlayer()));
     afterPositionChange();
+  }
+
+  /**
+   * Returns the sign that marks a move after which the given player is mated or in check.
+   *
+   * @param toMove The player to move after the move.
+   * @return "#" for mate, "+" for check, or an empty string.
+   */
+  private static String checkSign(final Player toMove) {
+    if (toMove.isInCheckMate()) {
+      return "#";
+    }
+    return toMove.isInCheck() ? "+" : "";
   }
 
   /**
@@ -1056,15 +1070,18 @@ public final class Table {
     }
   }
 
-  /** The moves of the game in the order they were played, each with its algebraic notation. */
+  /**
+   * The moves of the game in the order they were played, each with its standard algebraic
+   * notation and check or mate sign.
+   */
   public static final class MoveLog {
 
     /** The moves. */
     private final List<Move> moves = new ArrayList<>();
 
     /**
-     * The notation of each move, rendered against the position it was played from, at the same
-     * index as the move.
+     * The notation of each move, rendered against the position it was played from and followed
+     * by its check or mate sign, at the same index as the move.
      */
     private final List<String> notations = new ArrayList<>();
 
@@ -1104,7 +1121,8 @@ public final class Table {
      * Appends a move and its notation.
      *
      * @param move The move.
-     * @param notation Its notation, rendered against the position it was played from.
+     * @param notation Its notation, rendered against the position it was played from and
+     *                 followed by its check or mate sign.
      */
     void add(final Move move, final String notation) {
       this.moves.add(move);

@@ -1,7 +1,6 @@
 package engine.gui;
 
 import engine.board.Board;
-import engine.board.Move;
 
 import javax.swing.JPanel;
 import javax.swing.JScrollBar;
@@ -14,9 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The move list beside the board: one row per move number, with White's move in the first column
- * and Black's in the second, each cell reading "N. move" with N the row number. The last move
- * carries "+" or "#" when it gives check or mate.
+ * The move list beside the board: one row per move number, with the number in the first column,
+ * White's move in the second and Black's in the third, each move in standard algebraic notation
+ * with its check or mate sign.
  *
  * @author Aaron Ho
  */
@@ -29,6 +28,12 @@ final class GameHistoryPanel extends JPanel {
   /** The height of a row of the move table, in pixels. */
   private static final int ROW_HEIGHT = 15;
 
+  /** The width of the move number column, in pixels. */
+  private static final int NUMBER_COLUMN_WIDTH = 40;
+
+  /** The text in White's column of a row whose White move was played before the log began. */
+  private static final String NO_MOVE = "...";
+
   /** The rows of the move table. */
   private final MoveRows rows = new MoveRows();
 
@@ -40,56 +45,46 @@ final class GameHistoryPanel extends JPanel {
     super(new BorderLayout());
     final JTable table = new JTable(this.rows);
     table.setRowHeight(ROW_HEIGHT);
+    table.getColumnModel().getColumn(0).setMaxWidth(NUMBER_COLUMN_WIDTH);
     this.scrollPane = new JScrollPane(table);
     this.scrollPane.setPreferredSize(PREFERRED_SIZE);
     add(this.scrollPane, BorderLayout.CENTER);
   }
 
   /**
-   * Rebuilds the move table from the given log and scrolls to its end. A Black move with no White
-   * move before it in its row, as when a game starts with Black to move, is shown in a row of its
-   * own.
+   * Rebuilds the move table from the given log and scrolls to its end. Move numbers continue from
+   * the move number of the position the log began from. When the log begins with a Black move,
+   * its row shows "..." in White's column.
    *
    * @param board The board in the position after the last logged move.
    * @param moveLog The moves played and the notation each was played with.
    */
   void redo(final Board board, final Table.MoveLog moveLog) {
     final List<String[]> table = new ArrayList<>();
-    final List<Move> moves = moveLog.getMoves();
-    for (int index = 0; index < moves.size(); index++) {
-      final boolean white = moves.get(index).getMovedPiece().getPieceAllegiance().isWhite();
-      if (white || table.isEmpty() || table.get(table.size() - 1)[1] != null) {
-        table.add(new String[2]);
+    final int firstPly = board.getPlyCount() - moveLog.size();
+    for (int index = 0; index < moveLog.size(); index++) {
+      final int ply = firstPly + index;
+      final boolean white = ply % 2 == 0;
+      if (white || table.isEmpty()) {
+        table.add(new String[] { (ply / 2 + 1) + ".", white ? null : NO_MOVE, null });
       }
-      final String suffix = index == moves.size() - 1 ? checkSuffix(board) : "";
-      table.get(table.size() - 1)[white ? 0 : 1] =
-              table.size() + ". " + moveLog.getNotation(index) + suffix;
+      table.getLast()[white ? 1 : 2] = moveLog.getNotation(index);
     }
     this.rows.replace(table);
     final JScrollBar vertical = this.scrollPane.getVerticalScrollBar();
     vertical.setValue(vertical.getMaximum());
   }
 
-  /**
-   * Returns the mark for whether the side to move on the given board is mated or in check.
-   *
-   * @param board The board.
-   * @return "#" for mate, "+" for check, or an empty string.
-   */
-  private static String checkSuffix(final Board board) {
-    if (board.currentPlayer().isInCheckMate()) {
-      return "#";
-    }
-    return board.currentPlayer().isInCheck() ? "+" : "";
-  }
-
-  /** The table model of the move table, a list of rows of two cells each. */
+  /** The table model of the move table, a list of rows of three cells each. */
   private static final class MoveRows extends AbstractTableModel {
 
     /** The column headings. */
-    private static final String[] COLUMNS = { "White", "Black" };
+    private static final String[] COLUMNS = { "", "White", "Black" };
 
-    /** The rows, each holding White's and Black's move text, {@code null} where there is none. */
+    /**
+     * The rows, each holding the move number and White's and Black's move text, {@code null}
+     * where there is no move.
+     */
     private List<String[]> rows = List.of();
 
     /** Creates the model with no rows. */
