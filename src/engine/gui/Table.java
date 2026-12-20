@@ -1,5 +1,6 @@
 package engine.gui;
 
+import engine.Alliance;
 import engine.board.Board;
 import engine.board.BoardUtils;
 import engine.board.FenParser;
@@ -7,6 +8,7 @@ import engine.board.Move;
 import engine.piece.Piece;
 import engine.player.Player;
 import engine.search.AlphaBeta;
+import engine.search.TimeAllocation;
 
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -14,9 +16,11 @@ import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -29,8 +33,9 @@ import java.util.List;
 /**
  * The game window: the board, the move list, the search report strip and the Options menu. A
  * human plays a side by clicking squares, and the computer plays the sides the Setup Game dialog
- * gives it, searching on a background thread for the time per move or to the depth that dialog
- * sets. Options, Move now, or the space bar while the computer is searching, makes it play the
+ * gives it, searching on a background thread under the time control that dialog sets. Under a
+ * game clock both sides' clocks are shown above the move list, and a side whose clock runs out
+ * loses. Options, Move now, or the space bar while the computer is searching, makes it play the
  * best move it has found so far. Everything else runs on the event dispatch thread.
  *
  * @author Aaron Ho
@@ -41,6 +46,12 @@ public final class Table {
   /** The depth a search for a time per move is limited to, as UCI limits a search by time. */
   private static final int TIME_LIMITED_DEPTH = 64;
 
+  /** The milliseconds of its remaining clock the computer never plans to spend on a move. */
+  private static final long MOVE_OVERHEAD_MILLIS = 50;
+
+  /** The milliseconds between updates of the clocks shown while a clock runs. */
+  private static final int CLOCK_TICK_MILLIS = 100;
+
   /** The view of the board. */
   private final BoardView boardView;
 
@@ -49,6 +60,12 @@ public final class Table {
 
   /** The search report strip below the board. */
   private final DebugPanel reportPanel;
+
+  /** The clocks above the move list, shown only under a game clock. */
+  private final ClockPanel clockPanel = new ClockPanel();
+
+  /** The timer that updates the clocks shown and ends the game when a clock runs out. */
+  private final Timer clockTimer = new Timer(CLOCK_TICK_MILLIS, event -> clockTicked());
 
   /** The Setup Game dialog, which says who plays each side and how long the computer searches. */
   private final GameSetup setup;
@@ -61,6 +78,9 @@ public final class Table {
 
   /** The position being played. */
   private Board board = Board.createStandardBoard();
+
+  /** The clocks of the game under a game clock, or {@code null} under any other time control. */
+  private GameClock clock;
 
   /** The square of the piece the human has selected, or -1. */
   private int selectedSquare = -1;
@@ -104,8 +124,12 @@ public final class Table {
     this.historyPanel = new GameHistoryPanel();
     this.reportPanel = new DebugPanel();
     this.setup = new GameSetup(frame, true);
+    this.clockPanel.setVisible(false);
+    final JPanel sidePanel = new JPanel(new BorderLayout());
+    sidePanel.add(this.clockPanel, BorderLayout.NORTH);
+    sidePanel.add(this.historyPanel, BorderLayout.CENTER);
     frame.add(this.boardView, BorderLayout.CENTER);
-    frame.add(this.historyPanel, BorderLayout.EAST);
+    frame.add(sidePanel, BorderLayout.EAST);
     frame.add(this.reportPanel, BorderLayout.SOUTH);
     JDialog.setDefaultLookAndFeelDecorated(true);
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
@@ -134,16 +158,11 @@ public final class Table {
     this.moveNowItem.setEnabled(false);
     options.add(this.moveNowItem);
     options.add(menuItem("Load FEN", KeyEvent.VK_F, this::loadPosition));
-    options.add(menuItem("Setup Game", KeyEvent.VK_S, () -> {
-      this.setup.promptUser();
-      if (!this.setup.isAIPlayer(this.board.currentPlayer())) {
-        stopSearch();
-      }
-      afterPositionChange();
-    }));
+    options.add(menuItem("Setup Game", KeyEvent.VK_S, this::changeSetup));
     options.add(menuItem("Flip board", KeyEvent.VK_UNDEFINED, () -> {
       this.boardView.flip();
       redrawBoard();
+      showClocks();
     }));
     final JMenuBar menuBar = new JMenuBar();
     menuBar.add(options);
@@ -162,6 +181,121 @@ public final class Table {
     final JMenuItem item = new JMenuItem(text, mnemonic);
     item.addActionListener(event -> action.run());
     return item;
+  }
+
+  /**
+   * Shows the Setup Game dialog, with the clocks stopped while it is open, and puts its choices
+   * into effect. A search for a side that a human now plays is stopped and its move discarded. A
+   * change of time control or of the clock's starting time or increment starts new clocks, each
+   * with the full starting time, from the current position.
+   */
+  private void changeSetup() {
+    if (this.clock != null) {
+      this.clock.stop();
+    }
+    this.setup.promptUser();
+    if (!this.setup.isAIPlayer(this.board.currentPlayer())) {
+      stopSearch();
+    }
+    if (clockSettingsChanged()) {
+      newClock();
+    }
+    afterPositionChange();
+  }
+
+  /**
+   * Returns whether the clocks of the game no longer match the time control the Setup Game dialog
+   * gives: a game clock where there is none or none where there is one, or a different starting
+   * time or increment.
+   *
+   * @return {@code true} if the clocks must be replaced.
+   */
+  private boolean clockSettingsChanged() {
+    if (this.setup.getTimeControl() != GameSetup.TimeControl.CLOCK) {
+      return this.clock != null;
+    }
+    return this.clock == null || this.clock.getStartMillis() != this.setup.getClockMillis() ||
+            this.clock.getIncrementMillis() != this.setup.getIncrementMillis();
+  }
+
+  /**
+   * Replaces the clocks with new ones, stopped, each holding the starting time the Setup Game
+   * dialog gives, under a game clock, or removes them under any other time control, and shows or
+   * hides the clock panel to match.
+   */
+  private void newClock() {
+    if (this.clock != null) {
+      this.clock.stop();
+    }
+    this.clock = this.setup.getTimeControl() == GameSetup.TimeControl.CLOCK ?
+            new GameClock(this.setup.getClockMillis(), this.setup.getIncrementMillis(),
+                    this.moveLog.size()) : null;
+    this.clockPanel.setVisible(this.clock != null);
+  }
+
+  /**
+   * Starts the clock of the side to move if the game goes on, or stops both clocks if it has
+   * ended, and runs the clock timer only while a clock runs. Does nothing but stop the timer when
+   * there is no game clock.
+   *
+   * @param gameGoesOn Whether the game goes on.
+   */
+  private void runClock(final boolean gameGoesOn) {
+    if (this.clock == null) {
+      this.clockTimer.stop();
+      return;
+    }
+    if (gameGoesOn) {
+      this.clock.start(this.board.currentPlayer().getAlliance());
+      this.clockTimer.start();
+    } else {
+      this.clock.stop();
+      this.clockTimer.stop();
+    }
+    showClocks();
+  }
+
+  /** Shows the clocks' times on the clock panel, with the side at the top of the board on top. */
+  private void showClocks() {
+    if (this.clock == null) {
+      return;
+    }
+    this.clockPanel.showTimes(this.clock.remainingMillis(Alliance.WHITE),
+            this.clock.remainingMillis(Alliance.BLACK), this.clock.getRunning(),
+            this.boardView.isFlipped());
+  }
+
+  /**
+   * Updates the clocks shown and, when the running clock has run out, stops it. With no search
+   * running the game is then moved on, which reports the loss on time; a running search is asked
+   * to stop instead, and the loss is reported when its move is refused.
+   */
+  private void clockTicked() {
+    if (this.clock == null) {
+      this.clockTimer.stop();
+      return;
+    }
+    final Alliance running = this.clock.getRunning();
+    if (running != null && this.clock.remainingMillis(running) <= 0) {
+      this.clock.stop();
+      this.clockTimer.stop();
+      if (this.activeSearch != null) {
+        stopSearch();
+      } else {
+        afterPositionChange();
+      }
+    }
+    showClocks();
+  }
+
+  /**
+   * Returns whether the side to move has run out of time on its clock.
+   *
+   * @return {@code true} if there is a game clock and the side to move has no time left.
+   */
+  private boolean isOutOfTime() {
+    return this.clock != null &&
+            this.clock.remainingMillis(this.board.currentPlayer().getAlliance()) <= 0;
   }
 
   /**
@@ -204,7 +338,8 @@ public final class Table {
   }
 
   /**
-   * Hides the promotion choice if it is shown, brings every panel up to date with the position
+   * Hides the promotion choice if it is shown, brings every panel up to date with the position,
+   * runs the clock of the side to move if the game goes on and stops the clocks if it has ended,
    * and moves the game on: reports the end of the game if it has ended, or starts a search if the
    * computer is to move. While a search is still running, the game is moved on only once that
    * search finishes, so one search runs at a time. Starting a search prints a line to
@@ -215,12 +350,13 @@ public final class Table {
     this.historyPanel.redo(this.board, this.moveLog);
     redrawBoard();
     this.reportPanel.redo();
+    final Player toMove = this.board.currentPlayer();
+    final String ending = endOfGameMessage(toMove);
+    runClock(ending == null);
     if (this.activeSearch != null) {
       this.restartEngineAfterSearch = true;
       return;
     }
-    final Player toMove = this.board.currentPlayer();
-    final String ending = endOfGameMessage(toMove);
     if (ending != null) {
       JOptionPane.showMessageDialog(this.boardView, ending, "Game Over",
               JOptionPane.INFORMATION_MESSAGE);
@@ -233,13 +369,17 @@ public final class Table {
   }
 
   /**
-   * Returns the message announcing the end of the game, if it has ended by checkmate, stalemate,
-   * threefold repetition, the fifty-move rule or insufficient material.
+   * Returns the message announcing the end of the game, if it has ended by the side to move
+   * running out of time, checkmate, stalemate, threefold repetition, the fifty-move rule or
+   * insufficient material.
    *
    * @param toMove The player to move.
    * @return The message, or {@code null} if the game goes on.
    */
   private String endOfGameMessage(final Player toMove) {
+    if (isOutOfTime()) {
+      return "Game Over: Player " + toMove + " has run out of time!";
+    }
     if (toMove.isInCheckMate()) {
       return "Game Over: Player " + toMove + " is in checkmate!";
     }
@@ -297,6 +437,7 @@ public final class Table {
   private void startFrom(final Board position) {
     this.board = position;
     this.moveLog.clear();
+    newClock();
     positionReplaced();
   }
 
@@ -333,7 +474,7 @@ public final class Table {
 
   /**
    * Takes back moves to the last position a human is to move from, or one move when the computer
-   * plays both sides.
+   * plays both sides, and puts the clocks back to the times they held at that position.
    */
   private void undoLastMove() {
     if (this.moveLog.size() == 0) {
@@ -345,6 +486,9 @@ public final class Table {
     while (!computerPlaysBoth && this.moveLog.size() > 0 &&
             this.setup.isAIPlayer(this.board.currentPlayer())) {
       takeBackOneMove();
+    }
+    if (this.clock != null) {
+      this.clock.takeBackTo(this.moveLog.size());
     }
     positionReplaced();
   }
@@ -361,7 +505,7 @@ public final class Table {
    * @return {@code true} if the human to move may play a move now.
    */
   private boolean isHumanTurn() {
-    return !this.setup.isAIPlayer(this.board.currentPlayer()) &&
+    return !this.setup.isAIPlayer(this.board.currentPlayer()) && !isOutOfTime() &&
             !BoardUtils.isEndOfGame(this.board) && !BoardUtils.isDrawnPosition(this.board);
   }
 
@@ -472,11 +616,17 @@ public final class Table {
   }
 
   /**
-   * Plays a legal move of the human to move, records it and moves the game on.
+   * Plays a legal move of the side to move, records it and moves the game on. Under a game clock
+   * the move is first recorded on the clock; if the side to move has run out of time the move is
+   * not played, and moving the game on reports the loss on time.
    *
    * @param move The move.
    */
   private void play(final Move move) {
+    if (this.clock != null && !this.clock.moveMade(this.board.currentPlayer().getAlliance())) {
+      afterPositionChange();
+      return;
+    }
     final String notation = move.toNotation(this.board);
     this.board.makeMove(move);
     this.moveLog.add(move, notation);
@@ -500,8 +650,14 @@ public final class Table {
     private final int searchDepth;
 
     /**
+     * The milliseconds after which no further iteration is started, or
+     * {@link AlphaBeta#UNLIMITED_TIME}, worked out when this search is created.
+     */
+    private final long softTimeLimitMillis;
+
+    /**
      * The milliseconds to search for, or {@link AlphaBeta#UNLIMITED_TIME} for a search to a fixed
-     * depth, read from the Setup Game dialog when this search is created.
+     * depth, worked out when this search is created.
      */
     private final long timeLimitMillis;
 
@@ -523,17 +679,35 @@ public final class Table {
     /**
      * Creates the search on the event dispatch thread, reading there everything the search needs
      * from the game and the Setup Game dialog, and withdraws any stop requested of the engine
-     * before.
+     * before. Under a game clock the search's two time limits are those
+     * {@link TimeAllocation} gives for the time left on the computer's clock now, holding back
+     * {@link #MOVE_OVERHEAD_MILLIS}.
      */
     private EngineSearch() {
       this.gameBoard = Table.this.board;
       this.plyCountAtStart = this.gameBoard.getPlyCount();
       this.zobristHashAtStart = this.gameBoard.getZobristHash();
       this.searchBoard = this.gameBoard.copy();
+      final GameClock gameClock = Table.this.clock;
       final GameSetup choices = Table.this.setup;
-      this.searchDepth = choices.isDepthLimited() ? choices.getSearchDepth() : TIME_LIMITED_DEPTH;
-      this.timeLimitMillis = choices.isDepthLimited() ? AlphaBeta.UNLIMITED_TIME :
-              choices.getMoveTimeMillis();
+      if (gameClock != null) {
+        final long remainingMillis =
+                gameClock.remainingMillis(this.gameBoard.currentPlayer().getAlliance());
+        this.searchDepth = TIME_LIMITED_DEPTH;
+        this.softTimeLimitMillis = TimeAllocation.clockAllocation(remainingMillis,
+                gameClock.getIncrementMillis(), TimeAllocation.DEFAULT_MOVES_TO_GO,
+                MOVE_OVERHEAD_MILLIS);
+        this.timeLimitMillis = TimeAllocation.clockMaximum(remainingMillis,
+                this.softTimeLimitMillis, MOVE_OVERHEAD_MILLIS);
+      } else if (choices.getTimeControl() == GameSetup.TimeControl.DEPTH) {
+        this.searchDepth = choices.getSearchDepth();
+        this.softTimeLimitMillis = AlphaBeta.UNLIMITED_TIME;
+        this.timeLimitMillis = AlphaBeta.UNLIMITED_TIME;
+      } else {
+        this.searchDepth = TIME_LIMITED_DEPTH;
+        this.softTimeLimitMillis = choices.getMoveTimeMillis();
+        this.timeLimitMillis = choices.getMoveTimeMillis();
+      }
       this.searchEngine = engine();
       this.searchEngine.clearStopRequest();
     }
@@ -546,7 +720,7 @@ public final class Table {
     @Override
     protected Move doInBackground() {
       return this.searchEngine.execute(this.searchBoard, this.searchDepth,
-              AlphaBeta.UNLIMITED_NODES, this.timeLimitMillis);
+              AlphaBeta.UNLIMITED_NODES, this.softTimeLimitMillis, this.timeLimitMillis);
     }
 
     /**
@@ -564,7 +738,7 @@ public final class Table {
     }
 
     /**
-     * Plays the move the search found and moves the game on, unless the position the search was
+     * Plays the move the search found, as {@link #play} does, unless the position the search was
      * run against has since changed, a human now plays the side to move or the search found no
      * move, any of which it reports on {@link System#out}. Runs on the event dispatch thread.
      */
@@ -589,10 +763,7 @@ public final class Table {
           System.out.println("The search returned no move, so there is nothing to play.");
           return;
         }
-        final String notation = bestMove.toNotation(Table.this.board);
-        Table.this.board.makeMove(bestMove);
-        Table.this.moveLog.add(bestMove, notation);
-        afterPositionChange();
+        play(bestMove);
       } catch (final Exception failure) {
         System.out.println("Exception in AI move handling!");
         failure.printStackTrace();

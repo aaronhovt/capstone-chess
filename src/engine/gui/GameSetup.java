@@ -18,10 +18,10 @@ import java.awt.GridLayout;
 import java.text.ParseException;
 
 /**
- * The Setup Game dialog, which chooses whether a human or the computer plays each side and how
- * long the computer searches: a fixed number of seconds per move, or to a fixed depth. The choices
- * take effect when the dialog is confirmed with OK; cancelling or closing it keeps the previous
- * ones.
+ * The Setup Game dialog, which chooses whether a human or the computer plays each side and the
+ * time control: a fixed number of seconds for each of the computer's moves, a fixed depth for
+ * each, or a game clock for both sides. The choices take effect when the dialog is confirmed with
+ * OK; cancelling or closing it keeps the previous ones.
  *
  * @author dareTo81
  * @author Aaron Ho
@@ -41,11 +41,20 @@ final class GameSetup extends JDialog {
   /** The most seconds per move that may be chosen. */
   private static final double MAXIMUM_MOVE_SECONDS = 600.0;
 
-  /** The entries of the search limit choice, the time per move first. */
-  private static final String[] LIMIT_CHOICES = { "Time per move", "Fixed depth" };
+  /** The minutes on each side's clock at the start of a game until another time is chosen. */
+  private static final double DEFAULT_CLOCK_MINUTES = 5.0;
 
-  /** The index of the fixed depth in {@link #LIMIT_CHOICES}. */
-  private static final int DEPTH_CHOICE = 1;
+  /** The fewest minutes on each clock that may be chosen. */
+  private static final double MINIMUM_CLOCK_MINUTES = 0.5;
+
+  /** The most minutes on each clock that may be chosen. */
+  private static final double MAXIMUM_CLOCK_MINUTES = 300.0;
+
+  /** The seconds added to a clock after each move until another increment is chosen. */
+  private static final double DEFAULT_INCREMENT_SECONDS = 3.0;
+
+  /** The most seconds of increment that may be chosen. */
+  private static final double MAXIMUM_INCREMENT_SECONDS = 600.0;
 
   /** The entries of each side's player choice, the human first. */
   private static final String[] PLAYER_CHOICES = { "Human", "Computer" };
@@ -59,8 +68,8 @@ final class GameSetup extends JDialog {
   /** The player choice for Black. */
   private final JComboBox<String> blackChoice = new JComboBox<>(PLAYER_CHOICES);
 
-  /** The choice between searching for a time per move and searching to a fixed depth. */
-  private final JComboBox<String> limitChoice = new JComboBox<>(LIMIT_CHOICES);
+  /** The time control choice. */
+  private final JComboBox<TimeControl> timeControlChoice = new JComboBox<>(TimeControl.values());
 
   /** The seconds per move choice, in tenths of a second. */
   private final JSpinner secondsChoice = new JSpinner(new SpinnerNumberModel(DEFAULT_MOVE_SECONDS,
@@ -70,20 +79,34 @@ final class GameSetup extends JDialog {
   private final JSpinner depthChoice = new JSpinner(
           new SpinnerNumberModel(DEFAULT_SEARCH_DEPTH, 0, Integer.MAX_VALUE, 1));
 
+  /** The choice of minutes on each clock at the start of a game. */
+  private final JSpinner minutesChoice = new JSpinner(new SpinnerNumberModel(
+          DEFAULT_CLOCK_MINUTES, MINIMUM_CLOCK_MINUTES, MAXIMUM_CLOCK_MINUTES, 1.0));
+
+  /** The choice of seconds added to a clock after each move. */
+  private final JSpinner incrementChoice = new JSpinner(new SpinnerNumberModel(
+          DEFAULT_INCREMENT_SECONDS, 0.0, MAXIMUM_INCREMENT_SECONDS, 1.0));
+
   /** Whether the computer plays White. */
   private boolean whiteIsComputer;
 
   /** Whether the computer plays Black. */
   private boolean blackIsComputer;
 
-  /** Whether the computer searches to a fixed depth rather than for a time per move. */
-  private boolean depthLimited;
+  /** The time control. */
+  private TimeControl timeControl = TimeControl.MOVE_TIME;
 
-  /** The seconds the computer searches each move for when it is not depth limited. */
+  /** The seconds the computer searches each move for under {@link TimeControl#MOVE_TIME}. */
   private double moveSeconds = DEFAULT_MOVE_SECONDS;
 
-  /** The depth the computer searches to when it is depth limited. */
+  /** The depth the computer searches to under {@link TimeControl#DEPTH}. */
   private int searchDepth = DEFAULT_SEARCH_DEPTH;
+
+  /** The minutes on each clock at the start of a game under {@link TimeControl#CLOCK}. */
+  private double clockMinutes = DEFAULT_CLOCK_MINUTES;
+
+  /** The seconds added to a clock after each move under {@link TimeControl#CLOCK}. */
+  private double incrementSeconds = DEFAULT_INCREMENT_SECONDS;
 
   /**
    * Creates the dialog, hidden, with a human playing both sides and the computer searching for
@@ -100,14 +123,20 @@ final class GameSetup extends JDialog {
     choices.add(this.whiteChoice);
     choices.add(new JLabel("Black"));
     choices.add(this.blackChoice);
-    choices.add(new JLabel("Computer limit"));
-    choices.add(this.limitChoice);
+    choices.add(new JLabel("Time control"));
+    choices.add(this.timeControlChoice);
     choices.add(new JLabel("Seconds per move"));
     choices.add(this.secondsChoice);
     choices.add(new JLabel("Search depth"));
     choices.add(this.depthChoice);
+    choices.add(new JLabel("Clock minutes"));
+    choices.add(this.minutesChoice);
+    choices.add(new JLabel("Increment seconds"));
+    choices.add(this.incrementChoice);
     this.secondsChoice.setEditor(new JSpinner.NumberEditor(this.secondsChoice, "0.0"));
-    this.limitChoice.addActionListener(event -> enableLimitChoice());
+    this.minutesChoice.setEditor(new JSpinner.NumberEditor(this.minutesChoice, "0.##"));
+    this.incrementChoice.setEditor(new JSpinner.NumberEditor(this.incrementChoice, "0.#"));
+    this.timeControlChoice.addActionListener(event -> enableLimitChoice());
 
     final JButton confirm = new JButton("OK");
     confirm.addActionListener(event -> confirm());
@@ -131,18 +160,22 @@ final class GameSetup extends JDialog {
   void promptUser() {
     this.whiteChoice.setSelectedIndex(this.whiteIsComputer ? COMPUTER_CHOICE : 0);
     this.blackChoice.setSelectedIndex(this.blackIsComputer ? COMPUTER_CHOICE : 0);
-    this.limitChoice.setSelectedIndex(this.depthLimited ? DEPTH_CHOICE : 0);
+    this.timeControlChoice.setSelectedItem(this.timeControl);
     this.secondsChoice.setValue(this.moveSeconds);
     this.depthChoice.setValue(this.searchDepth);
+    this.minutesChoice.setValue(this.clockMinutes);
+    this.incrementChoice.setValue(this.incrementSeconds);
     enableLimitChoice();
     setVisible(true);
   }
 
-  /** Enables the spinner of the search limit chosen and disables the other. */
+  /** Enables the spinners of the time control chosen and disables the others. */
   private void enableLimitChoice() {
-    final boolean depth = this.limitChoice.getSelectedIndex() == DEPTH_CHOICE;
-    this.secondsChoice.setEnabled(!depth);
-    this.depthChoice.setEnabled(depth);
+    final Object chosen = this.timeControlChoice.getSelectedItem();
+    this.secondsChoice.setEnabled(chosen == TimeControl.MOVE_TIME);
+    this.depthChoice.setEnabled(chosen == TimeControl.DEPTH);
+    this.minutesChoice.setEnabled(chosen == TimeControl.CLOCK);
+    this.incrementChoice.setEnabled(chosen == TimeControl.CLOCK);
   }
 
   /**
@@ -152,11 +185,15 @@ final class GameSetup extends JDialog {
   private void confirm() {
     commitTypedValue(this.secondsChoice);
     commitTypedValue(this.depthChoice);
+    commitTypedValue(this.minutesChoice);
+    commitTypedValue(this.incrementChoice);
     this.whiteIsComputer = this.whiteChoice.getSelectedIndex() == COMPUTER_CHOICE;
     this.blackIsComputer = this.blackChoice.getSelectedIndex() == COMPUTER_CHOICE;
-    this.depthLimited = this.limitChoice.getSelectedIndex() == DEPTH_CHOICE;
+    this.timeControl = (TimeControl) this.timeControlChoice.getSelectedItem();
     this.moveSeconds = ((Number) this.secondsChoice.getValue()).doubleValue();
     this.searchDepth = (Integer) this.depthChoice.getValue();
+    this.clockMinutes = ((Number) this.minutesChoice.getValue()).doubleValue();
+    this.incrementSeconds = ((Number) this.incrementChoice.getValue()).doubleValue();
     setVisible(false);
   }
 
@@ -183,17 +220,16 @@ final class GameSetup extends JDialog {
   }
 
   /**
-   * Returns whether the computer searches to a fixed depth, given by {@link #getSearchDepth()},
-   * rather than for a fixed time per move, given by {@link #getMoveTimeMillis()}.
+   * Returns the time control.
    *
-   * @return {@code true} if the computer searches to a fixed depth.
+   * @return The time control.
    */
-  boolean isDepthLimited() {
-    return this.depthLimited;
+  TimeControl getTimeControl() {
+    return this.timeControl;
   }
 
   /**
-   * Returns the depth the computer searches to when it is depth limited.
+   * Returns the depth the computer searches to under {@link TimeControl#DEPTH}.
    *
    * @return The search depth.
    */
@@ -202,11 +238,70 @@ final class GameSetup extends JDialog {
   }
 
   /**
-   * Returns the milliseconds the computer searches each move for when it is not depth limited.
+   * Returns the milliseconds the computer searches each move for under
+   * {@link TimeControl#MOVE_TIME}.
    *
    * @return The time per move, at least one millisecond.
    */
   long getMoveTimeMillis() {
     return Math.max(1, Math.round(this.moveSeconds * 1000));
+  }
+
+  /**
+   * Returns the milliseconds on each side's clock at the start of a game under
+   * {@link TimeControl#CLOCK}.
+   *
+   * @return The starting time, at least one millisecond.
+   */
+  long getClockMillis() {
+    return Math.max(1, Math.round(this.clockMinutes * 60_000));
+  }
+
+  /**
+   * Returns the milliseconds added to a side's clock after each of its moves under
+   * {@link TimeControl#CLOCK}.
+   *
+   * @return The increment, zero or more.
+   */
+  long getIncrementMillis() {
+    return Math.round(this.incrementSeconds * 1000);
+  }
+
+  /** How long the computer may think about each move, and whether the sides play on a clock. */
+  enum TimeControl {
+
+    /** A fixed time for each of the computer's moves, with no clock. */
+    MOVE_TIME("Time per move"),
+
+    /** A fixed depth for each of the computer's moves, with no clock. */
+    DEPTH("Fixed depth"),
+
+    /**
+     * A clock for each side, both starting with the same time and gaining the same increment after
+     * each move, the computer dividing its own clock among its moves.
+     */
+    CLOCK("Game clock");
+
+    /** The name shown in the dialog. */
+    private final String label;
+
+    /**
+     * Creates a time control.
+     *
+     * @param label The name shown in the dialog.
+     */
+    TimeControl(final String label) {
+      this.label = label;
+    }
+
+    /**
+     * Returns the name shown in the dialog.
+     *
+     * @return The name.
+     */
+    @Override
+    public String toString() {
+      return this.label;
+    }
   }
 }

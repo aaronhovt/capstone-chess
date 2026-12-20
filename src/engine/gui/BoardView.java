@@ -451,6 +451,15 @@ final class BoardView extends JComponent {
     this.flipped = !this.flipped;
   }
 
+  /**
+   * Returns whether the board is shown from Black's side.
+   *
+   * @return {@code true} if Black's pieces are at the bottom.
+   */
+  boolean isFlipped() {
+    return this.flipped;
+  }
+
   @Override
   protected void paintComponent(final Graphics graphics) {
     final Layout layout = boardLayout();
