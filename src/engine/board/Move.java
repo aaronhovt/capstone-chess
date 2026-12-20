@@ -254,12 +254,14 @@ public final class Move {
   }
 
   /**
-   * Returns this move in algebraic notation as it reads in the given position: "Nbd7" or "Rxe1"
-   * for a piece, "e4" or "dxe5" for a pawn, "e7-e8=Q" for a promotion, and "O-O" or "O-O-O" for
-   * castling, with no check or mate sign. A piece move carries its origin file when another move
-   * of a piece of the same type, legal or not, arrives on the same square. The position is read
-   * when this is called, so a caller that needs the notation after changing the board must keep
-   * the returned string.
+   * Returns this move in standard algebraic notation as it reads in the given position: "Nf3" or
+   * "Rxe1" for a piece, "e4" or "dxe5" for a pawn, "e8=Q" or "dxe8=N" for a promotion, and "O-O"
+   * or "O-O-O" for castling, with no check or mate sign. When another legal move of a piece of the
+   * same side and type arrives on the same square, a piece move carries its origin file if that
+   * tells the pieces apart, as in "Nbd7", otherwise its origin rank, as in "R1a5", otherwise its
+   * whole origin square, as in "Qh4e1". A move of the side not to move in the given position is
+   * never given an origin. The position is read when this is called, so a caller that needs the
+   * notation after changing the board must keep the returned string.
    *
    * @param position The board standing in the position this move is made from.
    * @return The algebraic notation for this move.
@@ -309,33 +311,51 @@ public final class Move {
     if (isCastlingMove()) {
       return destination % BoardUtils.NUM_TILES_PER_ROW == 6 ? "O-O" : "O-O-O";
     }
-    if (this.promotionPiece != null) {
-      return BoardUtils.squareName(origin) + "-" + target + "=" +
-              this.promotionPiece.getPieceType();
-    }
     final String capture = isAttack() ? "x" : "";
     if (this.movedPiece.getPieceType() == Piece.PieceType.PAWN) {
-      return isAttack() ? BoardUtils.squareName(origin).charAt(0) + capture + target :
-              target;
+      final String pawnMove = isAttack() ?
+              BoardUtils.squareName(origin).charAt(0) + capture + target : target;
+      return this.promotionPiece == null ? pawnMove :
+              pawnMove + "=" + this.promotionPiece.getPieceType();
     }
-    return this.movedPiece.getPieceType() + disambiguationFile(position) + capture + target;
+    return this.movedPiece.getPieceType() + disambiguation(position) + capture + target;
   }
 
   /**
-   * Returns the file this move's piece leaves when another pseudo-legal move of a piece of the
-   * same type arrives on the same square in the given position.
+   * Returns what of its origin square this move's piece must name to tell it apart from the other
+   * pieces of the same side and type with a legal move to the same square in the given position:
+   * nothing if there are none, the file if none of them shares it, otherwise the rank if none of
+   * them shares that, otherwise the whole square. A move of the side not to move names nothing.
    *
    * @param position The board standing in the position this move is made from.
-   * @return The file of the origin square, or an empty string if no other piece needs telling
-   *         apart.
+   * @return The file, the rank, the square, or an empty string.
    */
-  private String disambiguationFile(final Board position) {
-    for (final Move move : position.currentPlayer().getPseudoLegalMoves()) {
-      if (move.getDestinationCoordinate() == getDestinationCoordinate() && !this.equals(move) &&
-              this.movedPiece.getPieceType() == move.getMovedPiece().getPieceType()) {
-        return BoardUtils.squareName(getCurrentCoordinate()).substring(0, 1);
-      }
+  private String disambiguation(final Board position) {
+    if (position.currentPlayer().getAlliance() != this.movedPiece.getPieceAllegiance()) {
+      return "";
     }
-    return "";
+    final String origin = BoardUtils.squareName(getCurrentCoordinate());
+    boolean rivals = false;
+    boolean sharedFile = false;
+    boolean sharedRank = false;
+    for (final Move move : position.currentPlayer().getPseudoLegalMoves()) {
+      if (move.getDestinationCoordinate() != getDestinationCoordinate() ||
+              move.getCurrentCoordinate() == getCurrentCoordinate() ||
+              move.getMovedPiece().getPieceType() != this.movedPiece.getPieceType() ||
+              !position.isLegal(move)) {
+        continue;
+      }
+      final String other = BoardUtils.squareName(move.getCurrentCoordinate());
+      rivals = true;
+      sharedFile |= other.charAt(0) == origin.charAt(0);
+      sharedRank |= other.charAt(1) == origin.charAt(1);
+    }
+    if (!rivals) {
+      return "";
+    }
+    if (!sharedFile) {
+      return origin.substring(0, 1);
+    }
+    return sharedRank ? origin : origin.substring(1);
   }
 }
