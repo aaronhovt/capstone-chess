@@ -33,7 +33,9 @@ import java.util.function.Consumer;
  * the square of the selected piece tinted more strongly, and a red glow under the king of the side
  * to move when it is in check. It reports clicks on the squares, lets the player drag a piece the
  * listener allows to be picked up and reports where it is dropped, and shows the choice of piece
- * for a promoting pawn over the board. The board can be shown from either side.
+ * for a promoting pawn over the board. The board can be shown from either side. An evaluation bar
+ * beside the board, as tall as the board and as wide as its frame, shows White's share of a score,
+ * White's part lying toward White's side of the board; it can be hidden.
  *
  * @author Aaron Ho
  */
@@ -183,6 +185,18 @@ final class BoardView extends JComponent {
   /** The width of a piece of the promotion choice, as a fraction of the square's width. */
   private static final double PROMOTION_PIECE_SHARE = 0.86;
 
+  /** The colour of White's part of the evaluation bar. */
+  private static final Color BAR_WHITE_COLOR = new Color(0xF4EEE2);
+
+  /** The colour of Black's part of the evaluation bar. */
+  private static final Color BAR_BLACK_COLOR = new Color(0x2B211B);
+
+  /** The colour of the mark at the middle of the evaluation bar. */
+  private static final Color BAR_MIDDLE_COLOR = new Color(0xA67D5D);
+
+  /** The width of the border around the evaluation bar, in pixels. */
+  private static final int BAR_BORDER = 2;
+
   /**
    * The piece images read so far, keyed by SVG file path, with {@code null} for a file that could
    * not be read. Only ever touched on the event dispatch thread.
@@ -236,6 +250,12 @@ final class BoardView extends JComponent {
 
   /** The square of the promotion choice under the mouse, or -1. */
   private int promotionHover = -1;
+
+  /** Whether the evaluation bar is shown. */
+  private boolean evaluationShown = true;
+
+  /** White's share of the evaluation bar, from zero to one. */
+  private double whiteShare = 0.5;
 
   /**
    * Creates the board view, showing no position until {@link #drawBoard} is called.
@@ -452,6 +472,27 @@ final class BoardView extends JComponent {
   }
 
   /**
+   * Shows or hides the evaluation bar. The board moves over to make room for it. Must be called on
+   * the event dispatch thread.
+   *
+   * @param shown Whether the bar is shown.
+   */
+  void setEvaluationShown(final boolean shown) {
+    this.evaluationShown = shown;
+    repaint();
+  }
+
+  /**
+   * Sets White's share of the evaluation bar. Must be called on the event dispatch thread.
+   *
+   * @param share White's share, from zero to one; values outside that range are clamped to it.
+   */
+  void showEvaluation(final double share) {
+    this.whiteShare = Math.clamp(share, 0.0, 1.0);
+    repaint();
+  }
+
+  /**
    * Returns whether the board is shown from Black's side.
    *
    * @return {@code true} if Black's pieces are at the bottom.
@@ -474,6 +515,9 @@ final class BoardView extends JComponent {
       final int outer = layout.span() + 2 * layout.frame();
       canvas.setColor(FRAME_COLOR);
       canvas.fillRect(layout.left(), layout.top(), outer, outer);
+      if (this.evaluationShown) {
+        paintEvaluationBar(canvas, layout);
+      }
       paintCoordinates(canvas, layout);
       final int checkedKingSquare = checkedKingSquare();
       final int size = layout.square();
@@ -515,6 +559,45 @@ final class BoardView extends JComponent {
     } finally {
       canvas.dispose();
     }
+  }
+
+  /**
+   * Paints the evaluation bar to the left of the board: a bordered bar as tall as the board, split
+   * at White's share, White's part at the bottom unless the board is flipped, with a mark at the
+   * middle.
+   *
+   * @param canvas The graphics context to draw on.
+   * @param layout Where the board lies.
+   */
+  private void paintEvaluationBar(final Graphics2D canvas, final Layout layout) {
+    final int outer = layout.span() + 2 * layout.frame();
+    final int x = layout.left() - evaluationBarSpace(layout.frame());
+    final int width = layout.frame();
+    canvas.setColor(FRAME_COLOR);
+    canvas.fillRect(x, layout.top(), width, outer);
+    final int innerX = x + BAR_BORDER;
+    final int innerTop = layout.top() + BAR_BORDER;
+    final int innerWidth = width - 2 * BAR_BORDER;
+    final int innerHeight = outer - 2 * BAR_BORDER;
+    final int whiteHeight = (int) Math.round(innerHeight * this.whiteShare);
+    canvas.setColor(BAR_BLACK_COLOR);
+    canvas.fillRect(innerX, innerTop, innerWidth, innerHeight);
+    canvas.setColor(BAR_WHITE_COLOR);
+    canvas.fillRect(innerX, this.flipped ? innerTop : innerTop + innerHeight - whiteHeight,
+            innerWidth, whiteHeight);
+    canvas.setColor(BAR_MIDDLE_COLOR);
+    canvas.fillRect(innerX, innerTop + innerHeight / 2 - 1, innerWidth, 2);
+  }
+
+  /**
+   * Returns the room the evaluation bar takes to the left of the board, the bar and the gap
+   * between it and the board together, for a board with the given frame width.
+   *
+   * @param frame The width of the board's frame, in pixels.
+   * @return The room in pixels.
+   */
+  private static int evaluationBarSpace(final int frame) {
+    return frame + frame / 2;
   }
 
   /**
@@ -632,19 +715,26 @@ final class BoardView extends JComponent {
   }
 
   /**
-   * Returns where the board lies in the component at its current size: as large as fits, centred.
+   * Returns where the board lies in the component at its current size: as large as fits beside
+   * the evaluation bar when the bar is shown, the board and the bar together centred.
    *
    * @return The layout, or {@code null} if the component is too small to hold a square.
    */
   private Layout boardLayout() {
-    final int side = Math.min(getWidth(), getHeight());
+    int side = Math.min(getWidth(), getHeight());
+    if (this.evaluationShown) {
+      final int roughFrame = Math.max(MINIMUM_FRAME_WIDTH, (int) (side * FRAME_SHARE));
+      side = Math.min(getWidth() - evaluationBarSpace(roughFrame), getHeight());
+    }
     final int frame = Math.max(MINIMUM_FRAME_WIDTH, (int) (side * FRAME_SHARE));
     final int square = (side - 2 * frame) / BoardUtils.NUM_TILES_PER_ROW;
     if (square <= 0) {
       return null;
     }
     final int outer = square * BoardUtils.NUM_TILES_PER_ROW + 2 * frame;
-    return new Layout((getWidth() - outer) / 2, (getHeight() - outer) / 2, frame, square);
+    final int barSpace = this.evaluationShown ? evaluationBarSpace(frame) : 0;
+    return new Layout((getWidth() - outer - barSpace) / 2 + barSpace, (getHeight() - outer) / 2,
+            frame, square);
   }
 
   /**

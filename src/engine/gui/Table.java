@@ -5,11 +5,13 @@ import engine.board.Board;
 import engine.board.BoardUtils;
 import engine.board.FenParser;
 import engine.board.Move;
+import engine.board.MoveCode;
 import engine.piece.Piece;
 import engine.player.Player;
 import engine.search.AlphaBeta;
 import engine.search.TimeAllocation;
 
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
@@ -31,7 +33,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The game window: the board, the move list, the search report strip and the Options menu. A
+ * The game window: the board with its evaluation bar, the move list, the engine panel, and the
+ * Options and View menus. A
  * human plays a side by clicking squares, and the computer plays the sides the Setup Game dialog
  * gives it, searching on a background thread under the time control that dialog sets. Under a
  * game clock both sides' clocks are shown above the move list, and a side whose clock runs out
@@ -58,8 +61,8 @@ public final class Table {
   /** The move list beside the board. */
   private final GameHistoryPanel historyPanel;
 
-  /** The search report strip below the board. */
-  private final DebugPanel reportPanel;
+  /** The engine panel below the board, showing the computer's latest finished iteration. */
+  private final EnginePanel enginePanel = new EnginePanel(this::moveNow);
 
   /** The clocks above the move list, shown only under a game clock. */
   private final ClockPanel clockPanel = new ClockPanel();
@@ -122,7 +125,6 @@ public final class Table {
       }
     });
     this.historyPanel = new GameHistoryPanel();
-    this.reportPanel = new DebugPanel();
     this.setup = new GameSetup(frame, true);
     this.clockPanel.setVisible(false);
     final JPanel sidePanel = new JPanel(new BorderLayout());
@@ -130,7 +132,7 @@ public final class Table {
     sidePanel.add(this.historyPanel, BorderLayout.CENTER);
     frame.add(this.boardView, BorderLayout.CENTER);
     frame.add(sidePanel, BorderLayout.EAST);
-    frame.add(this.reportPanel, BorderLayout.SOUTH);
+    frame.add(this.enginePanel, BorderLayout.SOUTH);
     JDialog.setDefaultLookAndFeelDecorated(true);
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
     frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
@@ -145,7 +147,7 @@ public final class Table {
   }
 
   /**
-   * Creates the menu bar and its Options menu.
+   * Creates the menu bar and its Options and View menus.
    *
    * @return The menu bar.
    */
@@ -164,8 +166,18 @@ public final class Table {
       redrawBoard();
       showClocks();
     }));
+    final JMenu view = new JMenu("View");
+    view.setMnemonic(KeyEvent.VK_V);
+    final JCheckBoxMenuItem showEvaluation = new JCheckBoxMenuItem("Show evaluation", true);
+    showEvaluation.setMnemonic(KeyEvent.VK_E);
+    showEvaluation.addActionListener(event -> {
+      this.boardView.setEvaluationShown(showEvaluation.isSelected());
+      this.enginePanel.setEvaluationShown(showEvaluation.isSelected());
+    });
+    view.add(showEvaluation);
     final JMenuBar menuBar = new JMenuBar();
     menuBar.add(options);
+    menuBar.add(view);
     return menuBar;
   }
 
@@ -349,7 +361,6 @@ public final class Table {
     this.boardView.cancelPromotionChoice();
     this.historyPanel.redo(this.board, this.moveLog);
     redrawBoard();
-    this.reportPanel.redo();
     final Player toMove = this.board.currentPlayer();
     final String ending = endOfGameMessage(toMove);
     runClock(ending == null);
@@ -363,7 +374,7 @@ public final class Table {
     } else if (this.setup.isAIPlayer(toMove)) {
       System.out.println(toMove + " is thinking....");
       this.activeSearch = new EngineSearch();
-      this.moveNowItem.setEnabled(true);
+      setMoveNowEnabled(true);
       this.activeSearch.execute();
     }
   }
@@ -416,17 +427,57 @@ public final class Table {
   }
 
   /**
-   * Returns the engine, creating it on first use with the report strip receiving its search
-   * reports.
+   * Enables or disables Move now, in the Options menu and on the engine panel together.
+   *
+   * @param enabled Whether Move now is enabled.
+   */
+  private void setMoveNowEnabled(final boolean enabled) {
+    this.moveNowItem.setEnabled(enabled);
+    this.enginePanel.setMoveNowEnabled(enabled);
+  }
+
+  /**
+   * Returns the engine, creating it on first use.
    *
    * @return The engine that plays the computer's moves.
    */
   private AlphaBeta engine() {
     if (this.engine == null) {
       this.engine = new AlphaBeta();
-      this.engine.setReportListener(this.reportPanel::showReport);
     }
     return this.engine;
+  }
+
+  /**
+   * Returns a line of moves in move list notation, each White move and a first Black move led by
+   * its move number, as "23. Nf3 Nc6 24. Bb5" or "23... Nc6 24. Bb5". The line ends early at the
+   * first move that is not a legal move of the position it is played from.
+   *
+   * @param position The position the line starts from, which is changed: the line's moves are
+   *                 played on it.
+   * @param variation The packed moves of the line.
+   * @return The line, empty if its first move is not legal.
+   */
+  private static String lineText(final Board position, final int[] variation) {
+    final StringBuilder text = new StringBuilder();
+    for (final int code : variation) {
+      final Alliance side = position.currentPlayer().getAlliance();
+      final Move move = Move.find(position, MoveCode.origin(code), MoveCode.destination(code),
+              MoveCode.promotionType(code));
+      if (move == Move.nullMove() || move.getMovedPiece().getPieceAllegiance() != side ||
+              !position.isLegal(move)) {
+        break;
+      }
+      final int moveNumber = position.getPlyCount() / 2 + 1;
+      if (side.isWhite()) {
+        text.append(moveNumber).append(". ");
+      } else if (text.isEmpty()) {
+        text.append(moveNumber).append("... ");
+      }
+      text.append(move.toNotation(position)).append(' ');
+      position.makeMove(move);
+    }
+    return text.toString().trim();
   }
 
   /**
@@ -443,11 +494,14 @@ public final class Table {
 
   /**
    * Stops the running search, whose move belongs to the position just left, clears the selection,
-   * which belongs to that position too, and moves the game on.
+   * the engine panel and the evaluation bar, which belong to that position too, and moves the game
+   * on.
    */
   private void positionReplaced() {
     stopSearch();
     this.selectedSquare = -1;
+    this.enginePanel.clear();
+    this.boardView.showEvaluation(0.5);
     afterPositionChange();
   }
 
@@ -635,10 +689,11 @@ public final class Table {
 
   /**
    * A search for the computer's move, run on a background thread against a private copy of the
-   * position. The move it finds is played when it finishes, unless the game has moved on in the
-   * meantime or a human now plays the side to move.
+   * position. Each finished iteration of its first line is shown on the engine panel and the
+   * evaluation bar. The move it finds is played when it finishes, unless the game has moved on in
+   * the meantime or a human now plays the side to move.
    */
-  private final class EngineSearch extends SwingWorker<Move, Void> {
+  private final class EngineSearch extends SwingWorker<Move, AlphaBeta.Iteration> {
 
     /**
      * The position the search runs against, copied from the game board when this search is
@@ -679,7 +734,8 @@ public final class Table {
     /**
      * Creates the search on the event dispatch thread, reading there everything the search needs
      * from the game and the Setup Game dialog, and withdraws any stop requested of the engine
-     * before. Under a game clock the search's two time limits are those
+     * before, and makes this search the receiver of the engine's iterations. Under a game clock
+     * the search's two time limits are those
      * {@link TimeAllocation} gives for the time left on the computer's clock now, holding back
      * {@link #MOVE_OVERHEAD_MILLIS}.
      */
@@ -710,6 +766,7 @@ public final class Table {
       }
       this.searchEngine = engine();
       this.searchEngine.clearStopRequest();
+      this.searchEngine.setIterationListener(iteration -> publish(iteration));
     }
 
     /**
@@ -721,6 +778,34 @@ public final class Table {
     protected Move doInBackground() {
       return this.searchEngine.execute(this.searchBoard, this.searchDepth,
               AlphaBeta.UNLIMITED_NODES, this.softTimeLimitMillis, this.timeLimitMillis);
+    }
+
+    /**
+     * Shows the last of the given iterations that reports the first line on the engine panel and
+     * the evaluation bar, with its score turned to White's point of view, unless the game has
+     * moved on from the position this search was run against. Runs on the event dispatch thread.
+     *
+     * @param iterations The iterations passed since this was last called, oldest first.
+     */
+    @Override
+    protected void process(final List<AlphaBeta.Iteration> iterations) {
+      if (positionHasMovedOn(Table.this.board)) {
+        return;
+      }
+      AlphaBeta.Iteration latest = null;
+      for (final AlphaBeta.Iteration iteration : iterations) {
+        if (iteration.line() == 1) {
+          latest = iteration;
+        }
+      }
+      if (latest == null) {
+        return;
+      }
+      final int whiteScore = Table.this.board.currentPlayer().getAlliance().isWhite() ?
+              latest.score() : -latest.score();
+      Table.this.enginePanel.showIteration(latest.depth(), whiteScore, latest.nodes(),
+              latest.millis(), lineText(Table.this.board.copy(), latest.principalVariation()));
+      Table.this.boardView.showEvaluation(EnginePanel.whiteShare(whiteScore));
     }
 
     /**
@@ -745,7 +830,7 @@ public final class Table {
     @Override
     protected void done() {
       Table.this.activeSearch = null;
-      Table.this.moveNowItem.setEnabled(false);
+      setMoveNowEnabled(false);
       try {
         final Move bestMove = get();
         assert this.searchBoard.getZobristHash() == this.zobristHashAtStart :

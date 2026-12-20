@@ -3,10 +3,11 @@
  * is the only public class; {@link engine.EngineDriver} opens it through
  * {@link engine.gui.Table#open()}.
  * <p>
- * The window shows the board, both sides' clocks under a game clock, the move list and the latest
- * search report, and its Options menu starts a new game, takes back a move, makes the computer
- * play its best move so far, loads a position in Forsyth-Edwards Notation, chooses who plays each
- * side and the time control, and flips the board. The computer searches on a background thread
+ * The window shows the board with an evaluation bar beside it, both sides' clocks under a game
+ * clock, the move list and an engine panel with the computer's latest finished iteration. Its
+ * Options menu starts a new game, takes back a move, makes the computer play its best move so
+ * far, loads a position in Forsyth-Edwards Notation, chooses who plays each side and the time
+ * control, and flips the board; its View menu shows or hides the evaluation. The computer searches on a background thread
  * over a copy of the game's board; everything else runs on the event dispatch thread.
  * <p>
  * The pieces are drawn from the SVG images in {@code art/simple}, one file per piece, which are read
