@@ -11,6 +11,7 @@ import engine.player.Player;
 import engine.search.AlphaBeta;
 import engine.search.TimeAllocation;
 
+import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -19,6 +20,7 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
@@ -39,15 +41,25 @@ import java.util.List;
  * gives it, searching on a background thread under the time control that dialog sets. Under a
  * game clock both sides' clocks are shown above the move list, and a side whose clock runs out
  * loses. Options, Move now, or the space bar while the computer is searching, makes it play the
- * best move it has found so far. Everything else runs on the event dispatch thread.
+ * best move it has found so far. In analysis mode the human moves for both sides, the clocks stop,
+ * and the engine searches the position without limit, showing the lines the View menu asks for
+ * and an arrow for the best move. Everything else runs on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
  */
 public final class Table {
 
-  /** The depth a search for a time per move is limited to, as UCI limits a search by time. */
+  /**
+   * The depth a search limited by time, or not limited, is held to, as UCI holds such searches.
+   */
   private static final int TIME_LIMITED_DEPTH = 64;
+
+  /** The numbers of lines the View menu offers for analysis. */
+  private static final int[] ANALYSIS_LINE_CHOICES = { 1, 2, 3, 5 };
+
+  /** The number of lines analysis shows until another is chosen. */
+  private static final int DEFAULT_ANALYSIS_LINES = 3;
 
   /** The milliseconds of its remaining clock the computer never plans to spend on a move. */
   private static final long MOVE_OVERHEAD_MILLIS = 50;
@@ -87,6 +99,12 @@ public final class Table {
 
   /** The square of the piece the human has selected, or -1. */
   private int selectedSquare = -1;
+
+  /** Whether the window is in analysis mode. */
+  private boolean analysing;
+
+  /** The number of lines analysis shows. */
+  private int analysisLines = DEFAULT_ANALYSIS_LINES;
 
   /** The search running now, or {@code null}. */
   private EngineSearch activeSearch;
@@ -161,6 +179,10 @@ public final class Table {
     options.add(this.moveNowItem);
     options.add(menuItem("Load FEN", KeyEvent.VK_F, this::loadPosition));
     options.add(menuItem("Setup Game", KeyEvent.VK_S, this::changeSetup));
+    final JCheckBoxMenuItem analysisMode = new JCheckBoxMenuItem("Analysis mode", false);
+    analysisMode.setMnemonic(KeyEvent.VK_A);
+    analysisMode.addActionListener(event -> setAnalysing(analysisMode.isSelected()));
+    options.add(analysisMode);
     options.add(menuItem("Flip board", KeyEvent.VK_UNDEFINED, () -> {
       this.boardView.flip();
       redrawBoard();
@@ -175,6 +197,22 @@ public final class Table {
       this.enginePanel.setEvaluationShown(showEvaluation.isSelected());
     });
     view.add(showEvaluation);
+    final JCheckBoxMenuItem showBestMove = new JCheckBoxMenuItem("Show best move arrow", true);
+    showBestMove.setMnemonic(KeyEvent.VK_B);
+    showBestMove.addActionListener(
+        event -> this.boardView.setBestMoveShown(showBestMove.isSelected()));
+    view.add(showBestMove);
+    final JMenu lines = new JMenu("Analysis lines");
+    lines.setMnemonic(KeyEvent.VK_L);
+    final ButtonGroup lineChoices = new ButtonGroup();
+    for (final int count : ANALYSIS_LINE_CHOICES) {
+      final JRadioButtonMenuItem choice = new JRadioButtonMenuItem(Integer.toString(count),
+              count == DEFAULT_ANALYSIS_LINES);
+      choice.addActionListener(event -> setAnalysisLines(count));
+      lineChoices.add(choice);
+      lines.add(choice);
+    }
+    view.add(lines);
     final JMenuBar menuBar = new JMenuBar();
     menuBar.add(options);
     menuBar.add(view);
@@ -206,7 +244,7 @@ public final class Table {
       this.clock.stop();
     }
     this.setup.promptUser();
-    if (!this.setup.isAIPlayer(this.board.currentPlayer())) {
+    if (!isComputerToMove()) {
       stopSearch();
     }
     if (clockSettingsChanged()) {
@@ -242,18 +280,83 @@ public final class Table {
     this.clock = this.setup.getTimeControl() == GameSetup.TimeControl.CLOCK ?
             new GameClock(this.setup.getClockMillis(), this.setup.getIncrementMillis(),
                     this.moveLog.size()) : null;
-    this.clockPanel.setVisible(this.clock != null);
+    this.clockPanel.setVisible(this.clock != null && !this.analysing);
+  }
+
+  /**
+   * Turns analysis mode on or off. Either way the running search is stopped and the engine panel
+   * and the best move arrow are cleared. Turning it on stops the clocks, hides them and gives the
+   * engine panel a row for each analysis line; turning it off sets the clocks to the times they
+   * held at the current position, or at the last position they timed before it, shows them again
+   * and brings the engine panel back to one line row. The game is then moved on.
+   *
+   * @param on Whether analysis mode is on.
+   */
+  private void setAnalysing(final boolean on) {
+    this.analysing = on;
+    stopSearch();
+    if (this.clock != null) {
+      if (on) {
+        this.clock.stop();
+      } else {
+        this.clock.restoreTimesAt(this.moveLog.size());
+      }
+    }
+    this.clockPanel.setVisible(this.clock != null && !on);
+    this.enginePanel.setLineCount(on ? this.analysisLines : 1);
+    this.enginePanel.clear();
+    this.boardView.showBestMove(-1, -1);
+    this.selectedSquare = -1;
+    afterPositionChange();
+  }
+
+  /**
+   * Sets the number of lines analysis shows. In analysis mode the engine panel is given a row for
+   * each and the search is started again to find them.
+   *
+   * @param count The number of lines, at least one.
+   */
+  private void setAnalysisLines(final int count) {
+    this.analysisLines = count;
+    if (this.analysing) {
+      this.enginePanel.setLineCount(count);
+      stopSearch();
+      afterPositionChange();
+    }
+  }
+
+  /**
+   * Returns whether the computer is to move: whether, outside analysis mode, the Setup Game dialog
+   * gives the side to move to the computer.
+   *
+   * @return {@code true} if the computer plays the side to move now.
+   */
+  private boolean isComputerToMove() {
+    return !this.analysing && this.setup.isAIPlayer(this.board.currentPlayer());
+  }
+
+  /**
+   * Returns whether a search for a move for the computer to play is running, as opposed to no
+   * search or an analysis search.
+   *
+   * @return {@code true} if the computer is searching for a move to play.
+   */
+  private boolean isGameSearchRunning() {
+    return this.activeSearch != null && !this.activeSearch.analysis;
   }
 
   /**
    * Starts the clock of the side to move if the game goes on, or stops both clocks if it has
-   * ended, and runs the clock timer only while a clock runs. Does nothing but stop the timer when
-   * there is no game clock.
+   * ended, and runs the clock timer only while a clock runs. In analysis mode the clocks are
+   * stopped whether or not the game goes on, and with no game clock the timer is only stopped.
    *
    * @param gameGoesOn Whether the game goes on.
    */
   private void runClock(final boolean gameGoesOn) {
-    if (this.clock == null) {
+    if (this.clock == null || this.analysing) {
+      if (this.clock != null) {
+        this.clock.stop();
+      }
       this.clockTimer.stop();
       return;
     }
@@ -303,16 +406,18 @@ public final class Table {
   /**
    * Returns whether the side to move has run out of time on its clock.
    *
-   * @return {@code true} if there is a game clock and the side to move has no time left.
+   * @return {@code true} if there is a game clock, the window is not in analysis mode and the side
+   *     to move has no time left.
    */
   private boolean isOutOfTime() {
-    return this.clock != null &&
+    return this.clock != null && !this.analysing &&
             this.clock.remainingMillis(this.board.currentPlayer().getAlliance()) <= 0;
   }
 
   /**
    * Returns whether a key event is a press, release or typing of the space bar, with no modifier,
-   * in the game window while a search is running, and if it is a press, makes the computer move
+   * in the game window while the computer is searching for a move to play, and if it is a press,
+   * makes the computer move
    * now. The key events this returns {@code true} for go no further, so the component with the
    * keyboard focus does not receive them.
    *
@@ -324,7 +429,7 @@ public final class Table {
     final boolean space = event.getID() == KeyEvent.KEY_TYPED ? event.getKeyChar() == ' '
             : event.getKeyCode() == KeyEvent.VK_SPACE;
     final Component source = event.getComponent();
-    if (!space || event.getModifiersEx() != 0 || this.activeSearch == null || source == null ||
+    if (!space || event.getModifiersEx() != 0 || !isGameSearchRunning() || source == null ||
             source != frame && SwingUtilities.getWindowAncestor(source) != frame) {
       return false;
     }
@@ -335,11 +440,14 @@ public final class Table {
   }
 
   /**
-   * Makes the computer play the best move it has found so far, if it is searching. A search that
-   * has not finished its first iteration plays its move once that iteration finishes.
+   * Makes the computer play the best move it has found so far, if it is searching for a move to
+   * play. A search that has not finished its first iteration plays its move once that iteration
+   * finishes.
    */
   private void moveNow() {
-    stopSearch();
+    if (isGameSearchRunning()) {
+      stopSearch();
+    }
   }
 
   /** Asks the running search, if there is one, to stop. */
@@ -350,33 +458,56 @@ public final class Table {
   }
 
   /**
-   * Hides the promotion choice if it is shown, brings every panel up to date with the position,
-   * runs the clock of the side to move if the game goes on and stops the clocks if it has ended,
-   * and moves the game on: reports the end of the game if it has ended, or starts a search if the
-   * computer is to move. While a search is still running, the game is moved on only once that
-   * search finishes, so one search runs at a time. Starting a search prints a line to
-   * {@link System#out}.
+   * Hides the promotion choice and the best move arrow if they are shown, brings every panel up
+   * to date with the position, runs the clock of the side to move if the game goes on and stops
+   * the clocks if it has ended, and moves the game on. Outside analysis mode that reports the end
+   * of the game if it has ended, or starts a search if the computer is to move. In analysis mode
+   * it starts an analysis search unless the game has ended, in which case the engine panel is
+   * cleared and nothing is reported. While a search is still running, the game is moved on only
+   * once that search finishes, so one search runs at a time; in analysis mode that search is asked
+   * to stop. Starting a search for the computer's move prints a line to {@link System#out}.
    */
   private void afterPositionChange() {
     this.boardView.cancelPromotionChoice();
+    this.boardView.showBestMove(-1, -1);
     this.historyPanel.redo(this.board, this.moveLog);
     redrawBoard();
     final Player toMove = this.board.currentPlayer();
     final String ending = endOfGameMessage(toMove);
     runClock(ending == null);
     if (this.activeSearch != null) {
+      if (this.analysing) {
+        stopSearch();
+      }
       this.restartEngineAfterSearch = true;
       return;
     }
-    if (ending != null) {
+    if (this.analysing) {
+      if (ending == null) {
+        startSearch(true);
+      } else {
+        this.enginePanel.clear();
+      }
+    } else if (ending != null) {
       JOptionPane.showMessageDialog(this.boardView, ending, "Game Over",
               JOptionPane.INFORMATION_MESSAGE);
-    } else if (this.setup.isAIPlayer(toMove)) {
+    } else if (isComputerToMove()) {
       System.out.println(toMove + " is thinking....");
-      this.activeSearch = new EngineSearch();
-      setMoveNowEnabled(true);
-      this.activeSearch.execute();
+      startSearch(false);
     }
+  }
+
+  /**
+   * Starts a search of the current position, with Move now enabled only for a search for a move
+   * to play.
+   *
+   * @param analysis Whether the search is an analysis search, which runs until it is stopped and
+   *                 whose move is never played.
+   */
+  private void startSearch(final boolean analysis) {
+    this.activeSearch = new EngineSearch(analysis);
+    setMoveNowEnabled(!analysis);
+    this.activeSearch.execute();
   }
 
   /**
@@ -462,10 +593,8 @@ public final class Table {
     final StringBuilder text = new StringBuilder();
     for (final int code : variation) {
       final Alliance side = position.currentPlayer().getAlliance();
-      final Move move = Move.find(position, MoveCode.origin(code), MoveCode.destination(code),
-              MoveCode.promotionType(code));
-      if (move == Move.nullMove() || move.getMovedPiece().getPieceAllegiance() != side ||
-              !position.isLegal(move)) {
+      final Move move = legalMove(position, code);
+      if (move == null) {
         break;
       }
       final int moveNumber = position.getPlyCount() / 2 + 1;
@@ -478,6 +607,24 @@ public final class Table {
       position.makeMove(move);
     }
     return text.toString().trim();
+  }
+
+  /**
+   * Returns the legal move of the side to move that a packed move describes on the given board.
+   *
+   * @param position The board, which is left as it is.
+   * @param code The packed move.
+   * @return The move, or {@code null} if the packed move is not a legal move of the side to move.
+   */
+  private static Move legalMove(final Board position, final int code) {
+    final Move move = Move.find(position, MoveCode.origin(code), MoveCode.destination(code),
+            MoveCode.promotionType(code));
+    if (move == Move.nullMove() ||
+            move.getMovedPiece().getPieceAllegiance() != position.currentPlayer().getAlliance() ||
+            !position.isLegal(move)) {
+      return null;
+    }
+    return move;
   }
 
   /**
@@ -528,7 +675,8 @@ public final class Table {
 
   /**
    * Takes back moves to the last position a human is to move from, or one move when the computer
-   * plays both sides, and puts the clocks back to the times they held at that position.
+   * plays both sides or in analysis mode, and puts the clocks back to the times they held at that
+   * position.
    */
   private void undoLastMove() {
     if (this.moveLog.size() == 0) {
@@ -537,12 +685,11 @@ public final class Table {
     final boolean computerPlaysBoth = this.setup.isAIPlayer(this.board.whitePlayer()) &&
             this.setup.isAIPlayer(this.board.blackPlayer());
     takeBackOneMove();
-    while (!computerPlaysBoth && this.moveLog.size() > 0 &&
-            this.setup.isAIPlayer(this.board.currentPlayer())) {
+    while (!computerPlaysBoth && this.moveLog.size() > 0 && isComputerToMove()) {
       takeBackOneMove();
     }
     if (this.clock != null) {
-      this.clock.takeBackTo(this.moveLog.size());
+      this.clock.restoreTimesAt(this.moveLog.size());
     }
     positionReplaced();
   }
@@ -559,7 +706,7 @@ public final class Table {
    * @return {@code true} if the human to move may play a move now.
    */
   private boolean isHumanTurn() {
-    return !this.setup.isAIPlayer(this.board.currentPlayer()) && !isOutOfTime() &&
+    return !isComputerToMove() && !isOutOfTime() &&
             !BoardUtils.isEndOfGame(this.board) && !BoardUtils.isDrawnPosition(this.board);
   }
 
@@ -670,14 +817,15 @@ public final class Table {
   }
 
   /**
-   * Plays a legal move of the side to move, records it and moves the game on. Under a game clock
-   * the move is first recorded on the clock; if the side to move has run out of time the move is
-   * not played, and moving the game on reports the loss on time.
+   * Plays a legal move of the side to move, records it and moves the game on. Under a game clock,
+   * outside analysis mode, the move is first recorded on the clock; if the side to move has run
+   * out of time the move is not played, and moving the game on reports the loss on time.
    *
    * @param move The move.
    */
   private void play(final Move move) {
-    if (this.clock != null && !this.clock.moveMade(this.board.currentPlayer().getAlliance())) {
+    if (this.clock != null && !this.analysing &&
+            !this.clock.moveMade(this.board.currentPlayer().getAlliance())) {
       afterPositionChange();
       return;
     }
@@ -688,12 +836,30 @@ public final class Table {
   }
 
   /**
-   * A search for the computer's move, run on a background thread against a private copy of the
-   * position. Each finished iteration of its first line is shown on the engine panel and the
-   * evaluation bar. The move it finds is played when it finishes, unless the game has moved on in
-   * the meantime or a human now plays the side to move.
+   * A search run on a background thread against a private copy of the position: either a search
+   * for the computer's move, finding one line, or an analysis search, which finds the number of
+   * lines analysis shows and runs until it is stopped. Each finished iteration is shown on the
+   * engine panel, its first line on the evaluation bar and, for an analysis search, the first
+   * line's first move as the best move arrow. The move a search for the computer's move finds is
+   * played when it finishes, unless the game has moved on in the meantime or the computer no
+   * longer plays the side to move; an analysis search's move is never played.
    */
   private final class EngineSearch extends SwingWorker<Move, AlphaBeta.Iteration> {
+
+    /** Whether this is an analysis search. */
+    private final boolean analysis;
+
+    /**
+     * The latest record passed for each line, by line number less one, or {@code null} for a line
+     * not yet passed.
+     */
+    private final AlphaBeta.Iteration[] latestLines;
+
+    /** The node count of the latest record passed. */
+    private long latestNodes;
+
+    /** The milliseconds of the latest record passed. */
+    private long latestMillis;
 
     /**
      * The position the search runs against, copied from the game board when this search is
@@ -733,20 +899,28 @@ public final class Table {
 
     /**
      * Creates the search on the event dispatch thread, reading there everything the search needs
-     * from the game and the Setup Game dialog, and withdraws any stop requested of the engine
-     * before, and makes this search the receiver of the engine's iterations. Under a game clock
-     * the search's two time limits are those
-     * {@link TimeAllocation} gives for the time left on the computer's clock now, holding back
-     * {@link #MOVE_OVERHEAD_MILLIS}.
+     * from the game and the Setup Game dialog, withdraws any stop requested of the engine before,
+     * sets the number of lines the engine finds, and makes this search the receiver of the
+     * engine's iterations. An analysis search has no node or time limit. Otherwise, under a game
+     * clock the search's two time limits are those {@link TimeAllocation} gives for the time left
+     * on the computer's clock now, holding back {@link #MOVE_OVERHEAD_MILLIS}.
+     *
+     * @param analysis Whether this is an analysis search.
      */
-    private EngineSearch() {
+    private EngineSearch(final boolean analysis) {
+      this.analysis = analysis;
+      this.latestLines = new AlphaBeta.Iteration[analysis ? Table.this.analysisLines : 1];
       this.gameBoard = Table.this.board;
       this.plyCountAtStart = this.gameBoard.getPlyCount();
       this.zobristHashAtStart = this.gameBoard.getZobristHash();
       this.searchBoard = this.gameBoard.copy();
       final GameClock gameClock = Table.this.clock;
       final GameSetup choices = Table.this.setup;
-      if (gameClock != null) {
+      if (analysis) {
+        this.searchDepth = TIME_LIMITED_DEPTH;
+        this.softTimeLimitMillis = AlphaBeta.UNLIMITED_TIME;
+        this.timeLimitMillis = AlphaBeta.UNLIMITED_TIME;
+      } else if (gameClock != null) {
         final long remainingMillis =
                 gameClock.remainingMillis(this.gameBoard.currentPlayer().getAlliance());
         this.searchDepth = TIME_LIMITED_DEPTH;
@@ -766,6 +940,7 @@ public final class Table {
       }
       this.searchEngine = engine();
       this.searchEngine.clearStopRequest();
+      this.searchEngine.setMultiPv(this.latestLines.length);
       this.searchEngine.setIterationListener(iteration -> publish(iteration));
     }
 
@@ -781,9 +956,12 @@ public final class Table {
     }
 
     /**
-     * Shows the last of the given iterations that reports the first line on the engine panel and
-     * the evaluation bar, with its score turned to White's point of view, unless the game has
-     * moved on from the position this search was run against. Runs on the event dispatch thread.
+     * Records the given iterations as the latest of their lines and shows the latest of every
+     * line on the engine panel, each score turned to White's point of view, with the depth of the
+     * first line and the node count and time of the latest record. The first line's score is
+     * shown on the evaluation bar and, for an analysis search, its first move as the best move
+     * arrow. Nothing is shown before the first line has been passed, or once the game has moved
+     * on from the position this search was run against. Runs on the event dispatch thread.
      *
      * @param iterations The iterations passed since this was last called, oldest first.
      */
@@ -792,20 +970,35 @@ public final class Table {
       if (positionHasMovedOn(Table.this.board)) {
         return;
       }
-      AlphaBeta.Iteration latest = null;
       for (final AlphaBeta.Iteration iteration : iterations) {
-        if (iteration.line() == 1) {
-          latest = iteration;
+        if (iteration.line() >= 1 && iteration.line() <= this.latestLines.length) {
+          this.latestLines[iteration.line() - 1] = iteration;
         }
+        this.latestNodes = iteration.nodes();
+        this.latestMillis = iteration.millis();
       }
-      if (latest == null) {
+      final AlphaBeta.Iteration best = this.latestLines[0];
+      if (best == null) {
         return;
       }
-      final int whiteScore = Table.this.board.currentPlayer().getAlliance().isWhite() ?
-              latest.score() : -latest.score();
-      Table.this.enginePanel.showIteration(latest.depth(), whiteScore, latest.nodes(),
-              latest.millis(), lineText(Table.this.board.copy(), latest.principalVariation()));
-      Table.this.boardView.showEvaluation(EnginePanel.whiteShare(whiteScore));
+      final boolean whiteToMove = Table.this.board.currentPlayer().getAlliance().isWhite();
+      final List<EnginePanel.Line> lines = new ArrayList<>();
+      for (final AlphaBeta.Iteration line : this.latestLines) {
+        if (line != null) {
+          lines.add(new EnginePanel.Line(whiteToMove ? line.score() : -line.score(),
+                  lineText(Table.this.board.copy(), line.principalVariation())));
+        }
+      }
+      Table.this.enginePanel.showIteration(best.depth(), this.latestNodes, this.latestMillis,
+              lines);
+      Table.this.boardView.showEvaluation(EnginePanel.whiteShare(lines.getFirst().whiteScore()));
+      if (this.analysis) {
+        final int[] variation = best.principalVariation();
+        final Move first = variation.length == 0 ? null :
+                legalMove(Table.this.board, variation[0]);
+        Table.this.boardView.showBestMove(first == null ? -1 : first.getCurrentCoordinate(),
+                first == null ? -1 : first.getDestinationCoordinate());
+      }
     }
 
     /**
@@ -823,9 +1016,10 @@ public final class Table {
     }
 
     /**
-     * Plays the move the search found, as {@link #play} does, unless the position the search was
-     * run against has since changed, a human now plays the side to move or the search found no
-     * move, any of which it reports on {@link System#out}. Runs on the event dispatch thread.
+     * Plays the move a search for the computer's move found, as {@link #play} does, unless the
+     * position the search was run against has since changed, the computer no longer plays the
+     * side to move or the search found no move, any of which it reports on {@link System#out}. An
+     * analysis search's move is not played. Runs on the event dispatch thread.
      */
     @Override
     protected void done() {
@@ -835,13 +1029,17 @@ public final class Table {
         final Move bestMove = get();
         assert this.searchBoard.getZobristHash() == this.zobristHashAtStart :
             "The search left its own board somewhere other than the position it was handed.";
+        if (this.analysis) {
+          return;
+        }
         if (positionHasMovedOn(Table.this.board)) {
           System.out.println("Discarding the computer's move: the position changed while it " +
                   "was thinking.");
           return;
         }
-        if (!Table.this.setup.isAIPlayer(Table.this.board.currentPlayer())) {
-          System.out.println("Discarding the computer's move: a human now plays that side.");
+        if (!isComputerToMove()) {
+          System.out.println("Discarding the computer's move: the computer no longer plays " +
+                  "that side.");
           return;
         }
         if (bestMove == Move.nullMove()) {

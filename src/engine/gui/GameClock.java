@@ -144,15 +144,20 @@ final class GameClock {
   }
 
   /**
-   * Stops the clocks and puts both times back to what they were at the position after the given
-   * number of moves, forgetting the times of every later position.
+   * Stops the clocks and sets both times to what they were at the position after the given number
+   * of moves, forgetting the times of every later position. Positions past the last one the clock
+   * holds times for, reached by moves the clock did not record, are given that last position's
+   * times.
    *
-   * @param movesPlayed The number of moves played before the position returned to.
+   * @param movesPlayed The number of moves played before the position.
    */
-  void takeBackTo(final int movesPlayed) {
+  void restoreTimesAt(final int movesPlayed) {
     stop();
     while (this.history.size() > Math.max(1, movesPlayed + 1)) {
       this.history.removeLast();
+    }
+    while (this.history.size() < movesPlayed + 1) {
+      this.history.add(this.history.getLast().clone());
     }
     final long[] times = this.history.getLast();
     this.whiteMillis = times[0];

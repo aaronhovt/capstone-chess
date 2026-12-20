@@ -18,6 +18,7 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
+import java.awt.geom.Path2D;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.InputStream;
@@ -35,7 +36,8 @@ import java.util.function.Consumer;
  * listener allows to be picked up and reports where it is dropped, and shows the choice of piece
  * for a promoting pawn over the board. The board can be shown from either side. An evaluation bar
  * beside the board, as tall as the board and as wide as its frame, shows White's share of a score,
- * White's part lying toward White's side of the board; it can be hidden.
+ * White's part lying toward White's side of the board; it can be hidden. A best move can be shown
+ * as an arrow over the board, hidden along with the evaluation bar or on its own.
  *
  * @author Aaron Ho
  */
@@ -197,6 +199,18 @@ final class BoardView extends JComponent {
   /** The width of the border around the evaluation bar, in pixels. */
   private static final int BAR_BORDER = 2;
 
+  /** The colour of the best move arrow. */
+  private static final Color ARROW_COLOR = new Color(30, 130, 80, 170);
+
+  /** The width of the best move arrow's shaft, as a fraction of the square's width. */
+  private static final double ARROW_SHAFT_SHARE = 0.2;
+
+  /** The width of the best move arrow's head, as a fraction of the square's width. */
+  private static final double ARROW_HEAD_WIDTH_SHARE = 0.55;
+
+  /** The length of the best move arrow's head, as a fraction of the square's width. */
+  private static final double ARROW_HEAD_LENGTH_SHARE = 0.45;
+
   /**
    * The piece images read so far, keyed by SVG file path, with {@code null} for a file that could
    * not be read. Only ever touched on the event dispatch thread.
@@ -256,6 +270,15 @@ final class BoardView extends JComponent {
 
   /** White's share of the evaluation bar, from zero to one. */
   private double whiteShare = 0.5;
+
+  /** Whether the best move arrow is shown while the evaluation is shown. */
+  private boolean bestMoveShown = true;
+
+  /** The square the best move leaves, or -1 when there is no best move to show. */
+  private int bestMoveOrigin = -1;
+
+  /** The square the best move arrives on, or -1 when there is no best move to show. */
+  private int bestMoveDestination = -1;
 
   /**
    * Creates the board view, showing no position until {@link #drawBoard} is called.
@@ -493,6 +516,30 @@ final class BoardView extends JComponent {
   }
 
   /**
+   * Sets the best move shown as an arrow, or removes it. Must be called on the event dispatch
+   * thread.
+   *
+   * @param origin The square the move leaves, or -1 to show no arrow.
+   * @param destination The square the move arrives on, or -1 to show no arrow.
+   */
+  void showBestMove(final int origin, final int destination) {
+    this.bestMoveOrigin = origin;
+    this.bestMoveDestination = destination;
+    repaint();
+  }
+
+  /**
+   * Shows or hides the best move arrow. It is drawn only while the evaluation bar is shown as
+   * well. Must be called on the event dispatch thread.
+   *
+   * @param shown Whether the arrow is shown.
+   */
+  void setBestMoveShown(final boolean shown) {
+    this.bestMoveShown = shown;
+    repaint();
+  }
+
+  /**
    * Returns whether the board is shown from Black's side.
    *
    * @return {@code true} if Black's pieces are at the bottom.
@@ -546,6 +593,10 @@ final class BoardView extends JComponent {
           }
         }
       }
+      if (this.evaluationShown && this.bestMoveShown && this.bestMoveOrigin >= 0 &&
+              this.bestMoveDestination >= 0) {
+        paintBestMoveArrow(canvas, layout);
+      }
       if (this.dragPoint != null) {
         final VectorImage dragged = pieceImageOn(this.dragOrigin);
         if (dragged != null) {
@@ -587,6 +638,69 @@ final class BoardView extends JComponent {
             innerWidth, whiteHeight);
     canvas.setColor(BAR_MIDDLE_COLOR);
     canvas.fillRect(innerX, innerTop + innerHeight / 2 - 1, innerWidth, 2);
+  }
+
+  /**
+   * Paints the best move arrow: a translucent shaft from the centre of the square the move leaves
+   * to a head whose point lies on the centre of the square it arrives on.
+   *
+   * @param canvas The graphics context to draw on.
+   * @param layout Where the board lies.
+   */
+  private void paintBestMoveArrow(final Graphics2D canvas, final Layout layout) {
+    final int size = layout.square();
+    final double startX = squareCentreX(layout, this.bestMoveOrigin);
+    final double startY = squareCentreY(layout, this.bestMoveOrigin);
+    final double endX = squareCentreX(layout, this.bestMoveDestination);
+    final double endY = squareCentreY(layout, this.bestMoveDestination);
+    final double length = Math.hypot(endX - startX, endY - startY);
+    if (length == 0) {
+      return;
+    }
+    final double alongX = (endX - startX) / length;
+    final double alongY = (endY - startY) / length;
+    final double acrossX = -alongY;
+    final double acrossY = alongX;
+    final double shaft = size * ARROW_SHAFT_SHARE / 2;
+    final double head = size * ARROW_HEAD_WIDTH_SHARE / 2;
+    final double headLength = Math.min(size * ARROW_HEAD_LENGTH_SHARE, length);
+    final double neckX = endX - alongX * headLength;
+    final double neckY = endY - alongY * headLength;
+    final Path2D.Double arrow = new Path2D.Double();
+    arrow.moveTo(startX + acrossX * shaft, startY + acrossY * shaft);
+    arrow.lineTo(neckX + acrossX * shaft, neckY + acrossY * shaft);
+    arrow.lineTo(neckX + acrossX * head, neckY + acrossY * head);
+    arrow.lineTo(endX, endY);
+    arrow.lineTo(neckX - acrossX * head, neckY - acrossY * head);
+    arrow.lineTo(neckX - acrossX * shaft, neckY - acrossY * shaft);
+    arrow.lineTo(startX - acrossX * shaft, startY - acrossY * shaft);
+    arrow.closePath();
+    canvas.setColor(ARROW_COLOR);
+    canvas.fill(arrow);
+  }
+
+  /**
+   * Returns the horizontal position of the centre of a square as the board is shown.
+   *
+   * @param layout Where the board lies.
+   * @param square The square.
+   * @return The position in pixels.
+   */
+  private double squareCentreX(final Layout layout, final int square) {
+    final int shown = this.flipped ? BoardUtils.NUM_TILES - 1 - square : square;
+    return layout.squaresLeft() + (shown % BoardUtils.NUM_TILES_PER_ROW + 0.5) * layout.square();
+  }
+
+  /**
+   * Returns the vertical position of the centre of a square as the board is shown.
+   *
+   * @param layout Where the board lies.
+   * @param square The square.
+   * @return The position in pixels.
+   */
+  private double squareCentreY(final Layout layout, final int square) {
+    final int shown = this.flipped ? BoardUtils.NUM_TILES - 1 - square : square;
+    return layout.squaresTop() + (shown / BoardUtils.NUM_TILES_PER_ROW + 0.5) * layout.square();
   }
 
   /**

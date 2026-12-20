@@ -10,22 +10,34 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * The strip along the bottom of the window that shows the computer's latest finished iteration:
- * a line of figures giving the depth, the score, the nodes searched, the speed and the time, and
- * below it the best line in move list notation. While the evaluation is hidden the score and the
- * line are left out. A Move now button at the right end is enabled only while the computer is
- * searching. Every method must be called on the event dispatch thread.
+ * a row of figures giving the depth, the nodes searched, the speed and the time, and below it one
+ * row for each line the search finds, each giving the line's score and its moves in move list
+ * notation. While the evaluation is hidden the line rows are left empty. A Move now button at the
+ * right end is enabled only while the computer is searching for a move to play. Every method must
+ * be called on the event dispatch thread.
  *
  * @author Aaron Ho
  */
 @SuppressWarnings("serial")
 final class EnginePanel extends JPanel {
 
-  /** The size the strip asks the window for. */
-  private static final Dimension PREFERRED_SIZE = new Dimension(550, 56);
+  /** The width the strip asks the window for. */
+  private static final int PREFERRED_WIDTH = 550;
+
+  /** The height of one row of the strip, in pixels. */
+  private static final int ROW_HEIGHT = 20;
+
+  /** The height of the strip's top and bottom borders together, in pixels. */
+  private static final int BORDER_HEIGHT = 8;
+
+  /** The width of the score at the start of each line row, in pixels. */
+  private static final int SCORE_WIDTH = 64;
 
   /** The space between the figures on their line. */
   private static final String FIGURE_GAP = "     ";
@@ -36,8 +48,14 @@ final class EnginePanel extends JPanel {
   /** The line of figures. */
   private final JLabel figures = new JLabel(" ");
 
-  /** The best line. */
-  private final JLabel line = new JLabel(" ");
+  /** The rows of the strip: the figures, then the line rows. */
+  private final JPanel rows = new JPanel(new GridLayout(0, 1));
+
+  /** The score of each line row. */
+  private final List<JLabel> lineScores = new ArrayList<>();
+
+  /** The moves of each line row. */
+  private final List<JLabel> lineMoves = new ArrayList<>();
 
   /** The Move now button. */
   private final JButton moveNow = new JButton("Move now");
@@ -53,51 +71,71 @@ final class EnginePanel extends JPanel {
    */
   private String shownStatistics;
 
-  /** The score of the latest iteration as text, or {@code null} if none is shown. */
-  private String shownScore;
-
-  /** The best line of the latest iteration, or {@code null} if none is shown. */
-  private String shownLine;
+  /** The lines of the latest iteration, best first, empty if none is shown. */
+  private List<Line> shownLines = List.of();
 
   /**
-   * Creates the strip, empty, with the Move now button disabled.
+   * Creates the strip, empty, with one line row and the Move now button disabled.
    *
    * @param moveNowAction The action the Move now button runs.
    */
   EnginePanel(final Runnable moveNowAction) {
     super(new BorderLayout(8, 0));
-    setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+    setBorder(BorderFactory.createEmptyBorder(BORDER_HEIGHT / 2, 8, BORDER_HEIGHT / 2, 8));
     this.figures.setFont(this.figures.getFont().deriveFont(Font.BOLD));
-    this.line.setFont(this.line.getFont().deriveFont(Font.PLAIN));
-    final JPanel text = new JPanel(new GridLayout(2, 1));
-    text.add(this.figures);
-    text.add(this.line);
-    add(text, BorderLayout.CENTER);
+    add(this.rows, BorderLayout.CENTER);
     this.moveNow.setFocusable(false);
     this.moveNow.setEnabled(false);
     this.moveNow.addActionListener(event -> moveNowAction.run());
     add(this.moveNow, BorderLayout.EAST);
-    setPreferredSize(PREFERRED_SIZE);
+    setLineCount(1);
+  }
+
+  /**
+   * Sets the number of line rows, resizing the strip to hold them, and shows the lines of the
+   * latest iteration that fit.
+   *
+   * @param count The number of line rows, at least one.
+   */
+  void setLineCount(final int count) {
+    this.rows.removeAll();
+    this.lineScores.clear();
+    this.lineMoves.clear();
+    this.rows.add(this.figures);
+    for (int index = 0; index < count; index++) {
+      final JLabel score = new JLabel(" ");
+      score.setFont(score.getFont().deriveFont(Font.BOLD));
+      score.setPreferredSize(new Dimension(SCORE_WIDTH, ROW_HEIGHT));
+      final JLabel moves = new JLabel(" ");
+      moves.setFont(moves.getFont().deriveFont(Font.PLAIN));
+      final JPanel row = new JPanel(new BorderLayout());
+      row.add(score, BorderLayout.WEST);
+      row.add(moves, BorderLayout.CENTER);
+      this.rows.add(row);
+      this.lineScores.add(score);
+      this.lineMoves.add(moves);
+    }
+    setPreferredSize(new Dimension(PREFERRED_WIDTH, BORDER_HEIGHT + ROW_HEIGHT * (count + 1)));
+    revalidate();
+    refresh();
   }
 
   /**
    * Shows an iteration of the computer's search.
    *
    * @param depth The depth of the iteration.
-   * @param whiteScore The score of its best line from White's point of view, in centipawns or as
-   *                   a mate score, as {@link AlphaBeta} scores positions.
    * @param nodes The nodes searched so far.
    * @param millis The milliseconds since the search started.
-   * @param bestLine The best line in move list notation.
+   * @param lines The lines of the iteration, best first. Lines beyond the number of line rows are
+   *              not shown.
    */
-  void showIteration(final int depth, final int whiteScore, final long nodes, final long millis,
-                     final String bestLine) {
+  void showIteration(final int depth, final long nodes, final long millis,
+                     final List<Line> lines) {
     this.shownDepth = "Depth " + depth;
     this.shownStatistics = count(nodes) + " nodes" + FIGURE_GAP +
             count(nodes * 1000 / Math.max(1, millis)) + " n/s" + FIGURE_GAP +
             String.format(Locale.ROOT, "%.1f s", millis / 1000.0);
-    this.shownScore = scoreText(whiteScore);
-    this.shownLine = bestLine;
+    this.shownLines = List.copyOf(lines);
     refresh();
   }
 
@@ -105,13 +143,12 @@ final class EnginePanel extends JPanel {
   void clear() {
     this.shownDepth = null;
     this.shownStatistics = null;
-    this.shownScore = null;
-    this.shownLine = null;
+    this.shownLines = List.of();
     refresh();
   }
 
   /**
-   * Shows or hides the score and the best line.
+   * Shows or hides the line rows' scores and moves.
    *
    * @param shown Whether they are shown.
    */
@@ -129,16 +166,17 @@ final class EnginePanel extends JPanel {
     this.moveNow.setEnabled(enabled);
   }
 
-  /** Puts the latest iteration's text, or nothing, into the two lines. */
+  /** Puts the latest iteration's text, or nothing, into the rows. */
   private void refresh() {
-    if (this.shownDepth == null) {
-      this.figures.setText(" ");
-      this.line.setText(" ");
-      return;
+    this.figures.setText(this.shownDepth == null ? " " :
+            this.shownDepth + FIGURE_GAP + this.shownStatistics);
+    for (int index = 0; index < this.lineScores.size(); index++) {
+      final Line shown = this.evaluationShown && index < this.shownLines.size() ?
+              this.shownLines.get(index) : null;
+      this.lineScores.get(index).setText(shown == null ? " " : scoreText(shown.whiteScore()));
+      this.lineMoves.get(index).setText(shown == null || shown.moves().isEmpty() ? " " :
+              shown.moves());
     }
-    this.figures.setText(this.shownDepth + FIGURE_GAP +
-            (this.evaluationShown ? this.shownScore + FIGURE_GAP : "") + this.shownStatistics);
-    this.line.setText(this.evaluationShown && !this.shownLine.isEmpty() ? this.shownLine : " ");
   }
 
   /**
@@ -196,5 +234,15 @@ final class EnginePanel extends JPanel {
       return 0.0;
     }
     return 1.0 / (1.0 + Math.pow(10.0, -whiteScore / SHARE_SCALE));
+  }
+
+  /**
+   * One line of a search, as the strip shows it.
+   *
+   * @param whiteScore The line's score from White's point of view, as {@link AlphaBeta} scores
+   *                   positions.
+   * @param moves The line's moves in move list notation.
+   */
+  record Line(int whiteScore, String moves) {
   }
 }
