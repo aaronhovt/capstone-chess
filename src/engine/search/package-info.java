@@ -19,6 +19,8 @@
  * <p>
  * {@link engine.search.StaticExchangeEvaluator} estimates the material a sequence of
  * captures on one square wins or loses, for move ordering and pruning.
+ * {@link engine.search.TimeAllocation} divides a game clock into the time limits of the search
+ * for one move.
  * {@link engine.search.Tunable} reads the search constants a tuning run may override with
  * system properties, and {@link engine.search.SearchStatistics} counts what the search
  * does when its system property is set. Both read their properties once, when
