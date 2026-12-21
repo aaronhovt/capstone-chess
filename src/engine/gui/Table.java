@@ -37,12 +37,14 @@ import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,8 +63,9 @@ import java.util.SequencedMap;
  * move in the move list, go to an earlier or later position of the game. During a game that only
  * changes the position shown, while the game goes on; in analysis mode it changes the position
  * analysed, and the moves stepped back over are kept until a different move is played. Options,
- * Copy FEN copies the position on the board, and Save PGN writes the whole line to a file.
- * Everything else runs on the event dispatch thread.
+ * Copy FEN copies the position on the board, Save PGN writes the whole line to a file, and Load
+ * PGN replaces the game with the first game in a file. Everything else runs on the event dispatch
+ * thread.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -125,7 +128,10 @@ public final class Table {
   /** The day the game began. */
   private LocalDate gameDate = LocalDate.now();
 
-  /** The file dialog of Save PGN, created on first use and reused so it keeps its folder. */
+  /**
+   * The file dialog of Save PGN and Load PGN, created on first use and reused so it keeps its
+   * folder.
+   */
   private JFileChooser pgnChooser;
 
   /** The clocks of the game under a game clock, or {@code null} under any other time control. */
@@ -223,6 +229,7 @@ public final class Table {
     options.add(menuItem("Load FEN", KeyEvent.VK_F, this::loadPosition));
     options.add(menuItem("Copy FEN", KeyEvent.VK_C, this::copyPosition));
     options.add(menuItem("Save PGN...", KeyEvent.VK_V, this::saveGame));
+    options.add(menuItem("Load PGN...", KeyEvent.VK_L, this::loadGame));
     options.add(menuItem("Setup Game", KeyEvent.VK_S, this::changeSetup));
     final JCheckBoxMenuItem analysisMode = new JCheckBoxMenuItem("Analysis mode", false);
     analysisMode.setMnemonic(KeyEvent.VK_A);
@@ -771,14 +778,30 @@ public final class Table {
   }
 
   /**
-   * Replaces the game with one starting from the given position, with no moves played.
+   * Replaces the game with one starting from the given position, with no moves played, begun
+   * today.
    *
    * @param position The position to start from.
    */
   private void startFrom(final Board position) {
+    startFrom(position, List.of(), LocalDate.now());
+  }
+
+  /**
+   * Replaces the game with one starting from the given position, plays the given moves and
+   * records them, and starts new clocks at the position they reach.
+   *
+   * @param position The position to start from, which the moves are played on.
+   * @param moves The moves, each a legal move of the position the moves before it reach.
+   * @param date The day the game began.
+   */
+  private void startFrom(final Board position, final List<Move> moves, final LocalDate date) {
     this.board = position;
-    this.gameDate = LocalDate.now();
+    this.gameDate = date;
     this.moveLog.restart(position);
+    for (final Move move : moves) {
+      makeAndRecord(move);
+    }
     newClock();
     positionReplaced();
   }
@@ -838,15 +861,12 @@ public final class Table {
    * first, and a file that cannot be written is reported.
    */
   private void saveGame() {
-    if (this.pgnChooser == null) {
-      this.pgnChooser = new JFileChooser();
-      this.pgnChooser.setFileFilter(new FileNameExtensionFilter("PGN files (*.pgn)", "pgn"));
-    }
-    this.pgnChooser.setSelectedFile(new File("game-" + this.gameDate + ".pgn"));
-    if (this.pgnChooser.showSaveDialog(this.boardView) != JFileChooser.APPROVE_OPTION) {
+    final JFileChooser chooser = pgnChooser();
+    chooser.setSelectedFile(new File("game-" + this.gameDate + ".pgn"));
+    if (chooser.showSaveDialog(this.boardView) != JFileChooser.APPROVE_OPTION) {
       return;
     }
-    File file = this.pgnChooser.getSelectedFile();
+    File file = chooser.getSelectedFile();
     if (!file.getName().contains(".")) {
       file = new File(file.getParentFile(), file.getName() + ".pgn");
     }
@@ -862,6 +882,67 @@ public final class Table {
               "Could not save " + file.getName() + ": " + exception.getMessage(), "Save PGN",
               JOptionPane.ERROR_MESSAGE);
     }
+  }
+
+  /**
+   * Asks for a file and replaces the game with the first game in it, read as {@link PgnReader}
+   * reads it, with the board at the end of the game and new clocks started there. The game's
+   * Date tag, when it gives a whole date, becomes the day the game began. A file that cannot be
+   * read or holds no game that can be loaded is reported and leaves the game as it was.
+   */
+  private void loadGame() {
+    final JFileChooser chooser = pgnChooser();
+    chooser.setSelectedFile(null);
+    if (chooser.showOpenDialog(this.boardView) != JFileChooser.APPROVE_OPTION) {
+      return;
+    }
+    final File file = chooser.getSelectedFile();
+    final PgnReader.Game game;
+    try (BufferedReader reader = Files.newBufferedReader(file.toPath(),
+            StandardCharsets.ISO_8859_1)) {
+      game = PgnReader.read(reader);
+    } catch (final IOException exception) {
+      JOptionPane.showMessageDialog(this.boardView,
+              "Could not read " + file.getName() + ": " + exception.getMessage(), "Load PGN",
+              JOptionPane.ERROR_MESSAGE);
+      return;
+    } catch (final IllegalArgumentException exception) {
+      JOptionPane.showMessageDialog(this.boardView, exception.getMessage(), "Invalid PGN",
+              JOptionPane.ERROR_MESSAGE);
+      return;
+    }
+    startFrom(game.start(), game.moves(), gameDate(game.date()));
+  }
+
+  /**
+   * Returns the day a Date tag gives, or today if it gives no whole date.
+   *
+   * @param tag The tag's value, as "2026.12.20", or {@code null}.
+   * @return The day.
+   */
+  private static LocalDate gameDate(final String tag) {
+    if (tag == null) {
+      return LocalDate.now();
+    }
+    try {
+      return LocalDate.parse(tag, PGN_DATE);
+    } catch (final DateTimeParseException exception) {
+      return LocalDate.now();
+    }
+  }
+
+  /**
+   * Returns the file dialog of Save PGN and Load PGN, creating it on first use, showing PGN
+   * files.
+   *
+   * @return The file dialog.
+   */
+  private JFileChooser pgnChooser() {
+    if (this.pgnChooser == null) {
+      this.pgnChooser = new JFileChooser();
+      this.pgnChooser.setFileFilter(new FileNameExtensionFilter("PGN files (*.pgn)", "pgn"));
+    }
+    return this.pgnChooser;
   }
 
   /**
@@ -1081,10 +1162,20 @@ public final class Table {
       afterPositionChange();
       return;
     }
+    makeAndRecord(move);
+    afterPositionChange();
+  }
+
+  /**
+   * Makes a legal move of the side to move on the board and records it in the move log with its
+   * notation and check or mate sign.
+   *
+   * @param move The move.
+   */
+  private void makeAndRecord(final Move move) {
     final String notation = move.toNotation(this.board);
     this.board.makeMove(move);
     this.moveLog.add(move, notation + checkSign(this.board.currentPlayer()));
-    afterPositionChange();
   }
 
   /**
