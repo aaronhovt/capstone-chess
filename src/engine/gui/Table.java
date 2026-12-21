@@ -64,7 +64,7 @@ import java.util.SequencedMap;
  * changes the position shown, while the game goes on; in analysis mode it changes the position
  * analysed, and the moves stepped back over are kept until a different move is played. Options,
  * Copy FEN copies the position on the board, Save PGN writes the whole line to a file, and Load
- * PGN replaces the game with the first game in a file. Everything else runs on the event dispatch
+ * PGN replaces the game with a game from a file. Everything else runs on the event dispatch
  * thread.
  *
  * @author Aaron Ho
@@ -97,6 +97,9 @@ public final class Table {
 
   /** The name a saved game gives a side a human plays. */
   private static final String HUMAN_NAME = "Human";
+
+  /** The most games of one file Load PGN lists. */
+  private static final int MOST_LISTED_GAMES = 10_000;
 
   /** The view of the board. */
   private final BoardView boardView;
@@ -885,10 +888,13 @@ public final class Table {
   }
 
   /**
-   * Asks for a file and replaces the game with the first game in it, read as {@link PgnReader}
-   * reads it, with the board at the end of the game and new clocks started there. The game's
-   * Date tag, when it gives a whole date, becomes the day the game began. A file that cannot be
-   * read or holds no game that can be loaded is reported and leaves the game as it was.
+   * Asks for a file and replaces the game with a game in it, read as {@link PgnReader} reads it,
+   * with the board at the end of the game and new clocks started there. A file of one game loads
+   * that game; a file of several lists the first {@link #MOST_LISTED_GAMES} of them in a
+   * {@link GamePicker}, which loads the one chosen. The game's Date tag, when it gives a whole
+   * date, becomes the day the game began. A file that cannot be read, holds no game, or whose game
+   * cannot be loaded is reported, and a file whose picker is closed with no game loaded leaves the
+   * game as it was.
    */
   private void loadGame() {
     final JFileChooser chooser = pgnChooser();
@@ -897,10 +903,10 @@ public final class Table {
       return;
     }
     final File file = chooser.getSelectedFile();
-    final PgnReader.Game game;
+    final PgnReader.Listing listing;
     try (BufferedReader reader = Files.newBufferedReader(file.toPath(),
             StandardCharsets.ISO_8859_1)) {
-      game = PgnReader.read(reader);
+      listing = PgnReader.readAll(reader, MOST_LISTED_GAMES);
     } catch (final IOException exception) {
       JOptionPane.showMessageDialog(this.boardView,
               "Could not read " + file.getName() + ": " + exception.getMessage(), "Load PGN",
@@ -910,6 +916,22 @@ public final class Table {
       JOptionPane.showMessageDialog(this.boardView, exception.getMessage(), "Invalid PGN",
               JOptionPane.ERROR_MESSAGE);
       return;
+    }
+    final PgnReader.Game game;
+    if (listing.games().size() == 1) {
+      try {
+        game = PgnReader.replay(listing.games().getFirst());
+      } catch (final IllegalArgumentException exception) {
+        JOptionPane.showMessageDialog(this.boardView, exception.getMessage(), "Invalid PGN",
+                JOptionPane.ERROR_MESSAGE);
+        return;
+      }
+    } else {
+      game = new GamePicker(SwingUtilities.getWindowAncestor(this.boardView), file.getName(),
+              listing).choose();
+      if (game == null) {
+        return;
+      }
     }
     startFrom(game.start(), game.moves(), gameDate(game.date()));
   }

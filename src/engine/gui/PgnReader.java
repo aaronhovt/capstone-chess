@@ -15,12 +15,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reads the first game of a text in Portable Game Notation: its tag pairs and the moves of its
- * main line. Comments, side lines, numeric annotation glyphs, move numbers, move marks such as "!"
- * and "?", and check and mate signs are skipped. A move is matched to a legal move by its parts
- * rather than its exact text, so "0-0" castles, a promotion may leave out "=", an origin may be
- * given that is not needed, and a move may be written from square to square, as "e2e4" or
- * "Ng1-f3".
+ * Reads games in Portable Game Notation in two steps: {@link #readAll} lists the games of a text by
+ * their tag pairs and the moves of their main lines as written, and {@link #replay} finds the legal
+ * move each move of one of those games names. Comments, side lines, numeric annotation glyphs, move
+ * numbers, move marks such as "!" and "?", and check and mate signs are skipped. A game ends at its
+ * result, at the tag pairs of the next game, or at the end of the text. A move is matched to a
+ * legal move by its parts rather than its exact text, so "0-0" castles, a promotion may leave out
+ * "=", an origin may be given that is not needed, and a move may be written from square to
+ * square, as "e2e4" or "Ng1-f3".
  *
  * @author Aaron Ho
  */
@@ -40,7 +42,35 @@ final class PgnReader {
   private static final int END = -1;
 
   /**
-   * A game read from a text.
+   * A game as written: its tag pairs and the moves of its main line, which have not been checked.
+   *
+   * @param tags The tags, by name.
+   * @param moves The moves as written, in order, without move numbers.
+   */
+  record GameText(Map<String, String> tags, List<String> moves) {
+
+    /**
+     * Returns the value of a tag.
+     *
+     * @param name The tag's name.
+     * @return The value, or the empty string if the game has no such tag.
+     */
+    String tag(final String name) {
+      return this.tags.getOrDefault(name, "");
+    }
+  }
+
+  /**
+   * The games of a text, from its first.
+   *
+   * @param games The games, in the order of the text, at least one.
+   * @param more Whether the text holds more games than those listed.
+   */
+  record Listing(List<GameText> games, boolean more) {
+  }
+
+  /**
+   * A game whose moves have been found legal.
    *
    * @param start The position the game starts from, which no move has been made on.
    * @param moves The moves of the game's main line, in order, each a legal move of the position
@@ -66,27 +96,39 @@ final class PgnReader {
   }
 
   /**
-   * Reads the first game of the given text, reading no further than the end of that game. The
-   * game starts from the position its FEN tag gives, or the standard position if it has none.
+   * Lists the games of the given text, up to the given number. The text is read to its end, or
+   * until a game past that number is found.
    *
    * @param in The text.
-   * @return The game.
+   * @param limit The most games to list, at least one.
+   * @return The games.
    * @throws IOException If the text cannot be read.
-   * @throws IllegalArgumentException If the text holds no game, its FEN tag is not valid, or one
-   *     of its moves cannot be read, is not legal or could be more than one legal move. The
-   *     message says which.
+   * @throws IllegalArgumentException If the text holds no game.
    */
-  static Game read(final Reader in) throws IOException {
-    return new PgnReader(in).readGame();
+  static Listing readAll(final Reader in, final int limit) throws IOException {
+    final PgnReader reader = new PgnReader(in);
+    final List<GameText> games = new ArrayList<>();
+    GameText game = reader.readGame();
+    while (game != null) {
+      if (games.size() == limit) {
+        return new Listing(games, true);
+      }
+      games.add(game);
+      game = reader.readGame();
+    }
+    if (games.isEmpty()) {
+      throw new IllegalArgumentException("The file holds no game.");
+    }
+    return new Listing(games, false);
   }
 
   /**
-   * Reads the first game of the text.
+   * Reads the next game of the text.
    *
-   * @return The game.
+   * @return The game, or {@code null} if the rest of the text holds no tag or move.
    * @throws IOException If the text cannot be read.
    */
-  private Game readGame() throws IOException {
+  private GameText readGame() throws IOException {
     final Map<String, String> tags = new HashMap<>();
     final List<String> sans = new ArrayList<>();
     boolean inMoves = false;
@@ -133,21 +175,23 @@ final class PgnReader {
       }
     }
     if (tags.isEmpty() && sans.isEmpty()) {
-      throw new IllegalArgumentException("The file holds no game.");
+      return null;
     }
-    return replay(tags, sans);
+    return new GameText(tags, sans);
   }
 
   /**
-   * Finds the start of the game and the legal move each of the given moves names.
+   * Finds the start of a game and the legal move each of its moves names. The game starts from
+   * the position its FEN tag gives, or the standard position if it has none.
    *
-   * @param tags The game's tags, by name.
-   * @param sans The game's moves as written.
+   * @param text The game as written.
    * @return The game.
+   * @throws IllegalArgumentException If the game's FEN tag is not valid, or one of its moves
+   *     cannot be read, is not legal or could be more than one legal move. The message says which.
    */
-  private static Game replay(final Map<String, String> tags, final List<String> sans) {
+  static Game replay(final GameText text) {
     final Board start;
-    final String fen = tags.get("FEN");
+    final String fen = text.tags().get("FEN");
     if (fen == null) {
       start = Board.createStandardBoard();
     } else {
@@ -159,12 +203,12 @@ final class PgnReader {
     }
     final Board position = start.copy();
     final List<Move> moves = new ArrayList<>();
-    for (final String san : sans) {
+    for (final String san : text.moves()) {
       final Move move = resolve(position, san);
       position.makeMove(move);
       moves.add(move);
     }
-    return new Game(start, moves, tags.get("Date"));
+    return new Game(start, moves, text.tags().get("Date"));
   }
 
   /**
