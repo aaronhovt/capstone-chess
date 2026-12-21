@@ -4,6 +4,7 @@ import engine.Alliance;
 import engine.board.Board;
 import engine.board.BoardUtils;
 import engine.board.FenParser;
+import engine.board.FenWriter;
 import engine.board.Move;
 import engine.board.MoveCode;
 import engine.piece.Piece;
@@ -14,6 +15,7 @@ import engine.search.TimeAllocation;
 import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JDialog;
+import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
@@ -27,13 +29,24 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.WindowConstants;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.KeyboardFocusManager;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.SequencedMap;
 
 /**
  * The game window: the board with its evaluation bar, the move list, the engine panel, and the
@@ -47,8 +60,9 @@ import java.util.List;
  * and an arrow for the best move. The left and right arrow keys, Home and End, or a click on a
  * move in the move list, go to an earlier or later position of the game. During a game that only
  * changes the position shown, while the game goes on; in analysis mode it changes the position
- * analysed, and the moves stepped back over are kept until a different move is played. Everything
- * else runs on the event dispatch thread.
+ * analysed, and the moves stepped back over are kept until a different move is played. Options,
+ * Copy FEN copies the position on the board, and Save PGN writes the whole line to a file.
+ * Everything else runs on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -71,6 +85,15 @@ public final class Table {
 
   /** The milliseconds between updates of the clocks shown while a clock runs. */
   private static final int CLOCK_TICK_MILLIS = 100;
+
+  /** The form of the Date tag of a saved game. */
+  private static final DateTimeFormatter PGN_DATE = DateTimeFormatter.ofPattern("yyyy.MM.dd");
+
+  /** The name a saved game gives a side the computer plays. */
+  private static final String COMPUTER_NAME = "Capstone Chess";
+
+  /** The name a saved game gives a side a human plays. */
+  private static final String HUMAN_NAME = "Human";
 
   /** The view of the board. */
   private final BoardView boardView;
@@ -98,6 +121,12 @@ public final class Table {
 
   /** The position being played. */
   private Board board = Board.createStandardBoard();
+
+  /** The day the game began. */
+  private LocalDate gameDate = LocalDate.now();
+
+  /** The file dialog of Save PGN, created on first use and reused so it keeps its folder. */
+  private JFileChooser pgnChooser;
 
   /** The clocks of the game under a game clock, or {@code null} under any other time control. */
   private GameClock clock;
@@ -192,6 +221,8 @@ public final class Table {
     this.moveNowItem.setEnabled(false);
     options.add(this.moveNowItem);
     options.add(menuItem("Load FEN", KeyEvent.VK_F, this::loadPosition));
+    options.add(menuItem("Copy FEN", KeyEvent.VK_C, this::copyPosition));
+    options.add(menuItem("Save PGN...", KeyEvent.VK_V, this::saveGame));
     options.add(menuItem("Setup Game", KeyEvent.VK_S, this::changeSetup));
     final JCheckBoxMenuItem analysisMode = new JCheckBoxMenuItem("Analysis mode", false);
     analysisMode.setMnemonic(KeyEvent.VK_A);
@@ -746,6 +777,7 @@ public final class Table {
    */
   private void startFrom(final Board position) {
     this.board = position;
+    this.gameDate = LocalDate.now();
     this.moveLog.restart(position);
     newClock();
     positionReplaced();
@@ -783,6 +815,109 @@ public final class Table {
       return;
     }
     startFrom(loaded);
+  }
+
+  /**
+   * Copies the Forsyth-Edwards Notation string of the position on the board, the browsed position
+   * if one is shown, to the system clipboard. A clipboard that cannot be reached is reported.
+   */
+  private void copyPosition() {
+    final Board shown = this.browsedBoard == null ? this.board : this.browsedBoard;
+    try {
+      Toolkit.getDefaultToolkit().getSystemClipboard()
+          .setContents(new StringSelection(FenWriter.write(shown)), null);
+    } catch (final IllegalStateException exception) {
+      JOptionPane.showMessageDialog(this.boardView, "The clipboard is not available.",
+              "Copy FEN", JOptionPane.ERROR_MESSAGE);
+    }
+  }
+
+  /**
+   * Asks for a file and writes the game to it in Portable Game Notation, as {@link #gameText}
+   * gives it. A name with no extension is given ".pgn", replacing a file that exists is confirmed
+   * first, and a file that cannot be written is reported.
+   */
+  private void saveGame() {
+    if (this.pgnChooser == null) {
+      this.pgnChooser = new JFileChooser();
+      this.pgnChooser.setFileFilter(new FileNameExtensionFilter("PGN files (*.pgn)", "pgn"));
+    }
+    this.pgnChooser.setSelectedFile(new File("game-" + this.gameDate + ".pgn"));
+    if (this.pgnChooser.showSaveDialog(this.boardView) != JFileChooser.APPROVE_OPTION) {
+      return;
+    }
+    File file = this.pgnChooser.getSelectedFile();
+    if (!file.getName().contains(".")) {
+      file = new File(file.getParentFile(), file.getName() + ".pgn");
+    }
+    if (file.exists() && JOptionPane.showConfirmDialog(this.boardView,
+            file.getName() + " already exists. Replace it?", "Save PGN",
+            JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+      return;
+    }
+    try {
+      Files.writeString(file.toPath(), gameText(), StandardCharsets.UTF_8);
+    } catch (final IOException exception) {
+      JOptionPane.showMessageDialog(this.boardView,
+              "Could not save " + file.getName() + ": " + exception.getMessage(), "Save PGN",
+              JOptionPane.ERROR_MESSAGE);
+    }
+  }
+
+  /**
+   * Returns the game in Portable Game Notation: every move of the line, counting moves stepped
+   * back over in analysis mode, with the seven standard tags, SetUp and FEN tags when the game
+   * did not start from the standard position, and a TimeControl tag under a game clock. White and
+   * Black are named for who the Setup Game dialog says plays them, the date is the day the game
+   * began, and the result is that of the position at the end of the line.
+   *
+   * @return The game.
+   */
+  private String gameText() {
+    final Board end = this.moveLog.positionAfter(this.moveLog.lineLength());
+    final SequencedMap<String, String> tags = new LinkedHashMap<>();
+    tags.put("Event", "Casual game");
+    tags.put("Site", "?");
+    tags.put("Date", this.gameDate.format(PGN_DATE));
+    tags.put("Round", "-");
+    tags.put("White", this.setup.isAIPlayer(end.whitePlayer()) ? COMPUTER_NAME : HUMAN_NAME);
+    tags.put("Black", this.setup.isAIPlayer(end.blackPlayer()) ? COMPUTER_NAME : HUMAN_NAME);
+    tags.put("Result", result(end));
+    final String startFen = FenWriter.write(this.moveLog.positionAfter(0));
+    if (!startFen.equals(FenWriter.write(Board.createStandardBoard()))) {
+      tags.put("SetUp", "1");
+      tags.put("FEN", startFen);
+    }
+    if (this.clock != null) {
+      tags.put("TimeControl",
+              PgnWriter.timeControl(this.clock.getStartMillis(), this.clock.getIncrementMillis()));
+    }
+    final List<String> moves = new ArrayList<>();
+    for (int index = 0; index < this.moveLog.lineLength(); index++) {
+      moves.add(this.moveLog.getNotation(index));
+    }
+    return PgnWriter.write(tags, this.moveLog.getStartPlyCount(), moves);
+  }
+
+  /**
+   * Returns the result of the game in the given position: a win for the side not to move if the
+   * side to move is mated or, outside analysis mode, has run out of time, a draw by stalemate,
+   * threefold repetition, the fifty-move rule or insufficient material, and otherwise a game
+   * still in progress.
+   *
+   * @param end The position at the end of the line.
+   * @return "1-0", "0-1", "1/2-1/2" or "*".
+   */
+  private String result(final Board end) {
+    final Player toMove = end.currentPlayer();
+    if (toMove.isInCheckMate() || isOutOfTime()) {
+      return toMove.getAlliance().isWhite() ? "0-1" : "1-0";
+    }
+    if (toMove.isInStaleMate() || end.isThreefoldRepetition() || end.isFiftyMoveRule() ||
+            end.isInsufficientMaterial()) {
+      return "1/2-1/2";
+    }
+    return "*";
   }
 
   /**
