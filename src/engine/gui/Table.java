@@ -69,24 +69,23 @@ import java.util.SequencedMap;
 import java.util.concurrent.ExecutionException;
 
 /**
- * The game window: the board with its evaluation bar, the move list, the engine panel, and the
- * Options and View menus. A
- * human plays a side by clicking squares, and the computer plays the sides the Setup Game dialog
- * gives it, searching on a background thread under the time control that dialog sets. Under a
- * game clock both sides' clocks are shown above the move list, and a side whose clock runs out
- * loses. Options, Move now, or the space bar while the computer is searching, makes it play the
- * best move it has found so far. In analysis mode the human moves for both sides, the clocks stop,
- * and the engine searches the position without limit, showing the lines the View menu asks for
- * and an arrow for the best move. The left and right arrow keys, Home and End, or a click on a
- * move in the move list, go to an earlier or later position of the game. During a game that only
- * changes the position shown, while the game goes on; in analysis mode it changes the position
- * analysed, and playing a different move there begins a side line. Right clicking a move in the
- * move list in analysis mode offers to make its line the main line or to delete it. Options,
- * Review game marks the brilliant, great and weak moves of the game and adds better ones for the
- * weak ones as side lines. Options, Copy
- * FEN copies the position on the board, Save PGN writes the game and its side lines to a file,
- * and Load PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file or the
- * clipboard. Everything else runs on the event dispatch thread.
+ * The game window: the board with its evaluation bar, the move list, the graph of the game's scores
+ * while it has any, the engine panel, and the Options and View menus. A human plays a side by
+ * clicking squares, and the computer plays the sides the Setup Game dialog gives it, searching on a
+ * background thread under the time control that dialog sets. Under a game clock both sides' clocks
+ * are shown above the move list, and a side whose clock runs out loses. Options, Move now, or the
+ * space bar while the computer is searching, makes it play the best move it has found so far. In
+ * analysis mode the human moves for both sides, the clocks stop, and the engine searches the
+ * position without limit, showing the lines the View menu asks for and an arrow for the best move.
+ * The left and right arrow keys, Home and End, or a click on a move in the move list or on the
+ * graph, go to an earlier or later position of the game. During a game that only changes the
+ * position shown, while the game goes on; in analysis mode it changes the position analysed, and
+ * playing a different move there begins a side line. Right clicking a move in the move list in
+ * analysis mode offers to make its line the main line or to delete it. Options, Review game marks
+ * the brilliant, great and weak moves of the game and adds better ones for the weak ones as side
+ * lines. Options, Copy FEN copies the position on the board, Save PGN writes the game and its side
+ * lines to a file, and Load PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file
+ * or the clipboard. Everything else runs on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -130,6 +129,9 @@ public final class Table {
 
   /** The move list beside the board. */
   private final GameHistoryPanel historyPanel;
+
+  /** The graph of the game's scores, under the move list while the game has any. */
+  private final EvaluationGraph evaluationGraph = new EvaluationGraph(this::goToClickedMove);
 
   /** The engine panel below the board, showing the computer's latest finished iteration. */
   private final EnginePanel enginePanel = new EnginePanel(this::moveNow);
@@ -233,8 +235,7 @@ public final class Table {
     this.historyPanel = new GameHistoryPanel(new GameHistoryPanel.MoveListener() {
       @Override
       public void moveClicked(final MoveTree.Node move) {
-        Table.this.moveTree.chooseLine(move);
-        goToMove(move);
+        goToClickedMove(move);
       }
 
       @Override
@@ -249,6 +250,7 @@ public final class Table {
     final JPanel sidePanel = new JPanel(new BorderLayout());
     sidePanel.add(this.clockPanel, BorderLayout.NORTH);
     sidePanel.add(this.historyPanel, BorderLayout.CENTER);
+    sidePanel.add(this.evaluationGraph, BorderLayout.SOUTH);
     frame.add(this.boardView, BorderLayout.CENTER);
     frame.add(sidePanel, BorderLayout.EAST);
     frame.add(this.enginePanel, BorderLayout.SOUTH);
@@ -306,6 +308,7 @@ public final class Table {
     showEvaluation.addActionListener(event -> {
       this.boardView.setEvaluationShown(showEvaluation.isSelected());
       this.enginePanel.setEvaluationShown(showEvaluation.isSelected());
+      this.evaluationGraph.setEvaluationShown(showEvaluation.isSelected());
     });
     view.add(showEvaluation);
     final JCheckBoxMenuItem showBestMove = new JCheckBoxMenuItem("Show best move arrow", true);
@@ -782,6 +785,28 @@ public final class Table {
   }
 
   /**
+   * Goes to the position after a move clicked in the move list or on the graph, as
+   * {@link #goToMove} does, and makes the line followed the one that leads to it and goes on with
+   * the first reply to each move from there.
+   *
+   * @param move The move.
+   */
+  private void goToClickedMove(final MoveTree.Node move) {
+    this.moveTree.chooseLine(move);
+    goToMove(move);
+  }
+
+  /**
+   * Shows the moves of the game in the move list and their scores on the graph.
+   *
+   * @param shown The move that led to the position on the board, or the start of the move tree.
+   */
+  private void showMoves(final MoveTree.Node shown) {
+    this.evaluationGraph.showGame(this.moveTree, shown);
+    this.historyPanel.redo(this.moveTree, shown);
+  }
+
+  /**
    * Goes to the position after the given move, unless it is already on the board. In analysis
    * mode moves are taken back and played on the board to reach it and the position is analysed,
    * as after an undo. Otherwise the position is only shown: the selection and the promotion choice
@@ -805,7 +830,7 @@ public final class Table {
     this.browsedBoard = move == this.moveTree.getPlayed() ? null :
             this.moveTree.positionAfter(move);
     this.browsedMove = move;
-    this.historyPanel.redo(this.moveTree, move);
+    showMoves(move);
     redrawBoard();
   }
 
@@ -820,7 +845,7 @@ public final class Table {
     final JPopupMenu menu = new JPopupMenu();
     final JMenuItem mainLineItem = menuItem("Make main line", KeyEvent.VK_M, () -> {
       this.moveTree.makeMainLine(move);
-      this.historyPanel.redo(this.moveTree, shownMove());
+      showMoves(shownMove());
     });
     mainLineItem.setEnabled(!this.moveTree.isOnMainLine(move));
     menu.add(mainLineItem);
@@ -843,7 +868,7 @@ public final class Table {
     if (played) {
       positionReplaced();
     } else {
-      this.historyPanel.redo(this.moveTree, shownMove());
+      showMoves(shownMove());
     }
   }
 
@@ -882,7 +907,7 @@ public final class Table {
     this.boardView.showBestMove(-1, -1);
     this.browsedBoard = null;
     this.moveTree.follow(this.moveTree.getPlayed());
-    this.historyPanel.redo(this.moveTree, this.moveTree.getPlayed());
+    showMoves(this.moveTree.getPlayed());
     redrawBoard();
     final Player toMove = this.board.currentPlayer();
     final String ending = endOfGameMessage(toMove);

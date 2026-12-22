@@ -4,15 +4,15 @@
  * {@link engine.gui.Table#open()}.
  * <p>
  * The window shows the board with an evaluation bar beside it, both sides' clocks under a game
- * clock, the move list and an engine panel with the computer's latest finished iteration. Its
- * Options menu starts a new game, takes back a move, makes the computer play its best move so
- * far, loads a position in Forsyth-Edwards Notation, chooses who plays each side and the time
- * control, turns analysis mode on and off, reviews the game, and flips the board. Its View menu
- * shows or hides the evaluation and the best move arrow and chooses how many lines analysis
- * shows. In analysis mode the human moves for both sides, a different move played earlier in the
- * game begins a side line, and the engine searches each position until it changes. The computer
- * searches on a background thread over a copy of the game's board; everything else runs on the
- * event dispatch thread.
+ * clock, the move list, a graph of the scores of a game that has been reviewed or loaded with them,
+ * and an engine panel with the computer's latest finished iteration. Its Options menu starts a new
+ * game, takes back a move, makes the computer play its best move so far, loads a position in
+ * Forsyth-Edwards Notation, chooses who plays each side and the time control, turns analysis mode
+ * on and off, reviews the game, and flips the board. Its View menu shows or hides the evaluation
+ * and the best move arrow and chooses how many lines analysis shows. In analysis mode the human
+ * moves for both sides, a different move played earlier in the game begins a side line, and the
+ * engine searches each position until it changes. The computer searches on a background thread over
+ * a copy of the game's board; everything else runs on the event dispatch thread.
  * <p>
  * The pieces are drawn from the SVG images in {@code art/simple}, one file per piece, which are read
  * into shapes and drawn at the size of a square, so they stay sharp at any window size and display

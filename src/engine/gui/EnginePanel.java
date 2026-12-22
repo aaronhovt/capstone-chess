@@ -223,6 +223,30 @@ final class EnginePanel extends JPanel {
   }
 
   /**
+   * Returns the score a text gives, as {@link #scoreText} writes it. The sign of a score that is
+   * not negative may be left out. A score no mate has is held short of those of mates.
+   *
+   * @param text The text.
+   * @return The score from White's point of view, as {@link AlphaBeta} scores positions, or
+   *     {@code null} if the text gives none.
+   */
+  static Integer readScore(final String text) {
+    final boolean mate = text.startsWith("#");
+    final String number = mate ? text.substring(1) : text;
+    if (!number.matches(mate ? "[+-]?\\d{1,9}" : "[+-]?(\\d+(\\.\\d*)?|\\.\\d+)")) {
+      return null;
+    }
+    if (mate) {
+      final int magnitude = Math.clamp(
+              AlphaBeta.MATE_VALUE - 2L * Math.abs(Integer.parseInt(number)) + 1,
+              AlphaBeta.MATE_THRESHOLD, AlphaBeta.MATE_VALUE);
+      return number.startsWith("-") ? -magnitude : magnitude;
+    }
+    return Math.clamp(Math.round(Double.parseDouble(number) * PAWN_SCORE),
+            1 - AlphaBeta.MATE_THRESHOLD, AlphaBeta.MATE_THRESHOLD - 1);
+  }
+
+  /**
    * Returns White's share of the evaluation bar for a score: one half for an even score, moving
    * toward one as White's score grows and toward zero as it falls, along
    * 1 / (1 + 10<sup>-score / 400</sup>), and exactly one or zero for a mate.
