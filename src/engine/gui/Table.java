@@ -82,7 +82,8 @@ import java.util.concurrent.ExecutionException;
  * changes the position shown, while the game goes on; in analysis mode it changes the position
  * analysed, and playing a different move there begins a side line. Right clicking a move in the
  * move list in analysis mode offers to make its line the main line or to delete it. Options,
- * Review game marks the weak moves of the game and adds better ones as side lines. Options, Copy
+ * Review game marks the brilliant, great and weak moves of the game and adds better ones for the
+ * weak ones as side lines. Options, Copy
  * FEN copies the position on the board, Save PGN writes the game and its side lines to a file,
  * and Load PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file or the
  * clipboard. Everything else runs on the event dispatch thread.
@@ -121,7 +122,7 @@ public final class Table {
   /** The most games of one file or clipboard text Load PGN and Paste PGN list. */
   private static final int MOST_LISTED_GAMES = 10_000;
 
-  /** The most milliseconds a game review searches each position for. */
+  /** The most milliseconds a game review first searches each position for. */
   private static final long REVIEW_MILLIS = 3000;
 
   /** The view of the board. */
@@ -504,6 +505,8 @@ public final class Table {
     final GameReview.Summary black = review.summary(Alliance.BLACK);
     final Object[][] cells = {
         { "", "White", "Black" },
+        { "Brilliant moves !!", white.brilliants(), black.brilliants() },
+        { "Great moves !", white.greats(), black.greats() },
         { "Inaccuracies ?!", white.inaccuracies(), black.inaccuracies() },
         { "Mistakes ?", white.mistakes(), black.mistakes() },
         { "Blunders ??", white.blunders(), black.blunders() },
@@ -1805,7 +1808,6 @@ public final class Table {
       if (this.previous != null) {
         this.previous.get();
       }
-      this.reviewEngine.setMultiPv(1);
       this.review.evaluate(this.reviewEngine, REVIEW_MILLIS, scored -> publish(scored));
       return null;
     }

@@ -228,7 +228,7 @@ public class StaticExchangeEvaluator {
    * @param pieceType The piece type.
    * @return The value.
    */
-  private int getPieceValue(Piece.PieceType pieceType) {
+  public int getPieceValue(final Piece.PieceType pieceType) {
     return switch (pieceType) {
       case PAWN -> SEE_PIECE_VALUES[0];
       case KNIGHT -> SEE_PIECE_VALUES[1];
