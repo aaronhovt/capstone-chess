@@ -45,6 +45,9 @@ final class EnginePanel extends JPanel {
   /** The centipawn score scale of the curve that turns a score into White's share of the bar. */
   private static final double SHARE_SCALE = 400.0;
 
+  /** The score {@link AlphaBeta} gives for one pawn, shown as 1.00. */
+  private static final double PAWN_SCORE = 230.0;
+
   /** The line of figures. */
   private final JLabel figures = new JLabel(" ");
 
@@ -202,9 +205,9 @@ final class EnginePanel extends JPanel {
   }
 
   /**
-   * Returns a score as text from White's point of view: in pawns with two decimals and a sign, as
-   * "+0.45", or for a mate as "#" followed by the number of moves to it, negative when Black
-   * mates, as "#3" or "#-3".
+   * Returns a score as text from White's point of view: in pawns of {@link #PAWN_SCORE} each, with
+   * two decimals and a sign, as "+0.45", or for a mate as "#" followed by the number of moves to
+   * it, negative when Black mates, as "#3" or "#-3".
    *
    * @param whiteScore The score from White's point of view, as {@link AlphaBeta} scores positions.
    * @return The score as text.
@@ -212,7 +215,8 @@ final class EnginePanel extends JPanel {
   static String scoreText(final int whiteScore) {
     final int magnitude = Math.abs(whiteScore);
     if (magnitude < AlphaBeta.MATE_THRESHOLD) {
-      return String.format(Locale.ROOT, "%+.2f", whiteScore / 100.0);
+      final long hundredths = Math.round(100 * whiteScore / PAWN_SCORE);
+      return String.format(Locale.ROOT, "%+.2f", hundredths / 100.0);
     }
     final int moves = (AlphaBeta.MATE_VALUE - magnitude + 1) / 2;
     return "#" + (whiteScore < 0 ? -moves : moves);
