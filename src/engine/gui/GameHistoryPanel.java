@@ -1,14 +1,24 @@
 package engine.gui;
 
+import javax.swing.InputMap;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTable;
+import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultCaret;
+import javax.swing.text.DefaultHighlighter;
+import javax.swing.text.Highlighter;
+import javax.swing.text.NavigationFilter;
+import javax.swing.text.Position;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.TabSet;
+import javax.swing.text.TabStop;
 import java.awt.BorderLayout;
-import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -17,9 +27,9 @@ import java.util.List;
 import java.util.function.IntConsumer;
 
 /**
- * The move list beside the board: one row per move number, with the number in the first column,
- * White's move in the second and Black's in the third, each move in standard algebraic notation
- * with its check or mate sign. The move that led to the position on the board is highlighted, and
+ * The move list beside the board: one line of text per move number, with the number first, White's
+ * move in a second column and Black's in a third, each move in standard algebraic notation with
+ * its check or mate sign. The move that led to the position on the board is highlighted, and
  * clicking a move asks for the position after it.
  *
  * @author Aaron Ho
@@ -30,26 +40,30 @@ final class GameHistoryPanel extends JPanel {
   /** The size the panel asks the window for. */
   private static final Dimension PREFERRED_SIZE = new Dimension(250, 40);
 
-  /** The height of a row of the move table, in pixels. */
-  private static final int ROW_HEIGHT = 15;
-
   /** The width of the move number column, in pixels. */
   private static final int NUMBER_COLUMN_WIDTH = 40;
 
-  /** The text in White's column of a row whose White move was played before the log began. */
+  /** The width of White's column and of Black's, in pixels. */
+  private static final int MOVE_COLUMN_WIDTH = 100;
+
+  /** The text in White's column of a line whose White move was played before the log began. */
   private static final String NO_MOVE = "...";
 
-  /** The rows of the move table. */
-  private final MoveRows rows = new MoveRows();
+  /** The text of the moves. */
+  private final JTextPane pane = createPane();
 
-  /** The move table. */
-  private final JTable table;
+  /** The painter of the highlighted move. */
+  private final Highlighter.HighlightPainter painter =
+          new DefaultHighlighter.DefaultHighlightPainter(this.pane.getSelectionColor());
 
-  /** The ply count of the position the log began from. */
-  private int firstPly;
+  /** The offset in the text of the first character of each move in the log. */
+  private final List<Integer> moveStarts = new ArrayList<>();
 
-  /** The number of moves in the log. */
-  private int moveCount;
+  /** The offset in the text just past the last character of each move in the log. */
+  private final List<Integer> moveEnds = new ArrayList<>();
+
+  /** The text shown. */
+  private String text = "";
 
   /** The index of the highlighted move, or -1 for none. */
   private int shownMove = -1;
@@ -62,168 +76,163 @@ final class GameHistoryPanel extends JPanel {
    */
   GameHistoryPanel(final IntConsumer moveChosen) {
     super(new BorderLayout());
-    this.table = new JTable(this.rows);
-    this.table.setRowHeight(ROW_HEIGHT);
-    this.table.setRowSelectionAllowed(false);
-    this.table.setColumnSelectionAllowed(false);
-    this.table.getTableHeader().setReorderingAllowed(false);
-    this.table.getColumnModel().getColumn(0).setMaxWidth(NUMBER_COLUMN_WIDTH);
-    this.table.setDefaultRenderer(String.class, new MoveCellRenderer());
-    this.table.addMouseListener(new MouseAdapter() {
+    this.pane.setInputMap(WHEN_FOCUSED, new InputMap());
+    this.pane.addMouseListener(new MouseAdapter() {
       @Override
       public void mousePressed(final MouseEvent event) {
         if (!SwingUtilities.isLeftMouseButton(event)) {
           return;
         }
-        final int move = moveAt(GameHistoryPanel.this.table.rowAtPoint(event.getPoint()),
-                GameHistoryPanel.this.table.columnAtPoint(event.getPoint()));
+        final int move = moveAt(event.getPoint());
         if (move >= 0) {
           moveChosen.accept(move + 1);
         }
       }
     });
-    final JScrollPane scrollPane = new JScrollPane(this.table);
+    final JTextPane header = createPane();
+    header.setFocusable(false);
+    header.setBackground(getBackground());
+    setColumnText(header, "\tWhite\tBlack");
+    final JScrollPane scrollPane = new JScrollPane(this.pane);
+    scrollPane.setColumnHeaderView(header);
     scrollPane.setPreferredSize(PREFERRED_SIZE);
     add(scrollPane, BorderLayout.CENTER);
   }
 
   /**
-   * Rebuilds the move table from the given log, highlights the move that led to the position
-   * shown, and scrolls that move into view, or to the top when no move is highlighted. Move
-   * numbers continue from the move number of the position the log began from. When the log begins
-   * with a Black move, its row shows "..." in White's column.
+   * Creates an empty text pane that cannot be edited, whose text cannot be selected, and that
+   * scrolls only when asked to.
+   *
+   * @return The text pane.
+   */
+  private static JTextPane createPane() {
+    final JTextPane pane = new JTextPane();
+    final DefaultCaret caret = new DefaultCaret();
+    caret.setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+    pane.setCaret(caret);
+    pane.setNavigationFilter(new FixedCaret());
+    pane.setEditable(false);
+    pane.setCursor(Cursor.getDefaultCursor());
+    return pane;
+  }
+
+  /**
+   * Replaces the text of a text pane, with the tabs in each line set to the starts of White's
+   * column and Black's.
+   *
+   * @param pane The text pane.
+   * @param text The text.
+   */
+  private static void setColumnText(final JTextPane pane, final String text) {
+    pane.setText(text);
+    final SimpleAttributeSet columns = new SimpleAttributeSet();
+    StyleConstants.setTabSet(columns, new TabSet(new TabStop[] {
+            new TabStop(NUMBER_COLUMN_WIDTH),
+            new TabStop(NUMBER_COLUMN_WIDTH + MOVE_COLUMN_WIDTH) }));
+    pane.getStyledDocument().setParagraphAttributes(0, text.length() + 1, columns, false);
+  }
+
+  /**
+   * Shows the moves of the given log, highlights the move that led to the position shown, and
+   * scrolls that move into view, or to the top when no move is highlighted. Move numbers continue
+   * from the move number of the position the log began from. When the log begins with a Black
+   * move, its line shows "..." in White's column.
    *
    * @param moveLog Every move of the line and the notation each was played with.
    * @param shownMoves The number of moves of the line that lead to the position shown.
    */
   void redo(final Table.MoveLog moveLog, final int shownMoves) {
-    final List<String[]> cells = new ArrayList<>();
-    this.firstPly = moveLog.getStartPlyCount();
-    this.moveCount = moveLog.lineLength();
-    this.shownMove = shownMoves - 1;
-    for (int index = 0; index < this.moveCount; index++) {
-      final int ply = this.firstPly + index;
+    final StringBuilder lines = new StringBuilder();
+    this.moveStarts.clear();
+    this.moveEnds.clear();
+    for (int index = 0; index < moveLog.lineLength(); index++) {
+      final int ply = moveLog.getStartPlyCount() + index;
       final boolean white = ply % 2 == 0;
-      if (white || cells.isEmpty()) {
-        cells.add(new String[] { (ply / 2 + 1) + ".", white ? null : NO_MOVE, null });
+      if (white || index == 0) {
+        lines.append(index == 0 ? "" : "\n").append(ply / 2 + 1).append('.');
       }
-      cells.getLast()[white ? 1 : 2] = moveLog.getNotation(index);
+      if (!white && index == 0) {
+        lines.append('\t').append(NO_MOVE);
+      }
+      lines.append('\t');
+      this.moveStarts.add(lines.length());
+      lines.append(moveLog.getNotation(index));
+      this.moveEnds.add(lines.length());
     }
-    this.rows.replace(cells);
+    if (!this.text.contentEquals(lines)) {
+      this.text = lines.toString();
+      setColumnText(this.pane, this.text);
+    }
+    this.shownMove = shownMoves - 1;
+    highlightShownMove();
     SwingUtilities.invokeLater(this::scrollToShownMove);
   }
 
-  /** Scrolls the highlighted move into view, or the table to its top when none is highlighted. */
+  /** Highlights the move that led to the position shown, if there is one, and no other. */
+  private void highlightShownMove() {
+    final Highlighter highlighter = this.pane.getHighlighter();
+    highlighter.removeAllHighlights();
+    if (this.shownMove < 0) {
+      return;
+    }
+    try {
+      highlighter.addHighlight(this.moveStarts.get(this.shownMove),
+              this.moveEnds.get(this.shownMove), this.painter);
+    } catch (final BadLocationException exception) {
+      throw new IllegalStateException(exception);
+    }
+  }
+
+  /** Scrolls the highlighted move into view, or the text to its top when none is highlighted. */
   private void scrollToShownMove() {
-    final Rectangle cell = this.shownMove < 0 ? this.table.getCellRect(0, 0, true) :
-            this.table.getCellRect(rowOf(this.shownMove), columnOf(this.shownMove), true);
-    this.table.scrollRectToVisible(cell);
+    this.pane.scrollRectToVisible(this.shownMove < 0 ? new Rectangle(0, 0, 1, 1) :
+            startOf(this.shownMove));
   }
 
   /**
-   * Returns the row of the move table that holds the move at the given index.
+   * Returns where the first character of a move is drawn.
    *
    * @param move The index of the move in the log.
-   * @return The row.
+   * @return The place of the character's left edge in the text pane, as high as its line.
    */
-  private int rowOf(final int move) {
-    return (this.firstPly + move) / 2 - this.firstPly / 2;
+  private Rectangle startOf(final int move) {
+    try {
+      return this.pane.modelToView2D(this.moveStarts.get(move)).getBounds();
+    } catch (final BadLocationException exception) {
+      throw new IllegalStateException(exception);
+    }
   }
 
   /**
-   * Returns the column of the move table that holds the move at the given index.
+   * Returns the index of the move whose column, on its line, holds the given point.
    *
-   * @param move The index of the move in the log.
-   * @return 1 for a White move, 2 for a Black move.
+   * @param point The point, in the text pane.
+   * @return The index of the move in the log, or -1 if there is no move there.
    */
-  private int columnOf(final int move) {
-    return (this.firstPly + move) % 2 + 1;
+  private int moveAt(final Point point) {
+    for (int move = 0; move < this.moveStarts.size(); move++) {
+      final Rectangle start = startOf(move);
+      if (point.y >= start.y && point.y < start.y + start.height && point.x >= start.x &&
+              point.x < start.x + MOVE_COLUMN_WIDTH) {
+        return move;
+      }
+    }
+    return -1;
   }
 
-  /**
-   * Returns the index of the move in the given cell of the move table.
-   *
-   * @param row The row, or -1.
-   * @param column The column, or -1.
-   * @return The index of the move in the log, or -1 if the cell holds no move.
-   */
-  private int moveAt(final int row, final int column) {
-    if (row < 0 || column < 1) {
-      return -1;
-    }
-    final int move = (this.firstPly / 2 + row) * 2 + column - 1 - this.firstPly;
-    return move >= 0 && move < this.moveCount ? move : -1;
-  }
+  /** Keeps a text pane's caret where it is, so clicks and drags select nothing. */
+  private static final class FixedCaret extends NavigationFilter {
 
-  /** Draws each cell of the move table, with the highlighted move in the selection colours. */
-  private final class MoveCellRenderer extends DefaultTableCellRenderer {
-
-    /** Creates the renderer. */
-    private MoveCellRenderer() {
+    /** Creates the filter. */
+    private FixedCaret() {
     }
 
     @Override
-    public Component getTableCellRendererComponent(final JTable table, final Object value,
-            final boolean selected, final boolean focused, final int row, final int column) {
-      super.getTableCellRendererComponent(table, value, false, false, row, column);
-      final boolean shown = GameHistoryPanel.this.shownMove >= 0 &&
-              row == rowOf(GameHistoryPanel.this.shownMove) &&
-              column == columnOf(GameHistoryPanel.this.shownMove);
-      setBackground(shown ? table.getSelectionBackground() : table.getBackground());
-      setForeground(shown ? table.getSelectionForeground() : table.getForeground());
-      return this;
-    }
-  }
-
-  /** The table model of the move table, a list of rows of three cells each. */
-  private static final class MoveRows extends AbstractTableModel {
-
-    /** The column headings. */
-    private static final String[] COLUMNS = { "", "White", "Black" };
-
-    /**
-     * The rows, each holding the move number and White's and Black's move text, {@code null}
-     * where there is no move.
-     */
-    private List<String[]> rows = List.of();
-
-    /** Creates the model with no rows. */
-    private MoveRows() {
-    }
-
-    /**
-     * Replaces every row of the table.
-     *
-     * @param rows The new rows.
-     */
-    void replace(final List<String[]> rows) {
-      this.rows = rows;
-      fireTableDataChanged();
+    public void setDot(final FilterBypass bypass, final int dot, final Position.Bias bias) {
     }
 
     @Override
-    public int getRowCount() {
-      return this.rows.size();
-    }
-
-    @Override
-    public int getColumnCount() {
-      return COLUMNS.length;
-    }
-
-    @Override
-    public String getColumnName(final int column) {
-      return COLUMNS[column];
-    }
-
-    @Override
-    public Class<?> getColumnClass(final int column) {
-      return String.class;
-    }
-
-    @Override
-    public Object getValueAt(final int row, final int column) {
-      return this.rows.get(row)[column];
+    public void moveDot(final FilterBypass bypass, final int dot, final Position.Bias bias) {
     }
   }
 }
