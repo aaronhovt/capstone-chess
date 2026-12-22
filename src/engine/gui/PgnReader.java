@@ -20,11 +20,11 @@ import java.util.regex.Pattern;
  * Reads games in Portable Game Notation in two steps: {@link #readAll} lists the games of a text by
  * their tag pairs and their moves and side lines as written, and {@link #replay} finds the legal
  * move each move of one of those games names. Comments, numeric annotation glyphs, move numbers,
- * move marks such as "!" and "?", and check and mate signs are skipped. A game ends at its
- * result, at the tag pairs of the next game, or at the end of the text. A move is matched to a
- * legal move by its parts rather than its exact text, so "0-0" castles, a promotion may leave out
- * "=", an origin may be given that is not needed, and a move may be written from square to
- * square, as "e2e4" or "Ng1-f3".
+ * move marks such as "!" and "?", check and mate signs, and closing brackets and braces that
+ * close nothing are skipped. A game ends at its result, at the tag pairs of the next game, or at
+ * the end of the text. A move is matched to a legal move by its parts rather than its exact text,
+ * so "0-0" castles, a promotion may leave out "=", an origin may be given that is not needed, and
+ * a move may be written from square to square, as "e2e4" or "Ng1-f3".
  *
  * @author Aaron Ho
  */
@@ -179,7 +179,7 @@ final class PgnReader {
       if (c == END) {
         break;
       }
-      if (Character.isWhitespace(c)) {
+      if (Character.isWhitespace(c) || c == '}' || c == ']') {
         take();
       } else if (c == '[') {
         if (inMoves) {
