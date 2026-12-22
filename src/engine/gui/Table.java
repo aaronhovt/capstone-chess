@@ -68,14 +68,16 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The game window: the board with its evaluation bar, the move list, the graph of the game's scores
  * while it has any, the engine panel, and the Options and View menus. A human plays a side by
- * clicking squares, and the computer plays the sides the Setup Game dialog gives it, searching on a
- * background thread at the strength and under the time control that dialog sets. Under a game clock
+ * clicking squares, and the computer plays the sides the dialog of New Game and Setup Game gives
+ * it, searching on a background thread at the strength and under the time control that dialog sets.
+ * The window opens on a game with a human as White and the computer as Black. Under a game clock
  * both sides' clocks are shown above the move list, and a side whose clock runs out loses. Options,
  * Move now, or the space bar while the computer is searching, makes it play from what it has found
  * so far. In
@@ -131,6 +133,9 @@ public final class Table {
   /** The name a saved game gives a side a human plays. */
   private static final String HUMAN_NAME = "Human";
 
+  /** The values of a Result tag that give a game that has ended. */
+  private static final Set<String> DECIDED_RESULTS = Set.of("1-0", "0-1", "1/2-1/2");
+
   /** The most games of one file or clipboard text Load PGN and Paste PGN list. */
   private static final int MOST_LISTED_GAMES = 10_000;
 
@@ -155,7 +160,10 @@ public final class Table {
   /** The timer that updates the clocks shown and ends the game when a clock runs out. */
   private final Timer clockTimer = new Timer(CLOCK_TICK_MILLIS, event -> clockTicked());
 
-  /** The Setup Game dialog, which says who plays each side and how long the computer searches. */
+  /**
+   * The dialog of New Game and Setup Game, which says who plays each side and how long the computer
+   * searches.
+   */
   private final GameSetup setup;
 
   /** The Move now menu item, enabled only while a search is running. */
@@ -178,6 +186,12 @@ public final class Table {
 
   /** The notations of the moves the game was loaded with, empty if it was not loaded. */
   private List<String> loadedMoves = List.of();
+
+  /**
+   * Whether the game was loaded with its result decided and neither a move has been played outside
+   * analysis mode nor the Setup Game dialog confirmed since. The computer does not move meanwhile.
+   */
+  private boolean loadedGameOver;
 
   /**
    * The file dialog of Save PGN and Load PGN, created on first use and reused so it keeps its
@@ -295,8 +309,7 @@ public final class Table {
   private JMenuBar createMenuBar() {
     final JMenu options = new JMenu("Options");
     options.setMnemonic(KeyEvent.VK_O);
-    options.add(menuItem("New Game", KeyEvent.VK_P, () ->
-            startFrom(new MoveTree(Board.createStandardBoard()), null)));
+    options.add(menuItem("New Game...", KeyEvent.VK_P, this::newGame));
     options.add(menuItem("Undo last move", KeyEvent.VK_M, this::undoLastMove));
     this.moveNowItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0));
     this.moveNowItem.setEnabled(false);
@@ -367,8 +380,43 @@ public final class Table {
   }
 
   /**
+   * Shows the setup dialog, with the clocks stopped while it is open, and once it is confirmed
+   * leaves analysis mode and starts a game from the standard position with its choices, the board
+   * turned as {@link #turnBoardToHuman} describes. Cancelling it lets the game go on.
+   */
+  private void newGame() {
+    if (this.clock != null) {
+      this.clock.stop();
+    }
+    if (!this.setup.promptUser("New Game")) {
+      runClock(endOfGameMessage(this.board.currentPlayer()) == null);
+      return;
+    }
+    if (this.analysing) {
+      this.analysing = false;
+      this.analysisModeItem.setSelected(false);
+      this.enginePanel.setLineCount(1);
+    }
+    turnBoardToHuman();
+    startFrom(new MoveTree(Board.createStandardBoard()), null);
+  }
+
+  /**
+   * Turns the board so that the human's side is at the bottom, if a human plays one side and the
+   * computer the other. The change shows once the board is next drawn.
+   */
+  private void turnBoardToHuman() {
+    final boolean whiteIsComputer = this.setup.isAIPlayer(this.board.whitePlayer());
+    final boolean blackIsComputer = this.setup.isAIPlayer(this.board.blackPlayer());
+    if (whiteIsComputer != blackIsComputer && this.boardView.isFlipped() != whiteIsComputer) {
+      this.boardView.flip();
+    }
+  }
+
+  /**
    * Shows the Setup Game dialog, with the clocks stopped while it is open, and puts its choices
    * into effect. A search for a side that a human now plays is stopped and its move discarded. A
+   * change of who plays a side turns the board as {@link #turnBoardToHuman} describes. A
    * change of time control or of the clock's starting time or increment starts new clocks, each
    * with the full starting time, from the current position.
    */
@@ -376,7 +424,15 @@ public final class Table {
     if (this.clock != null) {
       this.clock.stop();
     }
-    this.setup.promptUser();
+    final boolean whiteWasComputer = this.setup.isAIPlayer(this.board.whitePlayer());
+    final boolean blackWasComputer = this.setup.isAIPlayer(this.board.blackPlayer());
+    if (this.setup.promptUser("Setup Game")) {
+      this.loadedGameOver = false;
+    }
+    if (this.setup.isAIPlayer(this.board.whitePlayer()) != whiteWasComputer ||
+            this.setup.isAIPlayer(this.board.blackPlayer()) != blackWasComputer) {
+      turnBoardToHuman();
+    }
     if (!isComputerToMove()) {
       stopSearch();
     }
@@ -610,12 +666,14 @@ public final class Table {
 
   /**
    * Returns whether the computer is to move: whether, outside analysis mode, the Setup Game dialog
-   * gives the side to move to the computer.
+   * gives the side to move to the computer, and the game is not one loaded with its result decided
+   * that has not been played on.
    *
    * @return {@code true} if the computer plays the side to move now.
    */
   private boolean isComputerToMove() {
-    return !this.analysing && this.setup.isAIPlayer(this.board.currentPlayer());
+    return !this.analysing && !this.loadedGameOver &&
+            this.setup.isAIPlayer(this.board.currentPlayer());
   }
 
   /**
@@ -1112,6 +1170,8 @@ public final class Table {
     this.moveTree = tree;
     this.board = tree.positionAfter(tree.getPlayed());
     this.loadedTags = tags;
+    this.loadedGameOver = tags != null &&
+            DECIDED_RESULTS.contains(tags.getOrDefault("Result", "*"));
     this.gameDate = gameDate(tags == null ? null : tags.get("Date"));
     this.loadedMoves = tree.getMainLineNotations();
     newClock();
@@ -1594,6 +1654,9 @@ public final class Table {
       return;
     }
     this.moveTree.play(move, this.board, !this.analysing);
+    if (!this.analysing) {
+      this.loadedGameOver = false;
+    }
     afterPositionChange();
   }
 

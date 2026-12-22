@@ -19,10 +19,10 @@ import java.awt.GridLayout;
 import java.text.ParseException;
 
 /**
- * The Setup Game dialog, which chooses whether a human or the computer plays each side, how
- * strongly the computer plays and the time control: a fixed number of seconds for each of the
- * computer's moves, a fixed depth for each, or a game clock for both sides. The choices take effect
- * when the dialog is confirmed with OK; cancelling or closing it keeps the previous ones.
+ * The dialog of New Game and Setup Game, which chooses whether a human or the computer plays each
+ * side, how strongly the computer plays and the time control: a fixed number of seconds for each of
+ * the computer's moves, a fixed depth for each, or a game clock for both sides. The choices take
+ * effect when the dialog is confirmed with OK; cancelling or closing it keeps the previous ones.
  *
  * @author dareTo81
  * @author Aaron Ho
@@ -60,6 +60,9 @@ final class GameSetup extends JDialog {
   /** The entries of each side's player choice, the human first. */
   private static final String[] PLAYER_CHOICES = { "Human", "Computer" };
 
+  /** The strength the computer plays at until another is chosen. */
+  private static final SkillLevel DEFAULT_SKILL_LEVEL = SkillLevel.LEVEL_4;
+
   /** The index of the computer in {@link #PLAYER_CHOICES}. */
   private static final int COMPUTER_CHOICE = 1;
 
@@ -95,10 +98,10 @@ final class GameSetup extends JDialog {
   private boolean whiteIsComputer;
 
   /** Whether the computer plays Black. */
-  private boolean blackIsComputer;
+  private boolean blackIsComputer = true;
 
   /** The strength the computer plays at. */
-  private SkillLevel skillLevel = SkillLevel.FULL_STRENGTH;
+  private SkillLevel skillLevel = DEFAULT_SKILL_LEVEL;
 
   /** The time control. */
   private TimeControl timeControl = TimeControl.MOVE_TIME;
@@ -115,15 +118,18 @@ final class GameSetup extends JDialog {
   /** The seconds added to a clock after each move under {@link TimeControl#CLOCK}. */
   private double incrementSeconds = DEFAULT_INCREMENT_SECONDS;
 
+  /** Whether the dialog was confirmed with OK since it was last shown. */
+  private boolean confirmed;
+
   /**
-   * Creates the dialog, hidden, with a human playing both sides and the computer playing at full
-   * strength and searching for {@link #DEFAULT_MOVE_SECONDS} per move.
+   * Creates the dialog, hidden, with a human playing White and the computer playing Black at
+   * {@link #DEFAULT_SKILL_LEVEL}, searching for at most {@link #DEFAULT_MOVE_SECONDS} per move.
    *
    * @param owner The frame the dialog belongs to.
    * @param modal Whether the dialog blocks input to the other windows while it is shown.
    */
   GameSetup(final JFrame owner, final boolean modal) {
-    super(owner, "Setup Game", modal);
+    super(owner, modal);
 
     final JPanel choices = new JPanel(new GridLayout(0, 2, 8, 4));
     choices.add(new JLabel("White"));
@@ -166,8 +172,15 @@ final class GameSetup extends JDialog {
     setLocationRelativeTo(owner);
   }
 
-  /** Shows the dialog with the choices now in effect, and returns once it is closed. */
-  void promptUser() {
+  /**
+   * Shows the dialog with the choices now in effect, and returns once it is closed.
+   *
+   * @param title The dialog's title.
+   * @return {@code true} if it was confirmed with OK, {@code false} if it was cancelled or closed.
+   */
+  boolean promptUser(final String title) {
+    setTitle(title);
+    this.confirmed = false;
     this.whiteChoice.setSelectedIndex(this.whiteIsComputer ? COMPUTER_CHOICE : 0);
     this.blackChoice.setSelectedIndex(this.blackIsComputer ? COMPUTER_CHOICE : 0);
     this.levelChoice.setSelectedItem(this.skillLevel);
@@ -178,6 +191,7 @@ final class GameSetup extends JDialog {
     this.incrementChoice.setValue(this.incrementSeconds);
     enableLimitChoice();
     setVisible(true);
+    return this.confirmed;
   }
 
   /** Enables the spinners of the time control chosen and disables the others. */
@@ -206,6 +220,7 @@ final class GameSetup extends JDialog {
     this.searchDepth = (Integer) this.depthChoice.getValue();
     this.clockMinutes = ((Number) this.minutesChoice.getValue()).doubleValue();
     this.incrementSeconds = ((Number) this.incrementChoice.getValue()).doubleValue();
+    this.confirmed = true;
     setVisible(false);
   }
 
