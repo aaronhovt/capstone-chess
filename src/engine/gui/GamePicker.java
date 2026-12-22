@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The dialog that chooses one game of a file of several for Load PGN. It lists the games in a
+ * The dialog that chooses one game of several for Load PGN and Paste PGN. It lists the games in a
  * table, which a click on a column's header sorts by that column, and shows only the games whose
  * players, result, date or event hold the text typed into its filter, ignoring case. A double
  * click on a game, or OK or Enter with a game selected, loads that game; a game that cannot be
@@ -73,11 +73,12 @@ final class GamePicker extends JDialog {
    * Creates the dialog, hidden, with the first game selected.
    *
    * @param owner The window the dialog belongs to.
-   * @param fileName The name of the file the games were read from.
+   * @param source What the games were read from, which starts the title, as "Load PGN:
+   *               games.pgn".
    * @param listing The games.
    */
-  GamePicker(final Window owner, final String fileName, final PgnReader.Listing listing) {
-    super(owner, title(fileName, listing), ModalityType.APPLICATION_MODAL);
+  GamePicker(final Window owner, final String source, final PgnReader.Listing listing) {
+    super(owner, title(source, listing), ModalityType.APPLICATION_MODAL);
     this.games = listing.games();
     final GameTableModel model = new GameTableModel(this.games);
     this.table = new JTable(model);
@@ -158,15 +159,15 @@ final class GamePicker extends JDialog {
   }
 
   /**
-   * Returns the dialog's title, which names the file and the number of games listed.
+   * Returns the dialog's title, which names what the games were read from and the number listed.
    *
-   * @param fileName The name of the file.
+   * @param source What the games were read from.
    * @param listing The games.
    * @return The title.
    */
-  private static String title(final String fileName, final PgnReader.Listing listing) {
+  private static String title(final String source, final PgnReader.Listing listing) {
     final String count = String.format("%,d games", listing.games().size());
-    return "Load PGN: " + fileName + " (" + (listing.more() ? "first " + count : count) + ")";
+    return source + " (" + (listing.more() ? "first " + count : count) + ")";
   }
 
   /**

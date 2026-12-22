@@ -103,7 +103,8 @@ final class PgnReader {
    * @param limit The most games to list, at least one.
    * @return The games.
    * @throws IOException If the text cannot be read.
-   * @throws IllegalArgumentException If the text holds no game.
+   * @throws IllegalArgumentException If the text holds no game, with the message "No game was
+   *     found."
    */
   static Listing readAll(final Reader in, final int limit) throws IOException {
     final PgnReader reader = new PgnReader(in);
@@ -117,7 +118,7 @@ final class PgnReader {
       game = reader.readGame();
     }
     if (games.isEmpty()) {
-      throw new IllegalArgumentException("The file holds no game.");
+      throw new IllegalArgumentException("No game was found.");
     }
     return new Listing(games, false);
   }

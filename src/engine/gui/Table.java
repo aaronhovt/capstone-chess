@@ -34,12 +34,16 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.LocalDate;
@@ -64,8 +68,8 @@ import java.util.SequencedMap;
  * changes the position shown, while the game goes on; in analysis mode it changes the position
  * analysed, and the moves stepped back over are kept until a different move is played. Options,
  * Copy FEN copies the position on the board, Save PGN writes the whole line to a file, and Load
- * PGN replaces the game with a game from a file. Everything else runs on the event dispatch
- * thread.
+ * PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file or the clipboard.
+ * Everything else runs on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -98,7 +102,7 @@ public final class Table {
   /** The name a saved game gives a side a human plays. */
   private static final String HUMAN_NAME = "Human";
 
-  /** The most games of one file Load PGN lists. */
+  /** The most games of one file or clipboard text Load PGN and Paste PGN list. */
   private static final int MOST_LISTED_GAMES = 10_000;
 
   /** The view of the board. */
@@ -207,7 +211,8 @@ public final class Table {
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
     frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
     KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(
-            event -> isMoveNowKey(event, frame) || isNavigationKey(event, frame));
+            event -> isMoveNowKey(event, frame) || isNavigationKey(event, frame) ||
+                    isPasteKey(event, frame));
     frame.setVisible(true);
   }
 
@@ -233,6 +238,10 @@ public final class Table {
     options.add(menuItem("Copy FEN", KeyEvent.VK_C, this::copyPosition));
     options.add(menuItem("Save PGN...", KeyEvent.VK_V, this::saveGame));
     options.add(menuItem("Load PGN...", KeyEvent.VK_L, this::loadGame));
+    final JMenuItem pasteItem = menuItem("Paste PGN", KeyEvent.VK_T, this::pasteGame);
+    pasteItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_V,
+            Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+    options.add(pasteItem);
     options.add(menuItem("Setup Game", KeyEvent.VK_S, this::changeSetup));
     final JCheckBoxMenuItem analysisMode = new JCheckBoxMenuItem("Analysis mode", false);
     analysisMode.setMnemonic(KeyEvent.VK_A);
@@ -524,6 +533,30 @@ public final class Table {
         case KeyEvent.VK_HOME -> goToMove(0);
         default -> goToMove(this.moveLog.lineLength());
       }
+    }
+    return true;
+  }
+
+  /**
+   * Returns whether a key event is a press or release of V with the menu shortcut key, Ctrl on
+   * Windows, and no other modifier, in the game window while no menu is open, and if it is a
+   * press, does Paste PGN once the event has been handled. The key events this returns
+   * {@code true} for go no further, so the component with the keyboard focus does not receive
+   * them.
+   *
+   * @param event The key event.
+   * @param frame The game window.
+   * @return {@code true} if the event was taken as Paste PGN.
+   */
+  private boolean isPasteKey(final KeyEvent event, final JFrame frame) {
+    if (event.getID() == KeyEvent.KEY_TYPED || event.getKeyCode() != KeyEvent.VK_V ||
+            event.getModifiersEx() != Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() ||
+            !isInWindow(event, frame) ||
+            MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
+      return false;
+    }
+    if (event.getID() == KeyEvent.KEY_PRESSED) {
+      SwingUtilities.invokeLater(this::pasteGame);
     }
     return true;
   }
@@ -888,13 +921,8 @@ public final class Table {
   }
 
   /**
-   * Asks for a file and replaces the game with a game in it, read as {@link PgnReader} reads it,
-   * with the board at the end of the game and new clocks started there. A file of one game loads
-   * that game; a file of several lists the first {@link #MOST_LISTED_GAMES} of them in a
-   * {@link GamePicker}, which loads the one chosen. The game's Date tag, when it gives a whole
-   * date, becomes the day the game began. A file that cannot be read, holds no game, or whose game
-   * cannot be loaded is reported, and a file whose picker is closed with no game loaded leaves the
-   * game as it was.
+   * Asks for a file and replaces the game with a game in it, as {@link #chooseGame} does, the file
+   * being read as Latin-1. A file that cannot be read is reported and leaves the game as it was.
    */
   private void loadGame() {
     final JFileChooser chooser = pgnChooser();
@@ -906,17 +934,81 @@ public final class Table {
     final PgnReader.Listing listing;
     try (BufferedReader reader = Files.newBufferedReader(file.toPath(),
             StandardCharsets.ISO_8859_1)) {
-      listing = PgnReader.readAll(reader, MOST_LISTED_GAMES);
+      listing = listGames(reader);
     } catch (final IOException exception) {
       JOptionPane.showMessageDialog(this.boardView,
               "Could not read " + file.getName() + ": " + exception.getMessage(), "Load PGN",
               JOptionPane.ERROR_MESSAGE);
       return;
+    }
+    if (listing != null) {
+      chooseGame(listing, "Load PGN: " + file.getName());
+    }
+  }
+
+  /**
+   * Replaces the game with a game in the text on the clipboard, as {@link #chooseGame} does. A
+   * clipboard that cannot be read or holds no text is reported and leaves the game as it was.
+   */
+  private void pasteGame() {
+    final PgnReader.Listing listing;
+    try {
+      final Object text = Toolkit.getDefaultToolkit().getSystemClipboard()
+              .getData(DataFlavor.stringFlavor);
+      listing = listGames(new StringReader((String) text));
+    } catch (final IllegalStateException exception) {
+      showPasteError("The clipboard is not available.");
+      return;
+    } catch (final UnsupportedFlavorException exception) {
+      showPasteError("The clipboard holds no text.");
+      return;
+    } catch (final IOException exception) {
+      showPasteError("Could not read the clipboard: " + exception.getMessage());
+      return;
+    }
+    if (listing != null) {
+      chooseGame(listing, "Paste PGN");
+    }
+  }
+
+  /**
+   * Reports a clipboard that Paste PGN cannot read.
+   *
+   * @param message What went wrong.
+   */
+  private void showPasteError(final String message) {
+    JOptionPane.showMessageDialog(this.boardView, message, "Paste PGN", JOptionPane.ERROR_MESSAGE);
+  }
+
+  /**
+   * Lists the games of a text in Portable Game Notation, the first {@link #MOST_LISTED_GAMES} of
+   * them, as {@link PgnReader} reads them, or reports that the text holds no game.
+   *
+   * @param text The text.
+   * @return The games, or {@code null} if the text holds none.
+   * @throws IOException If the text cannot be read.
+   */
+  private PgnReader.Listing listGames(final Reader text) throws IOException {
+    try {
+      return PgnReader.readAll(text, MOST_LISTED_GAMES);
     } catch (final IllegalArgumentException exception) {
       JOptionPane.showMessageDialog(this.boardView, exception.getMessage(), "Invalid PGN",
               JOptionPane.ERROR_MESSAGE);
-      return;
+      return null;
     }
+  }
+
+  /**
+   * Replaces the game with one of the given games, with the board at the end of the game and new
+   * clocks started there. The only game loads at once; of several, the one chosen in a
+   * {@link GamePicker} loads. The game's Date tag, when it gives a whole date, becomes the day the
+   * game began. A game that cannot be loaded is reported, and it, or a picker closed with no game
+   * loaded, leaves the game as it was.
+   *
+   * @param listing The games.
+   * @param source What the games were read from, which starts the picker's title.
+   */
+  private void chooseGame(final PgnReader.Listing listing, final String source) {
     final PgnReader.Game game;
     if (listing.games().size() == 1) {
       try {
@@ -927,8 +1019,8 @@ public final class Table {
         return;
       }
     } else {
-      game = new GamePicker(SwingUtilities.getWindowAncestor(this.boardView), file.getName(),
-              listing).choose();
+      game = new GamePicker(SwingUtilities.getWindowAncestor(this.boardView), source, listing)
+              .choose();
       if (game == null) {
         return;
       }
