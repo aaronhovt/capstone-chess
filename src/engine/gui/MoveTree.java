@@ -449,6 +449,16 @@ final class MoveTree {
     }
 
     /**
+     * Replaces the comments on the move, or for the start on the game.
+     *
+     * @param replacements The new comments, in order, each with no closing brace.
+     */
+    void setComments(final List<String> replacements) {
+      this.comments.clear();
+      this.comments.addAll(replacements);
+    }
+
+    /**
      * Adds a glyph to the move, after those already there. Does nothing if the move has it.
      *
      * @param code The glyph's code, from 0 to 255.
@@ -457,6 +467,15 @@ final class MoveTree {
       if (!this.glyphs.contains(code)) {
         this.glyphs.add(code);
       }
+    }
+
+    /**
+     * Removes a glyph from the move. Does nothing if the move does not have it.
+     *
+     * @param code The glyph's code.
+     */
+    void removeGlyph(final int code) {
+      this.glyphs.remove(Integer.valueOf(code));
     }
 
     /**

@@ -12,20 +12,26 @@ import engine.player.Player;
 import engine.search.AlphaBeta;
 import engine.search.TimeAllocation;
 
+import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.JButton;
 import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
+import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JProgressBar;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.MenuSelectionManager;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
@@ -33,6 +39,9 @@ import javax.swing.WindowConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dialog;
+import java.awt.Dimension;
+import java.awt.GridLayout;
 import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
@@ -40,6 +49,8 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
@@ -55,6 +66,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
+import java.util.concurrent.ExecutionException;
 
 /**
  * The game window: the board with its evaluation bar, the move list, the engine panel, and the
@@ -69,7 +81,8 @@ import java.util.SequencedMap;
  * move in the move list, go to an earlier or later position of the game. During a game that only
  * changes the position shown, while the game goes on; in analysis mode it changes the position
  * analysed, and playing a different move there begins a side line. Right clicking a move in the
- * move list in analysis mode offers to make its line the main line or to delete it. Options, Copy
+ * move list in analysis mode offers to make its line the main line or to delete it. Options,
+ * Review game marks the weak moves of the game and adds better ones as side lines. Options, Copy
  * FEN copies the position on the board, Save PGN writes the game and its side lines to a file,
  * and Load PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file or the
  * clipboard. Everything else runs on the event dispatch thread.
@@ -82,7 +95,7 @@ public final class Table {
   /**
    * The depth a search limited by time, or not limited, is held to, as UCI holds such searches.
    */
-  private static final int TIME_LIMITED_DEPTH = 64;
+  static final int TIME_LIMITED_DEPTH = 64;
 
   /** The numbers of lines the View menu offers for analysis. */
   private static final int[] ANALYSIS_LINE_CHOICES = { 1, 2, 3, 5 };
@@ -108,6 +121,9 @@ public final class Table {
   /** The most games of one file or clipboard text Load PGN and Paste PGN list. */
   private static final int MOST_LISTED_GAMES = 10_000;
 
+  /** The most milliseconds a game review searches each position for. */
+  private static final long REVIEW_MILLIS = 3000;
+
   /** The view of the board. */
   private final BoardView boardView;
 
@@ -128,6 +144,9 @@ public final class Table {
 
   /** The Move now menu item, enabled only while a search is running. */
   private final JMenuItem moveNowItem = menuItem("Move now", KeyEvent.VK_N, this::moveNow);
+
+  /** The Analysis mode menu item, checked while the window is in analysis mode. */
+  private final JCheckBoxMenuItem analysisModeItem = new JCheckBoxMenuItem("Analysis mode", false);
 
   /** The moves of the game and its side lines, from the position the game began from. */
   private MoveTree moveTree = new MoveTree(Board.createStandardBoard());
@@ -167,6 +186,9 @@ public final class Table {
 
   /** Whether the window is in analysis mode. */
   private boolean analysing;
+
+  /** Whether a game review is running, during which no other search is started. */
+  private boolean reviewing;
 
   /** The number of lines analysis shows. */
   private int analysisLines = DEFAULT_ANALYSIS_LINES;
@@ -266,10 +288,11 @@ public final class Table {
             Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
     options.add(pasteItem);
     options.add(menuItem("Setup Game", KeyEvent.VK_S, this::changeSetup));
-    final JCheckBoxMenuItem analysisMode = new JCheckBoxMenuItem("Analysis mode", false);
-    analysisMode.setMnemonic(KeyEvent.VK_A);
-    analysisMode.addActionListener(event -> setAnalysing(analysisMode.isSelected()));
-    options.add(analysisMode);
+    this.analysisModeItem.setMnemonic(KeyEvent.VK_A);
+    this.analysisModeItem.addActionListener(
+            event -> setAnalysing(this.analysisModeItem.isSelected()));
+    options.add(this.analysisModeItem);
+    options.add(menuItem("Review game...", KeyEvent.VK_R, this::reviewGame));
     options.add(menuItem("Flip board", KeyEvent.VK_UNDEFINED, () -> {
       this.boardView.flip();
       redrawBoard();
@@ -399,6 +422,150 @@ public final class Table {
     this.boardView.showBestMove(-1, -1);
     this.selectedSquare = -1;
     afterPositionChange();
+  }
+
+  /**
+   * Turns analysis mode on and reviews the main line of the game, with a window over this one
+   * that shows how far the review has come and offers to cancel it. A finished review is put into
+   * the move list, as {@link GameReview#apply} describes, and its counts for each side are shown.
+   * A cancelled one, or one that fails, which is reported, leaves the moves as they were. Either
+   * way the position is then analysed. A game with no moves is reported instead.
+   */
+  private void reviewGame() {
+    if (this.moveTree.getMainLineEnd() == this.moveTree.getStart()) {
+      JOptionPane.showMessageDialog(this.boardView, "The game has no moves to review.",
+              "Review game", JOptionPane.INFORMATION_MESSAGE);
+      return;
+    }
+    final GameReview review = new GameReview(this.moveTree);
+    final JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this.boardView),
+            "Review game", Dialog.ModalityType.APPLICATION_MODAL);
+    final JProgressBar progress = new JProgressBar(0, review.getPositionCount());
+    final JButton cancel = new JButton("Cancel");
+    final Runnable cancelReview = () -> {
+      cancel.setEnabled(false);
+      review.cancel();
+      engine().requestStop();
+    };
+    cancel.addActionListener(event -> cancelReview.run());
+    dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+    dialog.addWindowListener(new WindowAdapter() {
+      @Override
+      public void windowClosing(final WindowEvent event) {
+        cancelReview.run();
+      }
+    });
+    dialog.getRootPane().registerKeyboardAction(event -> cancelReview.run(),
+            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+    dialog.setContentPane(progressPane(progress, cancel));
+    dialog.pack();
+    dialog.setLocationRelativeTo(this.boardView);
+    final ReviewSearch search = startReview(review, progress, dialog::dispose);
+    dialog.setVisible(true);
+    final String failure = finishReview(review, search);
+    if (failure != null) {
+      JOptionPane.showMessageDialog(this.boardView, failure, "Review game",
+              JOptionPane.ERROR_MESSAGE);
+    } else if (!review.isCancelled()) {
+      JOptionPane.showMessageDialog(this.boardView, summaryPane(review), "Review game",
+              JOptionPane.PLAIN_MESSAGE);
+    }
+  }
+
+  /**
+   * Creates the contents of the window shown while a game is reviewed.
+   *
+   * @param progress The bar that shows how far the review has come.
+   * @param cancel The button that cancels it.
+   * @return The contents.
+   */
+  private static JPanel progressPane(final JProgressBar progress, final JButton cancel) {
+    progress.setPreferredSize(new Dimension(320, 22));
+    progress.setStringPainted(true);
+    progress.setString("0 of " + progress.getMaximum());
+    final JPanel buttons = new JPanel();
+    buttons.add(cancel);
+    final JPanel pane = new JPanel(new BorderLayout(0, 10));
+    pane.setBorder(BorderFactory.createEmptyBorder(14, 16, 8, 16));
+    pane.add(new JLabel("Looking at each position of the game..."), BorderLayout.NORTH);
+    pane.add(progress, BorderLayout.CENTER);
+    pane.add(buttons, BorderLayout.SOUTH);
+    return pane;
+  }
+
+  /**
+   * Creates the table of what a finished review found, with a column for each side.
+   *
+   * @param review The review.
+   * @return The table.
+   */
+  private static JPanel summaryPane(final GameReview review) {
+    final GameReview.Summary white = review.summary(Alliance.WHITE);
+    final GameReview.Summary black = review.summary(Alliance.BLACK);
+    final Object[][] cells = {
+        { "", "White", "Black" },
+        { "Inaccuracies ?!", white.inaccuracies(), black.inaccuracies() },
+        { "Mistakes ?", white.mistakes(), black.mistakes() },
+        { "Blunders ??", white.blunders(), black.blunders() },
+        { "Engine's first choice", white.firstChoices() + " of " + white.moves(),
+            black.firstChoices() + " of " + black.moves() }
+    };
+    final JPanel pane = new JPanel(new GridLayout(0, cells[0].length, 8, 6));
+    for (final Object[] row : cells) {
+      for (int column = 0; column < row.length; column++) {
+        final JLabel cell = new JLabel(row[column].toString(),
+                column == 0 ? SwingConstants.LEADING : SwingConstants.CENTER);
+        cell.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
+        pane.add(cell);
+      }
+    }
+    return pane;
+  }
+
+  /**
+   * Turns analysis mode on, stops the running search and starts a review on a background thread,
+   * which begins once that search has finished. No other search is started until
+   * {@link #finishReview} is called.
+   *
+   * @param review The review.
+   * @param progress The bar that shows how far the review has come.
+   * @param finished Run on the event dispatch thread once the review has finished, been cancelled
+   *                 or failed.
+   * @return The review's search.
+   */
+  private ReviewSearch startReview(final GameReview review, final JProgressBar progress,
+                                   final Runnable finished) {
+    final EngineSearch previous = this.activeSearch;
+    this.reviewing = true;
+    this.analysisModeItem.setSelected(true);
+    setAnalysing(true);
+    final ReviewSearch search = new ReviewSearch(review, previous, progress, finished);
+    search.execute();
+    return search;
+  }
+
+  /**
+   * Puts a review into the move list, unless it was cancelled or failed, and analyses the
+   * position again.
+   *
+   * @param review The review.
+   * @param search The review's search, which has ended.
+   * @return What went wrong if the review failed, otherwise {@code null}.
+   */
+  private String finishReview(final GameReview review, final ReviewSearch search) {
+    this.reviewing = false;
+    String failure = null;
+    try {
+      search.get();
+      if (!review.isCancelled()) {
+        review.apply();
+      }
+    } catch (final InterruptedException | ExecutionException exception) {
+      exception.printStackTrace();
+      failure = "The review failed: " + exception.getMessage();
+    }
+    afterPositionChange();
+    return failure;
   }
 
   /**
@@ -704,7 +871,8 @@ public final class Table {
    * analysis search unless the game has ended, in which case the engine panel is cleared and
    * nothing is reported. While a search is still running, the game is moved on only once that
    * search finishes, so one search runs at a time; in analysis mode that search is asked to stop.
-   * Starting a search for the computer's move prints a line to {@link System#out}.
+   * During a game review no analysis search is started. Starting a search for the computer's move
+   * prints a line to {@link System#out}.
    */
   private void afterPositionChange() {
     this.boardView.cancelPromotionChoice();
@@ -724,10 +892,10 @@ public final class Table {
       return;
     }
     if (this.analysing) {
-      if (ending == null) {
-        startSearch(true);
-      } else {
+      if (ending != null) {
         this.enginePanel.clear();
+      } else if (!this.reviewing) {
+        startSearch(true);
       }
     } else if (ending != null) {
       JOptionPane.showMessageDialog(this.boardView, ending, "Game Over",
@@ -861,7 +1029,7 @@ public final class Table {
    * @param code The packed move.
    * @return The move, or {@code null} if the packed move is not a legal move of the side to move.
    */
-  private static Move legalMove(final Board position, final int code) {
+  static Move legalMove(final Board position, final int code) {
     final Move move = Move.find(position, MoveCode.origin(code), MoveCode.destination(code),
             MoveCode.promotionType(code));
     if (move == Move.nullMove() ||
@@ -1586,6 +1754,77 @@ public final class Table {
       } finally {
         restartEngineIfRequested();
       }
+    }
+  }
+
+  /** A game review's searches, run one after another on a background thread. */
+  private final class ReviewSearch extends SwingWorker<Void, Integer> {
+
+    /** The review. */
+    private final GameReview review;
+
+    /** The search that was running when the review was asked for, or {@code null}. */
+    private final EngineSearch previous;
+
+    /** The bar that shows how far the review has come. */
+    private final JProgressBar progress;
+
+    /** Run once the review has ended. */
+    private final Runnable finished;
+
+    /** The engine the review runs on. */
+    private final AlphaBeta reviewEngine = engine();
+
+    /**
+     * Creates the search.
+     *
+     * @param review The review.
+     * @param previous The search that was running when the review was asked for, which has been
+     *                 asked to stop, or {@code null}.
+     * @param progress The bar that shows how far the review has come.
+     * @param finished Run on the event dispatch thread once the review has ended.
+     */
+    private ReviewSearch(final GameReview review, final EngineSearch previous,
+                         final JProgressBar progress, final Runnable finished) {
+      this.review = review;
+      this.previous = previous;
+      this.progress = progress;
+      this.finished = finished;
+    }
+
+    /**
+     * Waits for the search that was running to finish, then scores the positions of the game, on
+     * a background thread.
+     *
+     * @return {@code null}.
+     * @throws InterruptedException If the thread is interrupted while it waits.
+     * @throws ExecutionException If the search that was running failed.
+     */
+    @Override
+    protected Void doInBackground() throws InterruptedException, ExecutionException {
+      if (this.previous != null) {
+        this.previous.get();
+      }
+      this.reviewEngine.setMultiPv(1);
+      this.review.evaluate(this.reviewEngine, REVIEW_MILLIS, scored -> publish(scored));
+      return null;
+    }
+
+    /**
+     * Shows how far the review has come. Runs on the event dispatch thread.
+     *
+     * @param scored The numbers of positions scored since this was last called, oldest first.
+     */
+    @Override
+    protected void process(final List<Integer> scored) {
+      this.progress.setValue(scored.getLast());
+      this.progress.setString(scored.getLast() + " of " + this.progress.getMaximum());
+    }
+
+    /** Reports that the review has ended. Runs on the event dispatch thread. */
+    @Override
+    protected void done() {
+      this.finished.run();
     }
   }
 }
