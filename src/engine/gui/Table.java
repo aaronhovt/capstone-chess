@@ -1755,7 +1755,8 @@ public final class Table {
         return best;
       }
       final Move chosen = legalMove(this.searchBoard,
-              this.level.chooseMove(this.finishedLines, ThreadLocalRandom.current()));
+              this.level.chooseLine(this.finishedLines, ThreadLocalRandom.current())
+                      .principalVariation()[0]);
       final long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000;
       Thread.sleep(Math.max(0,
               Math.min(LIMITED_REPLY_MILLIS, this.softTimeLimitMillis) - elapsedMillis));

@@ -48,14 +48,16 @@ accepts `depth`, `nodes`, and `movetime` limits, the `wtime`, `btime`, `winc`, `
 the best move found so far, and each finished iteration is reported in an `info` line with its
 depth, score, nodes, speed, time, and principal variation.
 
-It has six options. `Hash` is the transposition table in megabytes, 256 by default, and `Threads`
+It has eight options. `Hash` is the transposition table in megabytes, 256 by default, and `Threads`
 the number of search threads, one by default. `Move Overhead` is the milliseconds of the clock a
 search never plans to spend. `MultiPV` searches and reports that many best lines instead of one.
 `Ponder` lets the interface send `go ponder`, which searches the expected reply until `ponderhit`
 or `stop` arrives, with the time spent pondering counted against the move's limits. With
 `UCI_Chess960` on, castles are read and written as the king taking its own rook, as Chess960
 interfaces expect. `fen` reads castling rights in both the X-FEN and Shredder-FEN forms, so it sets
-up Chess960 positions as well as standard ones. The engine identifies itself as `capstone-chess`
+up Chess960 positions as well as standard ones. With `UCI_LimitStrength` on, the engine plays at
+about the rating `UCI_Elo` sets, 450 to 2650 on the scale of Stockfish's option of the same name.
+The engine identifies itself as `capstone-chess`
 followed by the version the jar was built as, such as `capstone-chess 4.2`.
 
 Each jar started without `--add-modules jdk.incubator.vector` starts Java again with it, so both

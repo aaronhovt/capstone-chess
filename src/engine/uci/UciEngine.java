@@ -5,9 +5,11 @@ import engine.board.BoardUtils;
 import engine.board.FenParser;
 import engine.board.Move;
 import engine.board.MoveCode;
+import engine.board.MoveGenerator;
 import engine.network.VectorModule;
 import engine.piece.Piece;
 import engine.search.AlphaBeta;
+import engine.search.SkillLevel;
 import engine.search.TimeAllocation;
 
 import java.io.BufferedReader;
@@ -16,18 +18,22 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The engine as a Universal Chess Interface program: it reads commands from standard input, holds
  * the position they describe, and answers a search command with the move {@link AlphaBeta}
  * returns.
  * <p>
- * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead, MultiPV, Ponder
- * and UCI_Chess960 options, ucinewgame, position, go with a node, move time, depth or clock limit
- * or infinite and with or without ponder, ponderhit, stop, and quit. Any other command is ignored.
+ * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead, MultiPV, Ponder,
+ * UCI_Chess960, UCI_LimitStrength and UCI_Elo options, ucinewgame, position, go with a node, move
+ * time, depth or clock limit or infinite and with or without ponder, ponderhit, stop, and quit. Any
+ * other command is ignored.
  * <p>
  * A search runs on a thread of its own, and commands are read while it runs. Stop ends the search,
  * ponderhit and isready are answered at once, and quit ends the search and then the program.
@@ -153,6 +159,18 @@ public class UciEngine {
 
   /** Whether castles are read and written as the king's move onto the rook it castles with. */
   private boolean chess960;
+
+  /** Whether the engine plays at the strength {@link #rating} gives rather than at its full one. */
+  private boolean strengthLimited;
+
+  /** The rating the engine plays at while its strength is limited. */
+  private int rating = SkillLevel.MAXIMUM_RATING;
+
+  /**
+   * The records of every line of the latest finished iteration of the current search, best first.
+   * They are used only on the search thread.
+   */
+  private final List<AlphaBeta.Iteration> finishedLines = new ArrayList<>();
 
   /**
    * Creates an engine that writes its protocol lines to the given stream. {@link #main} creates
@@ -347,6 +365,9 @@ public class UciEngine {
             " min 1 max " + MAXIMUM_MULTI_PV);
     this.protocol.println("option name Ponder type check default false");
     this.protocol.println("option name UCI_Chess960 type check default false");
+    this.protocol.println("option name UCI_LimitStrength type check default false");
+    this.protocol.println("option name UCI_Elo type spin default " + SkillLevel.MAXIMUM_RATING +
+            " min " + SkillLevel.MINIMUM_RATING + " max " + SkillLevel.MAXIMUM_RATING);
     this.protocol.println("uciok");
   }
 
@@ -366,15 +387,15 @@ public class UciEngine {
   /**
    * Records an option value. A Hash or Threads value is applied to the engine created by the next
    * new game, or by the first search when no engine exists, not to an engine already created. A
-   * Move Overhead or MultiPV value applies from the next search. Values outside an option's range
-   * are clamped to it. The Ponder option, which tells the interface it may send go ponder, changes
-   * nothing in the engine. The UCI_Chess960 option is on for the value true, in any case, and off
-   * for any other, and sets how castles are read and written from the next command on. Unrecognised
-   * options are ignored.
+   * Move Overhead, MultiPV, UCI_LimitStrength or UCI_Elo value applies from the next search. Values
+   * outside an option's range are clamped to it. The Ponder option, which tells the interface it
+   * may send go ponder, changes nothing in the engine. The UCI_Chess960 and UCI_LimitStrength
+   * options are on for the value true, in any case, and off for any other. UCI_Chess960 sets how
+   * castles are read and written from the next command on. Unrecognised options are ignored.
    *
    * @param tokens The whitespace separated tokens of the command.
-   * @throws IllegalArgumentException If the value of a Hash, Threads, Move Overhead or MultiPV
-   *                                  option is not a whole number.
+   * @throws IllegalArgumentException If the value of a Hash, Threads, Move Overhead, MultiPV or
+   *                                  UCI_Elo option is not a whole number.
    */
   private void setOption(final String[] tokens) {
     final int nameIndex = indexOf(tokens, "name");
@@ -395,6 +416,11 @@ public class UciEngine {
       this.multiPv = clamp(parseNumber(value, name), 1, MAXIMUM_MULTI_PV);
     } else if ("UCI_Chess960".equalsIgnoreCase(name)) {
       this.chess960 = "true".equalsIgnoreCase(value);
+    } else if ("UCI_LimitStrength".equalsIgnoreCase(name)) {
+      this.strengthLimited = "true".equalsIgnoreCase(value);
+    } else if ("UCI_Elo".equalsIgnoreCase(name)) {
+      this.rating = clamp(parseNumber(value, name), SkillLevel.MINIMUM_RATING,
+              SkillLevel.MAXIMUM_RATING);
     }
   }
 
@@ -408,18 +434,34 @@ public class UciEngine {
   }
 
   /**
-   * Returns a new engine with the current Hash and Threads values that reports each line of each
-   * finished iteration as an info line and writes its report line to {@link System#err}.
+   * Returns a new engine with the current Hash and Threads values that passes each line of each
+   * finished iteration to {@link #lineFinished} and writes its report line to {@link System#err}.
    *
    * @return The new engine.
    */
   private AlphaBeta createEngine() {
     final AlphaBeta created = new AlphaBeta(this.tableSizeMB, this.threadCount);
     created.setReportListener(System.err::println);
-    created.setIterationListener(iteration -> this.protocol.println(infoLine(this.board,
-            iteration.depth(), iteration.line(), iteration.score(), iteration.nodes(),
-            iteration.millis(), iteration.principalVariation())));
+    created.setIterationListener(this::lineFinished);
     return created;
+  }
+
+  /**
+   * Keeps a line of a finished iteration with the other lines of the iteration and, unless its
+   * number is beyond those the MultiPV option asks for, reports it as an info line. Runs on the
+   * search thread.
+   *
+   * @param line The record of the line.
+   */
+  private void lineFinished(final AlphaBeta.Iteration line) {
+    if (line.line() == 1) {
+      this.finishedLines.clear();
+    }
+    this.finishedLines.add(line);
+    if (line.line() <= this.multiPv) {
+      this.protocol.println(infoLine(this.board, line.depth(), line.line(), line.score(),
+              line.nodes(), line.millis(), line.principalVariation()));
+    }
   }
 
   /**
@@ -486,6 +528,11 @@ public class UciEngine {
    * line gives the depth of the deepest iteration finished and the score and line of the move
    * returned, as the first line, before the move itself. The move is followed by the second move
    * of that line, as the move to ponder on, when the line has one.
+   * <p>
+   * While the UCI_LimitStrength option is on, the {@link SkillLevel} that
+   * {@link SkillLevel#forRating} gives for the UCI_Elo option plays the move: the search finds a
+   * line for every legal move, no deeper than the level searches, and the move reported, with its
+   * own score and line, is the one the level chooses from them.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If a limit is not a number.
@@ -538,12 +585,15 @@ public class UciEngine {
       nodeLimit = DEFAULT_NODE_LIMIT;
     }
 
+    final SkillLevel level = this.strengthLimited ?
+            SkillLevel.forRating(this.rating, ThreadLocalRandom.current()) :
+            SkillLevel.FULL_STRENGTH;
     final AlphaBeta searchEngine = engine();
-    searchEngine.setMultiPv(this.multiPv);
+    searchEngine.setMultiPv(level.isLimited() ? MoveGenerator.MAX_MOVES : this.multiPv);
     final boolean ponder = indexOf(tokens, "ponder") >= 0;
     searchEngine.setPondering(ponder);
     final Board position = this.board;
-    final int depth = searchDepth;
+    final int depth = Math.min(searchDepth, level.getDepth());
     final long nodes = nodeLimit;
     final long softMillis = softTimeLimitMillis;
     final long hardMillis = timeLimitMillis;
@@ -551,7 +601,7 @@ public class UciEngine {
       this.searching = true;
       this.pondering = ponder;
     }
-    this.searchThread.execute(() -> search(searchEngine, position, white, depth, nodes,
+    this.searchThread.execute(() -> search(searchEngine, level, position, white, depth, nodes,
             softMillis, hardMillis, infinite, ponder));
   }
 
@@ -562,6 +612,7 @@ public class UciEngine {
    * {@value #SEARCH_FAULT_STATUS}.
    *
    * @param searchEngine The engine to search on.
+   * @param level The strength to choose the move at.
    * @param position The position to search, which no other thread may change until the search is
    *                 marked finished.
    * @param white Whether White is to move in the position.
@@ -573,11 +624,12 @@ public class UciEngine {
    * @param infinite Whether to hold the move back until the stop command arrives.
    * @param ponder Whether to hold the move back until the ponderhit or stop command arrives.
    */
-  private void search(final AlphaBeta searchEngine, final Board position, final boolean white,
-                      final int searchDepth, final long nodeLimit,
+  private void search(final AlphaBeta searchEngine, final SkillLevel level, final Board position,
+                      final boolean white, final int searchDepth, final long nodeLimit,
                       final long softTimeLimitMillis, final long timeLimitMillis,
                       final boolean infinite, final boolean ponder) {
     try {
+      this.finishedLines.clear();
       final long start = System.nanoTime();
       final Move bestMove = searchEngine.execute(position, searchDepth, nodeLimit,
               softTimeLimitMillis, timeLimitMillis);
@@ -588,14 +640,19 @@ public class UciEngine {
       if (infinite) {
         awaitStop();
       }
-      final String notation = notationOf(position, bestMove);
-      final int[] variation = searchEngine.getLastPrincipalVariation();
+      final AlphaBeta.Iteration chosen = level.isLimited() && !this.finishedLines.isEmpty() ?
+              level.chooseLine(this.finishedLines, ThreadLocalRandom.current()) : null;
+      final int[] variation = chosen == null ? searchEngine.getLastPrincipalVariation() :
+              chosen.principalVariation();
+      final String notation = chosen == null ? notationOf(position, bestMove) :
+              notationOf(position, variation[0]);
       if (NULL_MOVE_NOTATION.equals(notation)) {
         this.protocol.println("bestmove " + notation);
       } else {
-        final int score = searchEngine.getLastScore();
+        final int bestScore = white ? searchEngine.getLastScore() : -searchEngine.getLastScore();
         this.protocol.println(infoLine(position, searchEngine.getLastDepth(), 1,
-                white ? score : -score, searchEngine.getNodeCount(), millis, variation));
+                chosen == null ? bestScore : chosen.score(), searchEngine.getNodeCount(), millis,
+                variation));
         this.protocol.println(variation.length > 1 ?
                 "bestmove " + notation + " ponder " + notationOf(position, variation[1]) :
                 "bestmove " + notation);

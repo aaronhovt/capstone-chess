@@ -1,7 +1,5 @@
 package engine.search;
 
-import engine.board.MoveCode;
-
 import java.util.List;
 import java.util.random.RandomGenerator;
 
@@ -10,46 +8,55 @@ import java.util.random.RandomGenerator;
  * strength.
  * <p>
  * A limited level searches every legal move as a line of its own, to the depth {@link #getDepth()}
- * gives at most, and plays the move {@link #chooseMove} picks from the lines, a random one that is
+ * gives at most, and plays the move of the line {@link #chooseLine} picks, a random one that is
  * more likely the better it scores. A lower level searches less deeply and picks worse moves more
  * often. At {@link #FULL_STRENGTH} the move the search returns is played.
+ * <p>
+ * The ratings are estimates on the scale of Stockfish's UCI_Elo option, from games against
+ * Stockfish 10 at its skill levels and between the levels.
  *
  * @author Aaron Ho
  */
 public enum SkillLevel {
 
   /** The weakest level. */
-  LEVEL_1("Level 1", 1, 1.6),
+  LEVEL_1("Level 1", 1, 1.6, 450),
 
   /** The second level. */
-  LEVEL_2("Level 2", 1, 0.8),
+  LEVEL_2("Level 2", 1, 0.8, 700),
 
   /** The third level. */
-  LEVEL_3("Level 3", 2, 0.6),
+  LEVEL_3("Level 3", 2, 0.6, 950),
 
   /** The fourth level. */
-  LEVEL_4("Level 4", 2, 0.4),
+  LEVEL_4("Level 4", 2, 0.4, 1250),
 
   /** The fifth level. */
-  LEVEL_5("Level 5", 3, 0.42),
+  LEVEL_5("Level 5", 3, 0.42, 1400),
 
   /** The sixth level. */
-  LEVEL_6("Level 6", 3, 0.28),
+  LEVEL_6("Level 6", 3, 0.28, 1750),
 
   /** The seventh level. */
-  LEVEL_7("Level 7", 4, 0.2),
+  LEVEL_7("Level 7", 4, 0.2, 1900),
 
   /** The eighth level. */
-  LEVEL_8("Level 8", 5, 0.14),
+  LEVEL_8("Level 8", 5, 0.14, 2100),
 
   /** The ninth level. */
-  LEVEL_9("Level 9", 6, 0.09),
+  LEVEL_9("Level 9", 6, 0.09, 2200),
 
   /** The strongest limited level. */
-  LEVEL_10("Level 10", 8, 0.05),
+  LEVEL_10("Level 10", 8, 0.05, 2650),
 
   /** No limit on the depth, and the best move found is played. */
-  FULL_STRENGTH("Full strength", Integer.MAX_VALUE, 0);
+  FULL_STRENGTH("Full strength", Integer.MAX_VALUE, 0, 0);
+
+  /** The rating of the weakest level. */
+  public static final int MINIMUM_RATING = LEVEL_1.rating;
+
+  /** The rating of the strongest limited level. */
+  public static final int MAXIMUM_RATING = LEVEL_10.rating;
 
   /** The score {@link AlphaBeta} gives for one pawn. */
   private static final double PAWN_SCORE = 230.0;
@@ -75,6 +82,9 @@ public enum SkillLevel {
    */
   private final double tolerance;
 
+  /** The level's estimated rating, or zero at full strength. */
+  private final int rating;
+
   /**
    * Creates a level.
    *
@@ -82,15 +92,41 @@ public enum SkillLevel {
    * @param depth The depth the level searches to.
    * @param tolerance The loss, in pawns, that makes a move less likely to be chosen by a factor
    *                  of e in an equal position, or zero at full strength.
+   * @param rating The level's estimated rating, or zero at full strength.
    */
-  SkillLevel(final String label, final int depth, final double tolerance) {
+  SkillLevel(final String label, final int depth, final double tolerance, final int rating) {
     this.label = label;
     this.depth = depth;
     this.tolerance = tolerance;
+    this.rating = rating;
   }
 
   /**
-   * Returns whether the level plays below full strength, so that {@link #chooseMove} picks its
+   * Returns a level that plays a move at about the given rating. For a rating between those of two
+   * levels it is one of the two at random, more likely the one with the nearer rating, so that
+   * asking again for every move plays at a strength between theirs.
+   *
+   * @param rating The rating. One below {@link #MINIMUM_RATING} gives the weakest level, and one
+   *               above {@link #MAXIMUM_RATING} the strongest limited level.
+   * @param random The source of the random choice.
+   * @return The level, never {@link #FULL_STRENGTH}.
+   */
+  public static SkillLevel forRating(final int rating, final RandomGenerator random) {
+    final int wanted = Math.clamp(rating, MINIMUM_RATING, MAXIMUM_RATING);
+    SkillLevel above = LEVEL_1;
+    while (above.rating < wanted) {
+      above = values()[above.ordinal() + 1];
+    }
+    if (above.rating == wanted) {
+      return above;
+    }
+    final SkillLevel below = values()[above.ordinal() - 1];
+    final double share = (double) (wanted - below.rating) / (above.rating - below.rating);
+    return random.nextDouble() < share ? above : below;
+  }
+
+  /**
+   * Returns whether the level plays below full strength, so that {@link #chooseLine} picks its
    * moves.
    *
    * @return {@code true} at every level but {@link #FULL_STRENGTH}.
@@ -109,23 +145,24 @@ public enum SkillLevel {
   }
 
   /**
-   * Chooses the move a limited level plays. The best move is chosen if it mates. Otherwise every
-   * line's move may be chosen, each less likely the more its score falls short of the best one's,
-   * a shortfall counting for less the further the best score is from equality.
+   * Chooses the line whose first move a limited level plays. The best line is chosen if it mates.
+   * Otherwise any line may be chosen, each less likely the more its score falls short of the best
+   * one's, a shortfall counting for less the further the best score is from equality.
    *
    * @param lines The lines of one iteration of a search, best first, as
    *              {@link AlphaBeta#setIterationListener} receives them. There must be at least one.
    * @param random The source of the random choice.
-   * @return The packed move chosen.
+   * @return The line chosen.
    * @throws IllegalStateException If the level is {@link #FULL_STRENGTH}.
    */
-  public int chooseMove(final List<AlphaBeta.Iteration> lines, final RandomGenerator random) {
+  public AlphaBeta.Iteration chooseLine(final List<AlphaBeta.Iteration> lines,
+                                        final RandomGenerator random) {
     if (!isLimited()) {
       throw new IllegalStateException("Full strength plays the move the search returns");
     }
     final int bestScore = lines.getFirst().score();
     if (bestScore >= AlphaBeta.MATE_THRESHOLD) {
-      return firstMove(lines.getFirst());
+      return lines.getFirst();
     }
     final double lead = Math.min(MAXIMUM_LEAD, Math.abs(bestScore) / PAWN_SCORE);
     final double scale = this.tolerance * (1 + lead / HALF_LOSS_LEAD);
@@ -141,30 +178,19 @@ public enum SkillLevel {
     for (int i = 0; i < weights.length; i++) {
       remaining -= weights[i];
       if (remaining < 0) {
-        return firstMove(lines.get(i));
+        return lines.get(i);
       }
     }
-    return firstMove(lines.getFirst());
+    return lines.getFirst();
   }
 
   /**
-   * Returns the move a line starts with.
+   * Returns the name shown to the user, with the estimated rating of a limited level.
    *
-   * @param line The line.
-   * @return The packed move, or {@link MoveCode#NONE} if the line is empty.
-   */
-  private static int firstMove(final AlphaBeta.Iteration line) {
-    final int[] variation = line.principalVariation();
-    return variation.length == 0 ? MoveCode.NONE : variation[0];
-  }
-
-  /**
-   * Returns the name shown to the user.
-   *
-   * @return The name.
+   * @return The name, such as "Level 1 (about 450)" or "Full strength".
    */
   @Override
   public String toString() {
-    return this.label;
+    return isLimited() ? this.label + " (about " + this.rating + ")" : this.label;
   }
 }
