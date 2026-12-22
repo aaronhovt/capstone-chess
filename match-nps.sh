@@ -3,7 +3,7 @@
 # SPRT command whose move time gives each search 100,000 nodes at that rate.
 # Run from the repo root in Git Bash after a move time match at --concurrency 7:
 #   bash match-nps.sh [ref-b] [log-directory]
-ref="${1:-411c875}"
+ref="${1:-e447f09}"
 dir="${2:-out/match-logs}"
 
 awk -F'|' -v ref="$ref" '
