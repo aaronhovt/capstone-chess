@@ -2,6 +2,7 @@ package engine.gui;
 
 import engine.Alliance;
 import engine.player.Player;
+import engine.search.SkillLevel;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -18,10 +19,10 @@ import java.awt.GridLayout;
 import java.text.ParseException;
 
 /**
- * The Setup Game dialog, which chooses whether a human or the computer plays each side and the
- * time control: a fixed number of seconds for each of the computer's moves, a fixed depth for
- * each, or a game clock for both sides. The choices take effect when the dialog is confirmed with
- * OK; cancelling or closing it keeps the previous ones.
+ * The Setup Game dialog, which chooses whether a human or the computer plays each side, how
+ * strongly the computer plays and the time control: a fixed number of seconds for each of the
+ * computer's moves, a fixed depth for each, or a game clock for both sides. The choices take effect
+ * when the dialog is confirmed with OK; cancelling or closing it keeps the previous ones.
  *
  * @author dareTo81
  * @author Aaron Ho
@@ -68,6 +69,9 @@ final class GameSetup extends JDialog {
   /** The player choice for Black. */
   private final JComboBox<String> blackChoice = new JComboBox<>(PLAYER_CHOICES);
 
+  /** The choice of the strength the computer plays at. */
+  private final JComboBox<SkillLevel> levelChoice = new JComboBox<>(SkillLevel.values());
+
   /** The time control choice. */
   private final JComboBox<TimeControl> timeControlChoice = new JComboBox<>(TimeControl.values());
 
@@ -93,6 +97,9 @@ final class GameSetup extends JDialog {
   /** Whether the computer plays Black. */
   private boolean blackIsComputer;
 
+  /** The strength the computer plays at. */
+  private SkillLevel skillLevel = SkillLevel.FULL_STRENGTH;
+
   /** The time control. */
   private TimeControl timeControl = TimeControl.MOVE_TIME;
 
@@ -109,8 +116,8 @@ final class GameSetup extends JDialog {
   private double incrementSeconds = DEFAULT_INCREMENT_SECONDS;
 
   /**
-   * Creates the dialog, hidden, with a human playing both sides and the computer searching for
-   * {@link #DEFAULT_MOVE_SECONDS} per move.
+   * Creates the dialog, hidden, with a human playing both sides and the computer playing at full
+   * strength and searching for {@link #DEFAULT_MOVE_SECONDS} per move.
    *
    * @param owner The frame the dialog belongs to.
    * @param modal Whether the dialog blocks input to the other windows while it is shown.
@@ -123,6 +130,8 @@ final class GameSetup extends JDialog {
     choices.add(this.whiteChoice);
     choices.add(new JLabel("Black"));
     choices.add(this.blackChoice);
+    choices.add(new JLabel("Computer strength"));
+    choices.add(this.levelChoice);
     choices.add(new JLabel("Time control"));
     choices.add(this.timeControlChoice);
     choices.add(new JLabel("Seconds per move"));
@@ -133,6 +142,7 @@ final class GameSetup extends JDialog {
     choices.add(this.minutesChoice);
     choices.add(new JLabel("Increment seconds"));
     choices.add(this.incrementChoice);
+    this.levelChoice.setMaximumRowCount(SkillLevel.values().length);
     this.secondsChoice.setEditor(new JSpinner.NumberEditor(this.secondsChoice, "0.0"));
     this.minutesChoice.setEditor(new JSpinner.NumberEditor(this.minutesChoice, "0.##"));
     this.incrementChoice.setEditor(new JSpinner.NumberEditor(this.incrementChoice, "0.#"));
@@ -160,6 +170,7 @@ final class GameSetup extends JDialog {
   void promptUser() {
     this.whiteChoice.setSelectedIndex(this.whiteIsComputer ? COMPUTER_CHOICE : 0);
     this.blackChoice.setSelectedIndex(this.blackIsComputer ? COMPUTER_CHOICE : 0);
+    this.levelChoice.setSelectedItem(this.skillLevel);
     this.timeControlChoice.setSelectedItem(this.timeControl);
     this.secondsChoice.setValue(this.moveSeconds);
     this.depthChoice.setValue(this.searchDepth);
@@ -189,6 +200,7 @@ final class GameSetup extends JDialog {
     commitTypedValue(this.incrementChoice);
     this.whiteIsComputer = this.whiteChoice.getSelectedIndex() == COMPUTER_CHOICE;
     this.blackIsComputer = this.blackChoice.getSelectedIndex() == COMPUTER_CHOICE;
+    this.skillLevel = (SkillLevel) this.levelChoice.getSelectedItem();
     this.timeControl = (TimeControl) this.timeControlChoice.getSelectedItem();
     this.moveSeconds = ((Number) this.secondsChoice.getValue()).doubleValue();
     this.searchDepth = (Integer) this.depthChoice.getValue();
@@ -217,6 +229,15 @@ final class GameSetup extends JDialog {
    */
   boolean isAIPlayer(final Player player) {
     return player.getAlliance() == Alliance.WHITE ? this.whiteIsComputer : this.blackIsComputer;
+  }
+
+  /**
+   * Returns the strength the computer plays at.
+   *
+   * @return The strength.
+   */
+  SkillLevel getSkillLevel() {
+    return this.skillLevel;
   }
 
   /**

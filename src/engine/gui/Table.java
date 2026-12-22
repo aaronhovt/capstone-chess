@@ -7,9 +7,11 @@ import engine.board.FenParser;
 import engine.board.FenWriter;
 import engine.board.Move;
 import engine.board.MoveCode;
+import engine.board.MoveGenerator;
 import engine.piece.Piece;
 import engine.player.Player;
 import engine.search.AlphaBeta;
+import engine.search.SkillLevel;
 import engine.search.TimeAllocation;
 
 import javax.swing.BorderFactory;
@@ -67,14 +69,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The game window: the board with its evaluation bar, the move list, the graph of the game's scores
  * while it has any, the engine panel, and the Options and View menus. A human plays a side by
  * clicking squares, and the computer plays the sides the Setup Game dialog gives it, searching on a
- * background thread under the time control that dialog sets. Under a game clock both sides' clocks
- * are shown above the move list, and a side whose clock runs out loses. Options, Move now, or the
- * space bar while the computer is searching, makes it play the best move it has found so far. In
+ * background thread at the strength and under the time control that dialog sets. Under a game clock
+ * both sides' clocks are shown above the move list, and a side whose clock runs out loses. Options,
+ * Move now, or the space bar while the computer is searching, makes it play from what it has found
+ * so far. In
  * analysis mode the human moves for both sides, the clocks stop, and the engine searches the
  * position without limit, showing the lines the View menu asks for and an arrow for the best move.
  * The left and right arrow keys, Home and End, or a click on a move in the move list or on the
@@ -105,6 +109,15 @@ public final class Table {
 
   /** The milliseconds of its remaining clock the computer never plans to spend on a move. */
   private static final long MOVE_OVERHEAD_MILLIS = 50;
+
+  /** The transposition table size of the engine that plays below full strength, in megabytes. */
+  private static final int LIMITED_TABLE_SIZE_MB = 16;
+
+  /**
+   * The fewest milliseconds the computer takes over a move below full strength, unless the time
+   * control gives the move less.
+   */
+  private static final long LIMITED_REPLY_MILLIS = 500;
 
   /** The milliseconds between updates of the clocks shown while a clock runs. */
   private static final int CLOCK_TICK_MILLIS = 100;
@@ -206,11 +219,17 @@ public final class Table {
   private boolean restartEngineAfterSearch;
 
   /**
-   * The engine that plays the computer's moves, created on the first search, with the default
-   * transposition table size and one search thread per available processor, and reused for the
-   * rest of the session.
+   * The engine that analyses and plays the computer's moves at full strength, created on the first
+   * search, with the default transposition table size and one search thread per available
+   * processor, and reused for the rest of the session.
    */
   private AlphaBeta engine;
+
+  /**
+   * The engine that plays the computer's moves below full strength, created on the first search
+   * for one and reused for the rest of the session.
+   */
+  private AlphaBeta limitedEngine;
 
   /** Builds and shows the window, starting from the standard position. */
   private Table() {
@@ -886,7 +905,7 @@ public final class Table {
   /** Asks the running search, if there is one, to stop. */
   private void stopSearch() {
     if (this.activeSearch != null) {
-      this.engine.requestStop();
+      this.activeSearch.searchEngine.requestStop();
     }
   }
 
@@ -1009,15 +1028,29 @@ public final class Table {
   }
 
   /**
-   * Returns the engine, creating it on first use.
+   * Returns the engine that analyses and plays at full strength, creating it on first use.
    *
-   * @return The engine that plays the computer's moves.
+   * @return The engine.
    */
   private AlphaBeta engine() {
     if (this.engine == null) {
       this.engine = new AlphaBeta();
     }
     return this.engine;
+  }
+
+  /**
+   * Returns the engine that plays below full strength, creating it on first use. It searches on one
+   * thread and shares nothing with {@link #engine()}, so what analysis has found does not make it
+   * play more strongly.
+   *
+   * @return The engine that plays the computer's moves below full strength.
+   */
+  private AlphaBeta limitedEngine() {
+    if (this.limitedEngine == null) {
+      this.limitedEngine = new AlphaBeta(LIMITED_TABLE_SIZE_MB, 1);
+    }
+    return this.limitedEngine;
   }
 
   /**
@@ -1572,6 +1605,10 @@ public final class Table {
    * line's first move as the best move arrow. The move a search for the computer's move finds is
    * played when it finishes, unless the game has moved on in the meantime or the computer no
    * longer plays the side to move; an analysis search's move is never played.
+   * <p>
+   * When the Setup Game dialog gives the computer less than full strength, a search for its move
+   * runs on {@link #limitedEngine()}, finds a line for every legal move, no deeper than the
+   * {@link SkillLevel} searches, and returns the move the level chooses from them.
    */
   private final class EngineSearch extends SwingWorker<Move, AlphaBeta.Iteration> {
 
@@ -1583,6 +1620,15 @@ public final class Table {
      * not yet passed.
      */
     private final AlphaBeta.Iteration[] latestLines;
+
+    /** The strength this search plays at, always full strength for an analysis search. */
+    private final SkillLevel level;
+
+    /**
+     * The records of every line of the latest finished iteration, best first, kept only below full
+     * strength and used only on the background thread.
+     */
+    private final List<AlphaBeta.Iteration> finishedLines = new ArrayList<>();
 
     /** The node count of the latest record passed. */
     private long latestNodes;
@@ -1632,7 +1678,8 @@ public final class Table {
      * sets the number of lines the engine finds, and makes this search the receiver of the
      * engine's iterations. An analysis search has no node or time limit. Otherwise, under a game
      * clock the search's two time limits are those {@link TimeAllocation} gives for the time left
-     * on the computer's clock now, holding back {@link #MOVE_OVERHEAD_MILLIS}.
+     * on the computer's clock now, holding back {@link #MOVE_OVERHEAD_MILLIS}. The depth is never
+     * more than the strength this search plays at allows.
      *
      * @param analysis Whether this is an analysis search.
      */
@@ -1645,6 +1692,7 @@ public final class Table {
       this.searchBoard = this.gameBoard.copy();
       final GameClock gameClock = Table.this.clock;
       final GameSetup choices = Table.this.setup;
+      this.level = analysis ? SkillLevel.FULL_STRENGTH : choices.getSkillLevel();
       if (analysis) {
         this.searchDepth = TIME_LIMITED_DEPTH;
         this.softTimeLimitMillis = AlphaBeta.UNLIMITED_TIME;
@@ -1652,36 +1700,66 @@ public final class Table {
       } else if (gameClock != null) {
         final long remainingMillis =
                 gameClock.remainingMillis(this.gameBoard.currentPlayer().getAlliance());
-        this.searchDepth = TIME_LIMITED_DEPTH;
+        this.searchDepth = Math.min(TIME_LIMITED_DEPTH, this.level.getDepth());
         this.softTimeLimitMillis = TimeAllocation.clockAllocation(remainingMillis,
                 gameClock.getIncrementMillis(), TimeAllocation.DEFAULT_MOVES_TO_GO,
                 MOVE_OVERHEAD_MILLIS);
         this.timeLimitMillis = TimeAllocation.clockMaximum(remainingMillis,
                 this.softTimeLimitMillis, MOVE_OVERHEAD_MILLIS);
       } else if (choices.getTimeControl() == GameSetup.TimeControl.DEPTH) {
-        this.searchDepth = choices.getSearchDepth();
+        this.searchDepth = Math.min(choices.getSearchDepth(), this.level.getDepth());
         this.softTimeLimitMillis = AlphaBeta.UNLIMITED_TIME;
         this.timeLimitMillis = AlphaBeta.UNLIMITED_TIME;
       } else {
-        this.searchDepth = TIME_LIMITED_DEPTH;
+        this.searchDepth = Math.min(TIME_LIMITED_DEPTH, this.level.getDepth());
         this.softTimeLimitMillis = choices.getMoveTimeMillis();
         this.timeLimitMillis = choices.getMoveTimeMillis();
       }
-      this.searchEngine = engine();
+      this.searchEngine = this.level.isLimited() ? limitedEngine() : engine();
       this.searchEngine.clearStopRequest();
-      this.searchEngine.setMultiPv(this.latestLines.length);
-      this.searchEngine.setIterationListener(iteration -> publish(iteration));
+      this.searchEngine.setMultiPv(
+              this.level.isLimited() ? MoveGenerator.MAX_MOVES : this.latestLines.length);
+      this.searchEngine.setIterationListener(iteration -> iterationFinished(iteration));
     }
 
     /**
-     * Searches this search's copy of the position, on a background thread.
+     * Passes a record of a finished iteration on to {@link #process} and, below full strength,
+     * keeps it with the other lines of its iteration. Runs on the background thread.
      *
-     * @return The move found, or the null move if the side to move has no legal move.
+     * @param iteration The record of one line of the iteration.
+     */
+    private void iterationFinished(final AlphaBeta.Iteration iteration) {
+      if (this.level.isLimited()) {
+        if (iteration.line() == 1) {
+          this.finishedLines.clear();
+        }
+        this.finishedLines.add(iteration);
+      }
+      publish(iteration);
+    }
+
+    /**
+     * Searches this search's copy of the position, on a background thread. Below full strength the
+     * move is returned no sooner than {@link #LIMITED_REPLY_MILLIS} after the search started, or
+     * than the time planned for it if that is shorter.
+     *
+     * @return The move to play, or the null move if the side to move has no legal move.
+     * @throws InterruptedException If the thread is interrupted while it holds a move back.
      */
     @Override
-    protected Move doInBackground() {
-      return this.searchEngine.execute(this.searchBoard, this.searchDepth,
+    protected Move doInBackground() throws InterruptedException {
+      final long startNanos = System.nanoTime();
+      final Move best = this.searchEngine.execute(this.searchBoard, this.searchDepth,
               AlphaBeta.UNLIMITED_NODES, this.softTimeLimitMillis, this.timeLimitMillis);
+      if (this.finishedLines.isEmpty()) {
+        return best;
+      }
+      final Move chosen = legalMove(this.searchBoard,
+              this.level.chooseMove(this.finishedLines, ThreadLocalRandom.current()));
+      final long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000;
+      Thread.sleep(Math.max(0,
+              Math.min(LIMITED_REPLY_MILLIS, this.softTimeLimitMillis) - elapsedMillis));
+      return chosen == null ? best : chosen;
     }
 
     /**
