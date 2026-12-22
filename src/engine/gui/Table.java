@@ -22,6 +22,7 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.MenuSelectionManager;
@@ -67,10 +68,11 @@ import java.util.SequencedMap;
  * and an arrow for the best move. The left and right arrow keys, Home and End, or a click on a
  * move in the move list, go to an earlier or later position of the game. During a game that only
  * changes the position shown, while the game goes on; in analysis mode it changes the position
- * analysed, and the moves stepped back over are kept until a different move is played. Options,
- * Copy FEN copies the position on the board, Save PGN writes the whole line to a file, and Load
- * PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file or the clipboard.
- * Everything else runs on the event dispatch thread.
+ * analysed, and playing a different move there begins a side line. Right clicking a move in the
+ * move list in analysis mode offers to make its line the main line or to delete it. Options, Copy
+ * FEN copies the position on the board, Save PGN writes the main line to a file, and Load PGN and
+ * Paste PGN, or Ctrl+V, replace the game with a game from a file or the clipboard. Everything
+ * else runs on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -127,8 +129,8 @@ public final class Table {
   /** The Move now menu item, enabled only while a search is running. */
   private final JMenuItem moveNowItem = menuItem("Move now", KeyEvent.VK_N, this::moveNow);
 
-  /** The moves of the line being played, from the position the game began from. */
-  private final MoveLog moveLog = new MoveLog(Board.createStandardBoard());
+  /** The moves of the game and its side lines, from the position the game began from. */
+  private final MoveTree moveTree = new MoveTree(Board.createStandardBoard());
 
   /** The position being played. */
   private Board board = Board.createStandardBoard();
@@ -155,13 +157,13 @@ public final class Table {
   private int selectedSquare = -1;
 
   /**
-   * The earlier position shown on the board while the game's moves are browsed, or {@code null}
+   * The other position shown on the board while the game's moves are browsed, or {@code null}
    * while the board shows the position being played.
    */
   private Board browsedBoard;
 
-  /** The number of moves that lead to the browsed position, while one is shown. */
-  private int browsedMoves;
+  /** The move that led to the browsed position, while one is shown. */
+  private MoveTree.Node browsedMove;
 
   /** Whether the window is in analysis mode. */
   private boolean analysing;
@@ -205,7 +207,20 @@ public final class Table {
         Table.this.pieceDropped(origin, destination);
       }
     });
-    this.historyPanel = new GameHistoryPanel(this::goToMove);
+    this.historyPanel = new GameHistoryPanel(new GameHistoryPanel.MoveListener() {
+      @Override
+      public void moveClicked(final MoveTree.Node move) {
+        Table.this.moveTree.chooseLine(move);
+        goToMove(move);
+      }
+
+      @Override
+      public void menuRequested(final MoveTree.Node move, final MouseEvent event) {
+        if (Table.this.analysing) {
+          moveMenu(move).show(event.getComponent(), event.getX(), event.getY());
+        }
+      }
+    });
     this.setup = new GameSetup(frame, true);
     this.clockPanel.setVisible(false);
     final JPanel sidePanel = new JPanel(new BorderLayout());
@@ -350,17 +365,17 @@ public final class Table {
     }
     this.clock = this.setup.getTimeControl() == GameSetup.TimeControl.CLOCK ?
             new GameClock(this.setup.getClockMillis(), this.setup.getIncrementMillis(),
-                    this.moveLog.size()) : null;
+                    this.moveTree.getPlayed().getDepth()) : null;
     this.clockPanel.setVisible(this.clock != null && !this.analysing);
   }
 
   /**
    * Turns analysis mode on or off. Either way the running search is stopped and the engine panel
    * and the best move arrow are cleared. Turning it on stops the clocks, hides them and gives the
-   * engine panel a row for each analysis line; turning it off drops the moves stepped back over,
-   * sets the clocks to the times they held at the current position, or at the last position they
-   * timed before it, shows them again and brings the engine panel back to one line row. The game
-   * is then moved on.
+   * engine panel a row for each analysis line; turning it off makes the line that leads to the
+   * current position the main line, sets the clocks to the times they held at that position, or
+   * at the last position they timed before it, shows them again and brings the engine panel back
+   * to one line row. The game is then moved on.
    *
    * @param on Whether analysis mode is on.
    */
@@ -368,13 +383,13 @@ public final class Table {
     this.analysing = on;
     stopSearch();
     if (!on) {
-      this.moveLog.dropKeptMoves();
+      this.moveTree.makeMainLine(this.moveTree.getPlayed());
     }
     if (this.clock != null) {
       if (on) {
         this.clock.stop();
       } else {
-        this.clock.restoreTimesAt(this.moveLog.size());
+        this.clock.restoreTimesAt(this.moveTree.getPlayed().getDepth());
       }
     }
     this.clockPanel.setVisible(this.clock != null && !on);
@@ -516,9 +531,10 @@ public final class Table {
   /**
    * Returns whether a key event is a press or release of the left or right arrow key, Home or
    * End, with no modifier, in the game window while no menu is open, and if it is a press, goes
-   * one move back, one move forward, to the start of the game or to the end of the line. The key
-   * events this returns {@code true} for go no further, so the component with the keyboard focus
-   * does not receive them.
+   * one move back, one move forward along the line being followed, to the start of the game, or,
+   * for End, to the end of that line in analysis mode and to the position being played during a
+   * game. The key events this returns {@code true} for go no further, so the component with the
+   * keyboard focus does not receive them.
    *
    * @param event The key event.
    * @param frame The game window.
@@ -534,11 +550,14 @@ public final class Table {
       return false;
     }
     if (event.getID() == KeyEvent.KEY_PRESSED) {
-      switch (key) {
-        case KeyEvent.VK_LEFT -> goToMove(shownMoves() - 1);
-        case KeyEvent.VK_RIGHT -> goToMove(shownMoves() + 1);
-        case KeyEvent.VK_HOME -> goToMove(0);
-        default -> goToMove(this.moveLog.lineLength());
+      final MoveTree.Node target = switch (key) {
+        case KeyEvent.VK_LEFT -> shownMove().getParent();
+        case KeyEvent.VK_RIGHT -> this.moveTree.next(shownMove());
+        case KeyEvent.VK_HOME -> this.moveTree.getStart();
+        default -> this.analysing ? this.moveTree.getLineEnd() : this.moveTree.getPlayed();
+      };
+      if (target != null) {
+        goToMove(target);
       }
     }
     return true;
@@ -582,47 +601,79 @@ public final class Table {
   }
 
   /**
-   * Returns the number of moves of the line that lead to the position on the board.
+   * Returns the move that led to the position on the board.
    *
-   * @return The number of moves before the browsed position while one is shown, otherwise the
-   *     number of moves played.
+   * @return The move that led to the browsed position while one is shown, otherwise to the
+   *     position being played, or the start of the move tree if no move did.
    */
-  private int shownMoves() {
-    return this.browsedBoard == null ? this.moveLog.size() : this.browsedMoves;
+  private MoveTree.Node shownMove() {
+    return this.browsedBoard == null ? this.moveTree.getPlayed() : this.browsedMove;
   }
 
   /**
-   * Goes to the position after the given number of moves of the line, held between none and the
-   * whole line, unless it is already on the board. In analysis mode the moves are taken back or
-   * played again on the board and the position is analysed, as after an undo. Otherwise the
-   * position is only shown: the selection and the promotion choice are cleared, and no piece can
-   * be picked up until the board shows the position being played again, which it does once the
-   * end of the line is reached or the game moves on.
+   * Goes to the position after the given move, unless it is already on the board. In analysis
+   * mode moves are taken back and played on the board to reach it and the position is analysed,
+   * as after an undo. Otherwise the position is only shown: the selection and the promotion choice
+   * are cleared, and no piece can be picked up until the board shows the position being played
+   * again, which it does once that position is gone to or the game moves on.
    *
-   * @param count The number of moves.
+   * @param move The move, or the start of the move tree.
    */
-  private void goToMove(final int count) {
-    final int target = Math.clamp(count, 0, this.moveLog.lineLength());
-    if (target == shownMoves()) {
+  private void goToMove(final MoveTree.Node move) {
+    if (move == shownMove()) {
       return;
     }
     if (this.analysing) {
-      while (this.moveLog.size() > target) {
-        this.board.unmakeMove();
-        this.moveLog.stepBack();
-      }
-      while (this.moveLog.size() < target) {
-        this.board.makeMove(this.moveLog.stepForward());
-      }
+      this.moveTree.goTo(move, this.board);
       positionReplaced();
       return;
     }
     this.boardView.cancelPromotionChoice();
     this.selectedSquare = -1;
-    this.browsedBoard = target == this.moveLog.size() ? null : this.moveLog.positionAfter(target);
-    this.browsedMoves = target;
-    this.historyPanel.redo(this.moveLog, target);
+    this.moveTree.follow(move);
+    this.browsedBoard = move == this.moveTree.getPlayed() ? null :
+            this.moveTree.positionAfter(move);
+    this.browsedMove = move;
+    this.historyPanel.redo(this.moveTree, move);
     redrawBoard();
+  }
+
+  /**
+   * Creates the menu a right click on a move in the move list opens in analysis mode, with Make
+   * main line enabled only for a move that is not on the main line.
+   *
+   * @param move The move.
+   * @return The menu.
+   */
+  private JPopupMenu moveMenu(final MoveTree.Node move) {
+    final JPopupMenu menu = new JPopupMenu();
+    final JMenuItem mainLineItem = menuItem("Make main line", KeyEvent.VK_M, () -> {
+      this.moveTree.makeMainLine(move);
+      this.historyPanel.redo(this.moveTree, shownMove());
+    });
+    mainLineItem.setEnabled(!this.moveTree.isOnMainLine(move));
+    menu.add(mainLineItem);
+    menu.add(menuItem("Delete from this move", KeyEvent.VK_D, () -> deleteFrom(move)));
+    return menu;
+  }
+
+  /**
+   * Deletes a move and every move after it, side lines included, in analysis mode. If the
+   * position being analysed is after the move, the position before the move is gone to first.
+   *
+   * @param move The move.
+   */
+  private void deleteFrom(final MoveTree.Node move) {
+    final boolean played = MoveTree.isOnLineTo(move, this.moveTree.getPlayed());
+    if (played) {
+      this.moveTree.goTo(move.getParent(), this.board);
+    }
+    this.moveTree.remove(move);
+    if (played) {
+      positionReplaced();
+    } else {
+      this.historyPanel.redo(this.moveTree, shownMove());
+    }
   }
 
   /**
@@ -645,7 +696,7 @@ public final class Table {
 
   /**
    * Hides the promotion choice and the best move arrow if they are shown, returns the board to the
-   * position being played if an earlier one is shown, brings every panel up to date with the
+   * position being played if another is shown, brings every panel up to date with the
    * position, runs the clock of the side to move if the game goes on and stops the clocks if it
    * has ended, and moves the game on. Outside analysis mode that reports the end of the game if it
    * has ended, or starts a search if the computer is to move. In analysis mode it starts an
@@ -658,7 +709,8 @@ public final class Table {
     this.boardView.cancelPromotionChoice();
     this.boardView.showBestMove(-1, -1);
     this.browsedBoard = null;
-    this.historyPanel.redo(this.moveLog, this.moveLog.size());
+    this.moveTree.follow(this.moveTree.getPlayed());
+    this.historyPanel.redo(this.moveTree, this.moveTree.getPlayed());
     redrawBoard();
     final Player toMove = this.board.currentPlayer();
     final String ending = endOfGameMessage(toMove);
@@ -741,8 +793,7 @@ public final class Table {
    * position marked, or the browsed position with the move that led to it marked.
    */
   private void redrawBoard() {
-    final int shown = shownMoves();
-    final Move lastMove = shown == 0 ? null : this.moveLog.getMove(shown - 1);
+    final Move lastMove = shownMove().getMove();
     if (this.browsedBoard != null) {
       this.boardView.drawBoard(this.browsedBoard, -1, lastMove);
     } else {
@@ -844,11 +895,11 @@ public final class Table {
     this.board = position;
     this.loadedTags = tags;
     this.gameDate = gameDate(tags == null ? null : tags.get("Date"));
-    this.moveLog.restart(position);
+    this.moveTree.restart(position);
     for (final Move move : moves) {
       makeAndRecord(move);
     }
-    this.loadedMoves = this.moveLog.getNotations();
+    this.loadedMoves = this.moveTree.getMainLineNotations();
     newClock();
     positionReplaced();
   }
@@ -1087,19 +1138,18 @@ public final class Table {
   }
 
   /**
-   * Returns the game in Portable Game Notation: every move of the line, counting moves stepped
-   * back over in analysis mode, with the seven standard tags, SetUp and FEN tags when the game
-   * did not start from the standard position, and a TimeControl tag under a game clock. White and
-   * Black are named for who the Setup Game dialog says plays them, the date is the day the game
-   * began, and the result is that of the position at the end of the line. A game that was loaded
-   * has the tags {@link PgnWriter#loadedTags} gives instead, and while its moves are those loaded,
-   * no TimeControl tag but its own.
+   * Returns the game in Portable Game Notation: every move of the main line, with the seven
+   * standard tags, SetUp and FEN tags when the game did not start from the standard position, and
+   * a TimeControl tag under a game clock. White and Black are named for who the Setup Game dialog
+   * says plays them, the date is the day the game began, and the result is that of the position at
+   * the end of the main line. A game that was loaded has the tags {@link PgnWriter#loadedTags}
+   * gives instead, and while its main line is the moves loaded, no TimeControl tag but its own.
    *
    * @return The game.
    */
   private String gameText() {
-    final Board end = this.moveLog.positionAfter(this.moveLog.lineLength());
-    final List<String> moves = this.moveLog.getNotations();
+    final Board end = this.moveTree.positionAfter(this.moveTree.getMainLineEnd());
+    final List<String> moves = this.moveTree.getMainLineNotations();
     final boolean asLoaded = this.loadedTags != null && moves.equals(this.loadedMoves);
     final SequencedMap<String, String> tags;
     if (this.loadedTags == null) {
@@ -1114,7 +1164,8 @@ public final class Table {
     } else {
       tags = PgnWriter.loadedTags(this.loadedTags, asLoaded, result(end));
     }
-    final String startFen = FenWriter.write(this.moveLog.positionAfter(0));
+    final String startFen = FenWriter.write(
+            this.moveTree.positionAfter(this.moveTree.getStart()));
     if (!startFen.equals(FenWriter.write(Board.createStandardBoard()))) {
       tags.put("SetUp", "1");
       tags.put("FEN", startFen);
@@ -1123,21 +1174,22 @@ public final class Table {
       tags.put("TimeControl",
               PgnWriter.timeControl(this.clock.getStartMillis(), this.clock.getIncrementMillis()));
     }
-    return PgnWriter.write(tags, this.moveLog.getStartPlyCount(), moves);
+    return PgnWriter.write(tags, this.moveTree.getStartPlyCount(), moves);
   }
 
   /**
    * Returns the result of the game in the given position: a win for the side not to move if the
-   * side to move is mated or, outside analysis mode, has run out of time, a draw by stalemate,
-   * threefold repetition, the fifty-move rule or insufficient material, and otherwise a game
-   * still in progress.
+   * side to move is mated or, outside analysis mode and if it is the position being played, has
+   * run out of time, a draw by stalemate, threefold repetition, the fifty-move rule or
+   * insufficient material, and otherwise a game still in progress.
    *
-   * @param end The position at the end of the line.
+   * @param end The position at the end of the main line.
    * @return "1-0", "0-1", "1/2-1/2" or "*".
    */
   private String result(final Board end) {
     final Player toMove = end.currentPlayer();
-    if (toMove.isInCheckMate() || isOutOfTime()) {
+    final boolean beingPlayed = this.moveTree.getPlayed() == this.moveTree.getMainLineEnd();
+    if (toMove.isInCheckMate() || beingPlayed && isOutOfTime()) {
       return toMove.getAlliance().isWhite() ? "0-1" : "1-0";
     }
     if (toMove.isInStaleMate() || end.isThreefoldRepetition() || end.isFiftyMoveRule() ||
@@ -1150,31 +1202,30 @@ public final class Table {
   /**
    * Takes back moves to the last position a human is to move from, or one move when the computer
    * plays both sides or in analysis mode, and puts the clocks back to the times they held at that
-   * position.
+   * position. The moves taken back are deleted with every move after them, side lines included.
    */
   private void undoLastMove() {
-    if (this.moveLog.size() == 0) {
+    if (this.moveTree.getPlayed() == this.moveTree.getStart()) {
       return;
     }
     final boolean computerPlaysBoth = this.setup.isAIPlayer(this.board.whitePlayer()) &&
             this.setup.isAIPlayer(this.board.blackPlayer());
     takeBackOneMove();
-    while (!computerPlaysBoth && this.moveLog.size() > 0 && isComputerToMove()) {
+    while (!computerPlaysBoth && this.moveTree.getPlayed() != this.moveTree.getStart() &&
+            isComputerToMove()) {
       takeBackOneMove();
     }
     if (this.clock != null) {
-      this.clock.restoreTimesAt(this.moveLog.size());
+      this.clock.restoreTimesAt(this.moveTree.getPlayed().getDepth());
     }
     positionReplaced();
   }
 
-  /**
-   * Takes the last move off the board and the move log together, dropping any moves stepped back
-   * over.
-   */
+  /** Takes the last move back on the board and deletes it and every move after it. */
   private void takeBackOneMove() {
-    this.moveLog.removeLast();
-    this.board.unmakeMove();
+    final MoveTree.Node last = this.moveTree.getPlayed();
+    this.moveTree.goTo(last.getParent(), this.board);
+    this.moveTree.remove(last);
   }
 
   /**
@@ -1313,15 +1364,17 @@ public final class Table {
   }
 
   /**
-   * Makes a legal move of the side to move on the board and records it in the move log with its
-   * notation and check or mate sign.
+   * Makes a legal move of the side to move on the board and records it in the move tree with its
+   * notation and check or mate sign. In analysis mode a move that differs from those already
+   * recorded there begins a side line; otherwise the move goes on the main line, and one that was
+   * in its place begins a side line.
    *
    * @param move The move.
    */
   private void makeAndRecord(final Move move) {
     final String notation = move.toNotation(this.board);
     this.board.makeMove(move);
-    this.moveLog.add(move, notation + checkSign(this.board.currentPlayer()));
+    this.moveTree.play(move, notation + checkSign(this.board.currentPlayer()), !this.analysing);
   }
 
   /**
@@ -1555,170 +1608,6 @@ public final class Table {
       } finally {
         restartEngineIfRequested();
       }
-    }
-  }
-
-  /**
-   * The moves of a line, in order, each with its standard algebraic notation and check or mate
-   * sign, and the position the line starts from. The first {@link #size()} moves are on the board;
-   * the moves after them, only ever present in analysis mode, are moves stepped back over, kept so
-   * that they can be played again.
-   */
-  public static final class MoveLog {
-
-    /** The moves. */
-    private final List<Move> moves = new ArrayList<>();
-
-    /**
-     * The notation of each move, rendered against the position it was played from and followed
-     * by its check or mate sign, at the same index as the move.
-     */
-    private final List<String> notations = new ArrayList<>();
-
-    /** A copy of the position the line starts from, never changed. */
-    private Board start;
-
-    /** The number of moves on the board. */
-    private int played;
-
-    /**
-     * Creates an empty log of a line starting from the given position.
-     *
-     * @param start The position, which is copied.
-     */
-    MoveLog(final Board start) {
-      restart(start);
-    }
-
-    /**
-     * Returns the move at the given index of the line.
-     *
-     * @param index The index of the move.
-     * @return The move.
-     */
-    public Move getMove(final int index) {
-      return this.moves.get(index);
-    }
-
-    /**
-     * Returns the notation of the move at the given index of the line.
-     *
-     * @param index The index of the move.
-     * @return The move's notation.
-     */
-    public String getNotation(final int index) {
-      return this.notations.get(index);
-    }
-
-    /**
-     * Returns the notations of the moves in the line, counting moves stepped back over.
-     *
-     * @return The notations, in the order of the moves, not changed as the line changes.
-     */
-    List<String> getNotations() {
-      return List.copyOf(this.notations);
-    }
-
-    /**
-     * Returns the number of moves on the board, not counting moves stepped back over.
-     *
-     * @return The number of moves on the board.
-     */
-    public int size() {
-      return this.played;
-    }
-
-    /**
-     * Returns the number of moves in the line, counting moves stepped back over.
-     *
-     * @return The number of moves in the line.
-     */
-    public int lineLength() {
-      return this.moves.size();
-    }
-
-    /**
-     * Returns the ply count of the position the line starts from.
-     *
-     * @return The ply count.
-     */
-    public int getStartPlyCount() {
-      return this.start.getPlyCount();
-    }
-
-    /**
-     * Returns a new board in the position after the given number of moves of the line.
-     *
-     * @param count The number of moves, between none and the length of the line.
-     * @return The board.
-     */
-    public Board positionAfter(final int count) {
-      final Board position = this.start.copy();
-      for (int index = 0; index < count; index++) {
-        position.makeMove(this.moves.get(index));
-      }
-      return position;
-    }
-
-    /**
-     * Records a move played on the board. If it is the next move stepped back over, that move is
-     * on the board again; otherwise every move stepped back over is dropped and the move is
-     * appended.
-     *
-     * @param move The move.
-     * @param notation Its notation, rendered against the position it was played from and
-     *                 followed by its check or mate sign.
-     */
-    void add(final Move move, final String notation) {
-      if (this.played < this.moves.size() &&
-              MoveCode.of(this.moves.get(this.played)) == MoveCode.of(move)) {
-        this.played++;
-        return;
-      }
-      dropKeptMoves();
-      this.moves.add(move);
-      this.notations.add(notation);
-      this.played++;
-    }
-
-    /** Counts the last move on the board as stepped back over. The caller unmakes it. */
-    void stepBack() {
-      this.played--;
-    }
-
-    /**
-     * Returns the next move stepped back over and counts it as on the board. The caller makes it.
-     *
-     * @return The move.
-     */
-    Move stepForward() {
-      return this.moves.get(this.played++);
-    }
-
-    /** Removes the last move on the board and every move stepped back over. */
-    void removeLast() {
-      dropKeptMoves();
-      this.moves.removeLast();
-      this.notations.removeLast();
-      this.played--;
-    }
-
-    /** Removes every move stepped back over. */
-    void dropKeptMoves() {
-      this.moves.subList(this.played, this.moves.size()).clear();
-      this.notations.subList(this.played, this.notations.size()).clear();
-    }
-
-    /**
-     * Removes every move and makes the given position the start of the line.
-     *
-     * @param position The position, which is copied.
-     */
-    void restart(final Board position) {
-      this.start = position.copy();
-      this.moves.clear();
-      this.notations.clear();
-      this.played = 0;
     }
   }
 }

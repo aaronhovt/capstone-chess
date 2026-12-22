@@ -1,0 +1,394 @@
+package engine.gui;
+
+import engine.board.Board;
+import engine.board.Move;
+import engine.board.MoveCode;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * The moves of a game and its side lines, as a tree that grows from the position the game began
+ * from. The first reply to each move continues the line that move is on and every other reply
+ * begins a side line, so the first replies from the start make up the main line.
+ *
+ * <p>The tree also holds the move that led to the position being played and the line being
+ * followed, a run of moves from the start to a move with no reply. The line followed always
+ * passes through the move last passed to {@link #follow}, {@link #chooseLine} or {@link #goTo},
+ * or last recorded by {@link #play}.
+ *
+ * @author Aaron Ho
+ */
+final class MoveTree {
+
+  /** A copy of the position the game began from, never changed. */
+  private Board startPosition;
+
+  /** The node that stands for the position the game began from, which no move led to. */
+  private Node start;
+
+  /** The move that led to the position being played, or the start. */
+  private Node played;
+
+  /** The last move of the line being followed, or the start if there are no moves. */
+  private Node lineEnd;
+
+  /**
+   * Creates a tree with no moves.
+   *
+   * @param position The position the game begins from, which is copied.
+   */
+  MoveTree(final Board position) {
+    restart(position);
+  }
+
+  /**
+   * Removes every move and makes the given position the one the game begins from.
+   *
+   * @param position The position, which is copied.
+   */
+  void restart(final Board position) {
+    this.startPosition = position.copy();
+    this.start = new Node(null, null, "");
+    this.played = this.start;
+    this.lineEnd = this.start;
+  }
+
+  /**
+   * Returns the node that stands for the position the game began from.
+   *
+   * @return The start, which has no move and no parent.
+   */
+  Node getStart() {
+    return this.start;
+  }
+
+  /**
+   * Returns the move that led to the position being played.
+   *
+   * @return The move, or the start if no move led to it.
+   */
+  Node getPlayed() {
+    return this.played;
+  }
+
+  /**
+   * Returns the last move of the line being followed.
+   *
+   * @return The move, or the start if there are no moves.
+   */
+  Node getLineEnd() {
+    return this.lineEnd;
+  }
+
+  /**
+   * Returns the ply count of the position the game began from.
+   *
+   * @return The ply count.
+   */
+  int getStartPlyCount() {
+    return this.startPosition.getPlyCount();
+  }
+
+  /**
+   * Returns a new board in the position a move led to.
+   *
+   * @param node The move, or the start.
+   * @return The board.
+   */
+  Board positionAfter(final Node node) {
+    final Board position = this.startPosition.copy();
+    makeMoves(position, this.start, node);
+    return position;
+  }
+
+  /**
+   * Returns the last move of the main line.
+   *
+   * @return The move, or the start if there are no moves.
+   */
+  Node getMainLineEnd() {
+    return endOfLine(this.start);
+  }
+
+  /**
+   * Returns the notations of the moves of the main line.
+   *
+   * @return The notations, in the order of the moves, not changed as the tree changes.
+   */
+  List<String> getMainLineNotations() {
+    final List<String> notations = new ArrayList<>();
+    for (Node node = this.start.getFirstReply(); node != null; node = node.getFirstReply()) {
+      notations.add(node.notation);
+    }
+    return List.copyOf(notations);
+  }
+
+  /**
+   * Returns whether a move is on the main line.
+   *
+   * @param node The move, or the start.
+   * @return {@code true} if it is on the main line or is the start.
+   */
+  boolean isOnMainLine(final Node node) {
+    return isOnLineTo(node, getMainLineEnd());
+  }
+
+  /**
+   * Returns the move after the given one on the line being followed.
+   *
+   * @param node A move on the line being followed, or the start.
+   * @return The next move, or {@code null} if the given one ends the line.
+   */
+  Node next(final Node node) {
+    if (node == this.lineEnd) {
+      return null;
+    }
+    Node next = this.lineEnd;
+    while (next.parent != node) {
+      next = next.parent;
+    }
+    return next;
+  }
+
+  /**
+   * Makes the line being followed pass through a move. If it does not already, it becomes the
+   * line that leads to the move and goes on with the first reply to each move from there.
+   *
+   * @param node The move, or the start.
+   */
+  void follow(final Node node) {
+    if (!isOnLineTo(node, this.lineEnd)) {
+      chooseLine(node);
+    }
+  }
+
+  /**
+   * Makes the line being followed the one that leads to a move and goes on with the first reply
+   * to each move from there.
+   *
+   * @param node The move, or the start.
+   */
+  void chooseLine(final Node node) {
+    this.lineEnd = endOfLine(node);
+  }
+
+  /**
+   * Records a move played from the position being played, which becomes the position after it. A
+   * move already recorded there is used again. Any other is added after the replies already there,
+   * so that it begins a side line unless it is the first.
+   *
+   * @param move The move.
+   * @param notation Its notation, rendered against the position it was played from and followed
+   *                 by its check or mate sign.
+   * @param first Whether the move becomes the first reply, turning the one that was into a side
+   *              line.
+   */
+  void play(final Move move, final String notation, final boolean first) {
+    Node reply = null;
+    for (final Node candidate : this.played.replies) {
+      if (MoveCode.of(candidate.move) == MoveCode.of(move)) {
+        reply = candidate;
+      }
+    }
+    if (reply == null) {
+      reply = new Node(this.played, move, notation);
+      this.played.replies.add(reply);
+    }
+    if (first) {
+      makeFirst(reply);
+    }
+    this.played = reply;
+    follow(reply);
+  }
+
+  /**
+   * Makes the position after a move the one being played, unmaking and making moves on the given
+   * board to reach it.
+   *
+   * @param node The move, or the start.
+   * @param board The board, in the position being played.
+   */
+  void goTo(final Node node, final Board board) {
+    while (!isOnLineTo(this.played, node)) {
+      board.unmakeMove();
+      this.played = this.played.parent;
+    }
+    makeMoves(board, this.played, node);
+    this.played = node;
+    follow(node);
+  }
+
+  /**
+   * Makes the line that leads to a move the main line up to that move. Each move that was the
+   * first reply in its place begins a side line instead.
+   *
+   * @param node The move, or the start.
+   */
+  void makeMainLine(final Node node) {
+    for (Node move = node; move != this.start; move = move.parent) {
+      makeFirst(move);
+    }
+  }
+
+  /**
+   * Removes a move and every move after it, side lines included. If the line being followed passed
+   * through the move, it goes on from the move before it with the first reply to each move.
+   *
+   * @param node The move, which must not lead to the position being played.
+   */
+  void remove(final Node node) {
+    if (isOnLineTo(node, this.played)) {
+      throw new IllegalArgumentException("The move leads to the position being played");
+    }
+    node.parent.replies.remove(node);
+    if (isOnLineTo(node, this.lineEnd)) {
+      chooseLine(node.parent);
+    }
+  }
+
+  /**
+   * Returns whether one move is on the line that leads to another.
+   *
+   * @param node The move looked for, or the start.
+   * @param end The move the line leads to, or the start.
+   * @return {@code true} if they are the same move or the first leads to the second.
+   */
+  static boolean isOnLineTo(final Node node, final Node end) {
+    Node move = end;
+    while (move.depth > node.depth) {
+      move = move.parent;
+    }
+    return move == node;
+  }
+
+  /**
+   * Makes the moves that lead from one position to a later one on a board.
+   *
+   * @param board The board, in the first position.
+   * @param from The move that led to the first position, or the start.
+   * @param to The move that led to the later position.
+   */
+  private static void makeMoves(final Board board, final Node from, final Node to) {
+    final List<Move> moves = new ArrayList<>();
+    for (Node node = to; node != from; node = node.parent) {
+      moves.add(node.move);
+    }
+    for (final Move move : moves.reversed()) {
+      board.makeMove(move);
+    }
+  }
+
+  /**
+   * Returns the move reached by taking the first reply to each move until there is none.
+   *
+   * @param node The move to begin from, or the start.
+   * @return The last move, which is the given one if it has no reply.
+   */
+  private static Node endOfLine(final Node node) {
+    Node end = node;
+    while (end.getFirstReply() != null) {
+      end = end.getFirstReply();
+    }
+    return end;
+  }
+
+  /**
+   * Puts a move before the other replies to the move it answers.
+   *
+   * @param node The move.
+   */
+  private static void makeFirst(final Node node) {
+    node.parent.replies.remove(node);
+    node.parent.replies.addFirst(node);
+  }
+
+  /** A move in the tree, or the start. */
+  static final class Node {
+
+    /** The move this one answers, or {@code null} for the start. */
+    private final Node parent;
+
+    /** The move, or {@code null} for the start. */
+    private final Move move;
+
+    /** The move's notation with its check or mate sign, empty for the start. */
+    private final String notation;
+
+    /** The number of moves from the start up to and including this one. */
+    private final int depth;
+
+    /** The replies to this move, the one that continues its line first. */
+    private final List<Node> replies = new ArrayList<>();
+
+    /**
+     * Creates a node with no replies.
+     *
+     * @param parent The move it answers, or {@code null} for the start.
+     * @param move The move, or {@code null} for the start.
+     * @param notation The move's notation.
+     */
+    private Node(final Node parent, final Move move, final String notation) {
+      this.parent = parent;
+      this.move = move;
+      this.notation = notation;
+      this.depth = parent == null ? 0 : parent.depth + 1;
+    }
+
+    /**
+     * Returns the move this one answers.
+     *
+     * @return The move before this one, or {@code null} for the start.
+     */
+    Node getParent() {
+      return this.parent;
+    }
+
+    /**
+     * Returns the move.
+     *
+     * @return The move, or {@code null} for the start.
+     */
+    Move getMove() {
+      return this.move;
+    }
+
+    /**
+     * Returns the move's notation.
+     *
+     * @return The notation with its check or mate sign, empty for the start.
+     */
+    String getNotation() {
+      return this.notation;
+    }
+
+    /**
+     * Returns the number of moves from the start up to and including this one.
+     *
+     * @return The number of moves, zero for the start.
+     */
+    int getDepth() {
+      return this.depth;
+    }
+
+    /**
+     * Returns the reply that continues this move's line.
+     *
+     * @return The first reply, or {@code null} if there is none.
+     */
+    Node getFirstReply() {
+      return this.replies.isEmpty() ? null : this.replies.getFirst();
+    }
+
+    /**
+     * Returns the replies that begin side lines.
+     *
+     * @return Every reply but the first, as a view that cannot be changed.
+     */
+    List<Node> getSideReplies() {
+      return this.replies.isEmpty() ? List.of() :
+              Collections.unmodifiableList(this.replies.subList(1, this.replies.size()));
+    }
+  }
+}

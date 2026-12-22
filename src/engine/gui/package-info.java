@@ -9,8 +9,9 @@
  * far, loads a position in Forsyth-Edwards Notation, chooses who plays each side and the time
  * control, turns analysis mode on and off, and flips the board. Its View menu shows or hides the
  * evaluation and the best move arrow and chooses how many lines analysis shows. In analysis mode
- * the human moves for both sides and the engine searches each position until it changes. The computer searches on a background thread
- * over a copy of the game's board; everything else runs on the event dispatch thread.
+ * the human moves for both sides, a different move played earlier in the game begins a side line,
+ * and the engine searches each position until it changes. The computer searches on a background
+ * thread over a copy of the game's board; everything else runs on the event dispatch thread.
  * <p>
  * The pieces are drawn from the SVG images in {@code art/simple}, one file per piece, which are read
  * into shapes and drawn at the size of a square, so they stay sharp at any window size and display
