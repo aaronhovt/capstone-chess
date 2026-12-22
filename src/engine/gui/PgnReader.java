@@ -7,7 +7,9 @@ import engine.board.Move;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
@@ -16,9 +18,9 @@ import java.util.regex.Pattern;
 
 /**
  * Reads games in Portable Game Notation in two steps: {@link #readAll} lists the games of a text by
- * their tag pairs and the moves of their main lines as written, and {@link #replay} finds the legal
- * move each move of one of those games names. Comments, side lines, numeric annotation glyphs, move
- * numbers, move marks such as "!" and "?", and check and mate signs are skipped. A game ends at its
+ * their tag pairs and their moves and side lines as written, and {@link #replay} finds the legal
+ * move each move of one of those games names. Comments, numeric annotation glyphs, move numbers,
+ * move marks such as "!" and "?", and check and mate signs are skipped. A game ends at its
  * result, at the tag pairs of the next game, or at the end of the text. A move is matched to a
  * legal move by its parts rather than its exact text, so "0-0" castles, a promotion may leave out
  * "=", an origin may be given that is not needed, and a move may be written from square to
@@ -38,6 +40,12 @@ final class PgnReader {
   /** The tokens that end a game's move text. */
   private static final List<String> RESULTS = List.of("1-0", "0-1", "1/2-1/2", "*");
 
+  /** The token that begins a side line. */
+  private static final String OPENING_BRACKET = "(";
+
+  /** The token that ends a side line. */
+  private static final String CLOSING_BRACKET = ")";
+
   /** The byte order mark, which some programs put at the start of a text. */
   private static final int BYTE_ORDER_MARK = 0xFEFF;
 
@@ -45,13 +53,15 @@ final class PgnReader {
   private static final int END = -1;
 
   /**
-   * A game as written: its tag pairs and the moves of its main line, which have not been checked.
+   * A game as written: its tag pairs and its moves, which have not been checked.
    *
    * @param tags The tags, by name, in the order written. A game with no Result tag whose moves end
    *             with a result has that result as its Result tag.
-   * @param moves The moves as written, in order, without move numbers.
+   * @param moves The moves as written, in order, without move numbers, with "(" before the first
+   *              move of each side line and ")" after its last.
+   * @param mainLineLength The number of moves in the main line.
    */
-  record GameText(SequencedMap<String, String> tags, List<String> moves) {
+  record GameText(SequencedMap<String, String> tags, List<String> moves, int mainLineLength) {
 
     /**
      * Returns the value of a tag.
@@ -76,12 +86,33 @@ final class PgnReader {
   /**
    * A game whose moves have been found legal.
    *
-   * @param start The position the game starts from, which no move has been made on.
-   * @param moves The moves of the game's main line, in order, each a legal move of the position
-   *              the moves before it reach from the start.
+   * @param tree The moves of the game and its side lines, with the position at the end of the main
+   *             line as the one being played.
    * @param tags The game's tags, as {@link GameText} holds them.
+   * @param problems Why each side line that is not in the tree in full was cut short, in the
+   *                 order of the text.
    */
-  record Game(Board start, List<Move> moves, SequencedMap<String, String> tags) {
+  record Game(MoveTree tree, SequencedMap<String, String> tags, List<String> problems) {
+  }
+
+  /**
+   * How far a line of a game has been replayed.
+   *
+   * @param last The last move played in the line, or the move or start it goes on from if none
+   *             has been.
+   * @param begun Whether a move has been played in the line.
+   * @param cut Whether the rest of the line is left out.
+   */
+  private record Line(MoveTree.Node last, boolean begun, boolean cut) {
+
+    /**
+     * Returns a side line, with no moves played, that replaces the last move played in this one.
+     *
+     * @return The side line, which is left out if the rest of this line is.
+     */
+    Line sideLine() {
+      return new Line(this.begun ? this.last.getParent() : this.last, false, this.cut);
+    }
   }
 
   /** The text. */
@@ -138,7 +169,8 @@ final class PgnReader {
    */
   private GameText readGame() throws IOException {
     final SequencedMap<String, String> tags = new LinkedHashMap<>();
-    final List<String> sans = new ArrayList<>();
+    final List<String> moves = new ArrayList<>();
+    int mainLineLength = 0;
     String result = null;
     boolean inMoves = false;
     int depth = 0;
@@ -161,11 +193,15 @@ final class PgnReader {
         skipPast('\n');
       } else if (c == '(') {
         take();
+        moves.add(OPENING_BRACKET);
         depth++;
         inMoves = true;
       } else if (c == ')') {
         take();
-        depth = Math.max(0, depth - 1);
+        if (depth > 0) {
+          moves.add(CLOSING_BRACKET);
+          depth--;
+        }
       } else if (c == '$') {
         take();
         while (Character.isDigit(peek())) {
@@ -174,33 +210,37 @@ final class PgnReader {
       } else {
         final String token = readToken();
         inMoves = true;
-        if (depth > 0 || token.isEmpty()) {
+        if (token.isEmpty() || depth > 0 && RESULTS.contains(token)) {
           continue;
         }
         if (RESULTS.contains(token)) {
           result = token;
           break;
         }
-        sans.add(token);
+        moves.add(token);
+        mainLineLength += depth == 0 ? 1 : 0;
       }
     }
-    if (tags.isEmpty() && sans.isEmpty()) {
+    if (tags.isEmpty() && mainLineLength == 0) {
       return null;
     }
     if (result != null) {
       tags.putIfAbsent("Result", result);
     }
-    return new GameText(tags, sans);
+    return new GameText(tags, moves, mainLineLength);
   }
 
   /**
    * Finds the start of a game and the legal move each of its moves names. The game starts from
-   * the position its FEN tag gives, or the standard position if it has none.
+   * the position its FEN tag gives, or the standard position if it has none. A side line is cut
+   * short before a move that cannot be read, is not legal or could be more than one legal move,
+   * and before a move that would follow the last move of the main line.
    *
    * @param text The game as written.
    * @return The game.
-   * @throws IllegalArgumentException If the game's FEN tag is not valid, or one of its moves
-   *     cannot be read, is not legal or could be more than one legal move. The message says which.
+   * @throws IllegalArgumentException If the game's FEN tag is not valid, or a move of its main
+   *     line cannot be read, is not legal or could be more than one legal move. The message says
+   *     which.
    */
   static Game replay(final GameText text) {
     final Board start;
@@ -214,14 +254,39 @@ final class PgnReader {
         throw new IllegalArgumentException("The FEN tag is not valid: " + exception.getMessage());
       }
     }
+    final MoveTree tree = new MoveTree(start);
     final Board position = start.copy();
-    final List<Move> moves = new ArrayList<>();
-    for (final String san : text.moves()) {
-      final Move move = resolve(position, san);
-      position.makeMove(move);
-      moves.add(move);
+    final List<String> problems = new ArrayList<>();
+    final Deque<Line> outerLines = new ArrayDeque<>();
+    Line line = new Line(tree.getStart(), false, false);
+    for (final String token : text.moves()) {
+      if (token.equals(OPENING_BRACKET)) {
+        outerLines.push(line);
+        line = line.sideLine();
+      } else if (token.equals(CLOSING_BRACKET)) {
+        line = outerLines.pop();
+      } else if (!line.cut()) {
+        tree.goTo(line.last(), position);
+        try {
+          tree.play(resolve(position, token), position, outerLines.isEmpty());
+          line = new Line(tree.getPlayed(), true, false);
+        } catch (final IllegalArgumentException exception) {
+          if (outerLines.isEmpty()) {
+            throw exception;
+          }
+          problems.add(exception.getMessage());
+          line = new Line(line.last(), line.begun(), true);
+        }
+      }
     }
-    return new Game(start, moves, text.tags());
+    final MoveTree.Node end = outerLines.isEmpty() ? line.last() : outerLines.getLast().last();
+    tree.goTo(end, position);
+    while (end.getFirstReply() != null) {
+      problems.add(describe(position, end.getFirstReply().getNotation()) +
+              " comes after the end of the game.");
+      tree.remove(end.getFirstReply());
+    }
+    return new Game(tree, text.tags(), problems);
   }
 
   /**

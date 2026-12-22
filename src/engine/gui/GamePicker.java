@@ -244,8 +244,8 @@ final class GamePicker extends JDialog {
 
   /**
    * The games as table rows: the game's number in the file, its White, Black, Result, Date and
-   * Event tags, empty where it has none, and its number of moves, half the moves written rounded
-   * up.
+   * Event tags, empty where it has none, and its number of moves, half the moves of its main
+   * line rounded up.
    */
   @SuppressWarnings("serial")
   private static final class GameTableModel extends AbstractTableModel {
@@ -287,7 +287,7 @@ final class GamePicker extends JDialog {
       final PgnReader.GameText game = this.games.get(row);
       return switch (column) {
         case NUMBER_COLUMN -> row + 1;
-        case MOVES_COLUMN -> (game.moves().size() + 1) / 2;
+        case MOVES_COLUMN -> (game.mainLineLength() + 1) / 2;
         default -> game.tag(COLUMNS[column]);
       };
     }

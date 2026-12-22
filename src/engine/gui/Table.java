@@ -70,9 +70,9 @@ import java.util.SequencedMap;
  * changes the position shown, while the game goes on; in analysis mode it changes the position
  * analysed, and playing a different move there begins a side line. Right clicking a move in the
  * move list in analysis mode offers to make its line the main line or to delete it. Options, Copy
- * FEN copies the position on the board, Save PGN writes the main line to a file, and Load PGN and
- * Paste PGN, or Ctrl+V, replace the game with a game from a file or the clipboard. Everything
- * else runs on the event dispatch thread.
+ * FEN copies the position on the board, Save PGN writes the game and its side lines to a file,
+ * and Load PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file or the
+ * clipboard. Everything else runs on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -130,7 +130,7 @@ public final class Table {
   private final JMenuItem moveNowItem = menuItem("Move now", KeyEvent.VK_N, this::moveNow);
 
   /** The moves of the game and its side lines, from the position the game began from. */
-  private final MoveTree moveTree = new MoveTree(Board.createStandardBoard());
+  private MoveTree moveTree = new MoveTree(Board.createStandardBoard());
 
   /** The position being played. */
   private Board board = Board.createStandardBoard();
@@ -251,7 +251,8 @@ public final class Table {
   private JMenuBar createMenuBar() {
     final JMenu options = new JMenu("Options");
     options.setMnemonic(KeyEvent.VK_O);
-    options.add(menuItem("New Game", KeyEvent.VK_P, () -> startFrom(Board.createStandardBoard())));
+    options.add(menuItem("New Game", KeyEvent.VK_P, () ->
+            startFrom(new MoveTree(Board.createStandardBoard()), null)));
     options.add(menuItem("Undo last move", KeyEvent.VK_M, this::undoLastMove));
     this.moveNowItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0));
     this.moveNowItem.setEnabled(false);
@@ -872,34 +873,18 @@ public final class Table {
   }
 
   /**
-   * Replaces the game with one starting from the given position, with no moves played, begun
-   * today.
+   * Replaces the game with the given one and starts new clocks at the position being played in it.
    *
-   * @param position The position to start from.
-   */
-  private void startFrom(final Board position) {
-    startFrom(position, List.of(), null);
-  }
-
-  /**
-   * Replaces the game with one starting from the given position, plays the given moves and
-   * records them, and starts new clocks at the position they reach.
-   *
-   * @param position The position to start from, which the moves are played on.
-   * @param moves The moves, each a legal move of the position the moves before it reach.
+   * @param tree The moves of the game and its side lines, which this window goes on to change.
    * @param tags The tags the game was loaded with, by name, or {@code null} for a game begun
    *             today.
    */
-  private void startFrom(final Board position, final List<Move> moves,
-          final SequencedMap<String, String> tags) {
-    this.board = position;
+  private void startFrom(final MoveTree tree, final SequencedMap<String, String> tags) {
+    this.moveTree = tree;
+    this.board = tree.positionAfter(tree.getPlayed());
     this.loadedTags = tags;
     this.gameDate = gameDate(tags == null ? null : tags.get("Date"));
-    this.moveTree.restart(position);
-    for (final Move move : moves) {
-      makeAndRecord(move);
-    }
-    this.loadedMoves = this.moveTree.getMainLineNotations();
+    this.loadedMoves = tree.getMainLineNotations();
     newClock();
     positionReplaced();
   }
@@ -935,7 +920,7 @@ public final class Table {
               JOptionPane.ERROR_MESSAGE);
       return;
     }
-    startFrom(loaded);
+    startFrom(new MoveTree(loaded), null);
   }
 
   /**
@@ -1080,8 +1065,9 @@ public final class Table {
   /**
    * Replaces the game with one of the given games, with the board at the end of the game and new
    * clocks started there. The only game loads at once; of several, the one chosen in a
-   * {@link GamePicker} loads. The game's tags are kept for Save PGN. A game that cannot be loaded
-   * is reported, and it, or a picker closed with no game loaded, leaves the game as it was.
+   * {@link GamePicker} loads. The game's tags are kept for Save PGN, and side lines that could
+   * not be loaded in full are reported. A game that cannot be loaded is reported, and it, or a
+   * picker closed with no game loaded, leaves the game as it was.
    *
    * @param listing The games.
    * @param source What the games were read from, which starts the picker's title.
@@ -1103,7 +1089,23 @@ public final class Table {
         return;
       }
     }
-    startFrom(game.start(), game.moves(), game.tags());
+    if (!game.problems().isEmpty()) {
+      JOptionPane.showMessageDialog(this.boardView, problemMessage(game.problems()),
+              "Side lines cut short", JOptionPane.INFORMATION_MESSAGE);
+    }
+    startFrom(game.tree(), game.tags());
+  }
+
+  /**
+   * Returns the message that reports the side lines of a game that were not loaded in full.
+   *
+   * @param problems Why each was cut short, at least one.
+   * @return The message, which counts them and gives the first reason.
+   */
+  private static String problemMessage(final List<String> problems) {
+    final String first = problems.getFirst();
+    return problems.size() == 1 ? "A side line was cut short. " + first :
+            problems.size() + " side lines were cut short. The first: " + first;
   }
 
   /**
@@ -1138,19 +1140,20 @@ public final class Table {
   }
 
   /**
-   * Returns the game in Portable Game Notation: every move of the main line, with the seven
-   * standard tags, SetUp and FEN tags when the game did not start from the standard position, and
-   * a TimeControl tag under a game clock. White and Black are named for who the Setup Game dialog
-   * says plays them, the date is the day the game began, and the result is that of the position at
-   * the end of the main line. A game that was loaded has the tags {@link PgnWriter#loadedTags}
-   * gives instead, and while its main line is the moves loaded, no TimeControl tag but its own.
+   * Returns the game in Portable Game Notation: every move of the game and its side lines, with
+   * the seven standard tags, SetUp and FEN tags when the game did not start from the standard
+   * position, and a TimeControl tag under a game clock. White and Black are named for who the
+   * Setup Game dialog says plays them, the date is the day the game began, and the result is that
+   * of the position at the end of the main line. A game that was loaded has the tags
+   * {@link PgnWriter#loadedTags} gives instead, and while its main line is the moves loaded, no
+   * TimeControl tag but its own.
    *
    * @return The game.
    */
   private String gameText() {
     final Board end = this.moveTree.positionAfter(this.moveTree.getMainLineEnd());
-    final List<String> moves = this.moveTree.getMainLineNotations();
-    final boolean asLoaded = this.loadedTags != null && moves.equals(this.loadedMoves);
+    final boolean asLoaded = this.loadedTags != null &&
+            this.moveTree.getMainLineNotations().equals(this.loadedMoves);
     final SequencedMap<String, String> tags;
     if (this.loadedTags == null) {
       tags = new LinkedHashMap<>();
@@ -1174,7 +1177,7 @@ public final class Table {
       tags.put("TimeControl",
               PgnWriter.timeControl(this.clock.getStartMillis(), this.clock.getIncrementMillis()));
     }
-    return PgnWriter.write(tags, this.moveTree.getStartPlyCount(), moves);
+    return PgnWriter.write(tags, this.moveTree);
   }
 
   /**
@@ -1349,7 +1352,9 @@ public final class Table {
    * Plays a legal move of the side to move, records it with its check or mate sign and moves the
    * game on. Under a game clock, outside analysis mode, the move is first recorded on the clock;
    * if the side to move has run out of time the move is not played, and moving the game on
-   * reports the loss on time.
+   * reports the loss on time. In analysis mode a move that differs from those already recorded
+   * there begins a side line; otherwise the move goes on the main line, and one that was in its
+   * place begins a side line.
    *
    * @param move The move.
    */
@@ -1359,35 +1364,8 @@ public final class Table {
       afterPositionChange();
       return;
     }
-    makeAndRecord(move);
+    this.moveTree.play(move, this.board, !this.analysing);
     afterPositionChange();
-  }
-
-  /**
-   * Makes a legal move of the side to move on the board and records it in the move tree with its
-   * notation and check or mate sign. In analysis mode a move that differs from those already
-   * recorded there begins a side line; otherwise the move goes on the main line, and one that was
-   * in its place begins a side line.
-   *
-   * @param move The move.
-   */
-  private void makeAndRecord(final Move move) {
-    final String notation = move.toNotation(this.board);
-    this.board.makeMove(move);
-    this.moveTree.play(move, notation + checkSign(this.board.currentPlayer()), !this.analysing);
-  }
-
-  /**
-   * Returns the sign that marks a move after which the given player is mated or in check.
-   *
-   * @param toMove The player to move after the move.
-   * @return "#" for mate, "+" for check, or an empty string.
-   */
-  private static String checkSign(final Player toMove) {
-    if (toMove.isInCheckMate()) {
-      return "#";
-    }
-    return toMove.isInCheck() ? "+" : "";
   }
 
   /**

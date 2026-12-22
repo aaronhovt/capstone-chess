@@ -3,6 +3,7 @@ package engine.gui;
 import engine.board.Board;
 import engine.board.Move;
 import engine.board.MoveCode;
+import engine.player.Player;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,10 +24,10 @@ import java.util.List;
 final class MoveTree {
 
   /** A copy of the position the game began from, never changed. */
-  private Board startPosition;
+  private final Board startPosition;
 
   /** The node that stands for the position the game began from, which no move led to. */
-  private Node start;
+  private final Node start;
 
   /** The move that led to the position being played, or the start. */
   private Node played;
@@ -40,15 +41,6 @@ final class MoveTree {
    * @param position The position the game begins from, which is copied.
    */
   MoveTree(final Board position) {
-    restart(position);
-  }
-
-  /**
-   * Removes every move and makes the given position the one the game begins from.
-   *
-   * @param position The position, which is copied.
-   */
-  void restart(final Board position) {
     this.startPosition = position.copy();
     this.start = new Node(null, null, "");
     this.played = this.start;
@@ -175,17 +167,18 @@ final class MoveTree {
   }
 
   /**
-   * Records a move played from the position being played, which becomes the position after it. A
-   * move already recorded there is used again. Any other is added after the replies already there,
-   * so that it begins a side line unless it is the first.
+   * Makes a move on the given board, records it with its notation and makes the position after it
+   * the one being played. A move already recorded there is used again. Any other is added after
+   * the replies already there, so that it begins a side line unless it is the first.
    *
-   * @param move The move.
-   * @param notation Its notation, rendered against the position it was played from and followed
-   *                 by its check or mate sign.
+   * @param move The move, a legal move of the position being played.
+   * @param board The board, in the position being played.
    * @param first Whether the move becomes the first reply, turning the one that was into a side
    *              line.
    */
-  void play(final Move move, final String notation, final boolean first) {
+  void play(final Move move, final Board board, final boolean first) {
+    final String notation = move.toNotation(board);
+    board.makeMove(move);
     Node reply = null;
     for (final Node candidate : this.played.replies) {
       if (MoveCode.of(candidate.move) == MoveCode.of(move)) {
@@ -193,7 +186,7 @@ final class MoveTree {
       }
     }
     if (reply == null) {
-      reply = new Node(this.played, move, notation);
+      reply = new Node(this.played, move, notation + checkSign(board.currentPlayer()));
       this.played.replies.add(reply);
     }
     if (first) {
@@ -246,6 +239,19 @@ final class MoveTree {
     if (isOnLineTo(node, this.lineEnd)) {
       chooseLine(node.parent);
     }
+  }
+
+  /**
+   * Returns the sign that marks a move after which the given player is mated or in check.
+   *
+   * @param toMove The player to move after the move.
+   * @return "#" for mate, "+" for check, or an empty string.
+   */
+  private static String checkSign(final Player toMove) {
+    if (toMove.isInCheckMate()) {
+      return "#";
+    }
+    return toMove.isInCheck() ? "+" : "";
   }
 
   /**
