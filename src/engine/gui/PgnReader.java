@@ -8,9 +8,9 @@ import engine.board.Move;
 import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.SequencedMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,16 +38,20 @@ final class PgnReader {
   /** The tokens that end a game's move text. */
   private static final List<String> RESULTS = List.of("1-0", "0-1", "1/2-1/2", "*");
 
+  /** The byte order mark, which some programs put at the start of a text. */
+  private static final int BYTE_ORDER_MARK = 0xFEFF;
+
   /** The character {@link #peek()} returns at the end of the text. */
   private static final int END = -1;
 
   /**
    * A game as written: its tag pairs and the moves of its main line, which have not been checked.
    *
-   * @param tags The tags, by name.
+   * @param tags The tags, by name, in the order written. A game with no Result tag whose moves end
+   *             with a result has that result as its Result tag.
    * @param moves The moves as written, in order, without move numbers.
    */
-  record GameText(Map<String, String> tags, List<String> moves) {
+  record GameText(SequencedMap<String, String> tags, List<String> moves) {
 
     /**
      * Returns the value of a tag.
@@ -75,9 +79,9 @@ final class PgnReader {
    * @param start The position the game starts from, which no move has been made on.
    * @param moves The moves of the game's main line, in order, each a legal move of the position
    *              the moves before it reach from the start.
-   * @param date The value of the game's Date tag, or {@code null} if it has none.
+   * @param tags The game's tags, as {@link GameText} holds them.
    */
-  record Game(Board start, List<Move> moves, String date) {
+  record Game(Board start, List<Move> moves, SequencedMap<String, String> tags) {
   }
 
   /** The text. */
@@ -97,7 +101,7 @@ final class PgnReader {
 
   /**
    * Lists the games of the given text, up to the given number. The text is read to its end, or
-   * until a game past that number is found.
+   * until a game past that number is found. A byte order mark at its start is skipped.
    *
    * @param in The text.
    * @param limit The most games to list, at least one.
@@ -108,6 +112,9 @@ final class PgnReader {
    */
   static Listing readAll(final Reader in, final int limit) throws IOException {
     final PgnReader reader = new PgnReader(in);
+    if (reader.peek() == BYTE_ORDER_MARK) {
+      reader.take();
+    }
     final List<GameText> games = new ArrayList<>();
     GameText game = reader.readGame();
     while (game != null) {
@@ -130,8 +137,9 @@ final class PgnReader {
    * @throws IOException If the text cannot be read.
    */
   private GameText readGame() throws IOException {
-    final Map<String, String> tags = new HashMap<>();
+    final SequencedMap<String, String> tags = new LinkedHashMap<>();
     final List<String> sans = new ArrayList<>();
+    String result = null;
     boolean inMoves = false;
     int depth = 0;
     while (true) {
@@ -170,6 +178,7 @@ final class PgnReader {
           continue;
         }
         if (RESULTS.contains(token)) {
+          result = token;
           break;
         }
         sans.add(token);
@@ -177,6 +186,9 @@ final class PgnReader {
     }
     if (tags.isEmpty() && sans.isEmpty()) {
       return null;
+    }
+    if (result != null) {
+      tags.putIfAbsent("Result", result);
     }
     return new GameText(tags, sans);
   }
@@ -209,7 +221,7 @@ final class PgnReader {
       position.makeMove(move);
       moves.add(move);
     }
-    return new Game(start, moves, text.tags().get("Date"));
+    return new Game(start, moves, text.tags());
   }
 
   /**
@@ -291,12 +303,12 @@ final class PgnReader {
 
   /**
    * Reads a tag pair, after its opening bracket, to its closing bracket, and records it. A tag
-   * with no quoted value is ignored.
+   * with no name or no quoted value is ignored.
    *
    * @param tags The tags read so far, by name.
    * @throws IOException If the text cannot be read.
    */
-  private void readTag(final Map<String, String> tags) throws IOException {
+  private void readTag(final SequencedMap<String, String> tags) throws IOException {
     final StringBuilder name = new StringBuilder();
     while (peek() != END && peek() != '"' && peek() != ']' && !Character.isWhitespace(peek())) {
       name.append((char) take());
@@ -318,7 +330,9 @@ final class PgnReader {
       value.append((char) c);
     }
     skipPast(']');
-    tags.put(name.toString(), value.toString());
+    if (!name.isEmpty()) {
+      tags.put(name.toString(), value.toString());
+    }
   }
 
   /**

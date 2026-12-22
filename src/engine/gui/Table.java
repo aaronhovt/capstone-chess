@@ -39,13 +39,14 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -132,8 +133,14 @@ public final class Table {
   /** The position being played. */
   private Board board = Board.createStandardBoard();
 
-  /** The day the game began. */
+  /** The day the game began, or today for a loaded game that does not give a whole date. */
   private LocalDate gameDate = LocalDate.now();
+
+  /** The tags the game was loaded with, by name, or {@code null} if it was not loaded. */
+  private SequencedMap<String, String> loadedTags;
+
+  /** The notations of the moves the game was loaded with, empty if it was not loaded. */
+  private List<String> loadedMoves = List.of();
 
   /**
    * The file dialog of Save PGN and Load PGN, created on first use and reused so it keeps its
@@ -820,7 +827,7 @@ public final class Table {
    * @param position The position to start from.
    */
   private void startFrom(final Board position) {
-    startFrom(position, List.of(), LocalDate.now());
+    startFrom(position, List.of(), null);
   }
 
   /**
@@ -829,15 +836,19 @@ public final class Table {
    *
    * @param position The position to start from, which the moves are played on.
    * @param moves The moves, each a legal move of the position the moves before it reach.
-   * @param date The day the game began.
+   * @param tags The tags the game was loaded with, by name, or {@code null} for a game begun
+   *             today.
    */
-  private void startFrom(final Board position, final List<Move> moves, final LocalDate date) {
+  private void startFrom(final Board position, final List<Move> moves,
+          final SequencedMap<String, String> tags) {
     this.board = position;
-    this.gameDate = date;
+    this.loadedTags = tags;
+    this.gameDate = gameDate(tags == null ? null : tags.get("Date"));
     this.moveLog.restart(position);
     for (final Move move : moves) {
       makeAndRecord(move);
     }
+    this.loadedMoves = this.moveLog.getNotations();
     newClock();
     positionReplaced();
   }
@@ -921,8 +932,8 @@ public final class Table {
   }
 
   /**
-   * Asks for a file and replaces the game with a game in it, as {@link #chooseGame} does, the file
-   * being read as Latin-1. A file that cannot be read is reported and leaves the game as it was.
+   * Asks for a file and replaces the game with a game in it, as {@link #chooseGame} does. A file
+   * that cannot be read is reported and leaves the game as it was.
    */
   private void loadGame() {
     final JFileChooser chooser = pgnChooser();
@@ -932,9 +943,8 @@ public final class Table {
     }
     final File file = chooser.getSelectedFile();
     final PgnReader.Listing listing;
-    try (BufferedReader reader = Files.newBufferedReader(file.toPath(),
-            StandardCharsets.ISO_8859_1)) {
-      listing = listGames(reader);
+    try {
+      listing = listGames(file.toPath());
     } catch (final IOException exception) {
       JOptionPane.showMessageDialog(this.boardView,
               "Could not read " + file.getName() + ": " + exception.getMessage(), "Load PGN",
@@ -981,6 +991,24 @@ public final class Table {
   }
 
   /**
+   * Lists the games of a file, as {@link #listGames(Reader)} does, reading it as UTF-8, or as
+   * Latin-1 if it is not valid UTF-8.
+   *
+   * @param file The file.
+   * @return The games, or {@code null} if the file holds none.
+   * @throws IOException If the file cannot be read.
+   */
+  private PgnReader.Listing listGames(final Path file) throws IOException {
+    try (Reader reader = Files.newBufferedReader(file)) {
+      return listGames(reader);
+    } catch (final CharacterCodingException exception) {
+      try (Reader reader = Files.newBufferedReader(file, StandardCharsets.ISO_8859_1)) {
+        return listGames(reader);
+      }
+    }
+  }
+
+  /**
    * Lists the games of a text in Portable Game Notation, the first {@link #MOST_LISTED_GAMES} of
    * them, as {@link PgnReader} reads them, or reports that the text holds no game.
    *
@@ -1001,9 +1029,8 @@ public final class Table {
   /**
    * Replaces the game with one of the given games, with the board at the end of the game and new
    * clocks started there. The only game loads at once; of several, the one chosen in a
-   * {@link GamePicker} loads. The game's Date tag, when it gives a whole date, becomes the day the
-   * game began. A game that cannot be loaded is reported, and it, or a picker closed with no game
-   * loaded, leaves the game as it was.
+   * {@link GamePicker} loads. The game's tags are kept for Save PGN. A game that cannot be loaded
+   * is reported, and it, or a picker closed with no game loaded, leaves the game as it was.
    *
    * @param listing The games.
    * @param source What the games were read from, which starts the picker's title.
@@ -1025,7 +1052,7 @@ public final class Table {
         return;
       }
     }
-    startFrom(game.start(), game.moves(), gameDate(game.date()));
+    startFrom(game.start(), game.moves(), game.tags());
   }
 
   /**
@@ -1064,32 +1091,37 @@ public final class Table {
    * back over in analysis mode, with the seven standard tags, SetUp and FEN tags when the game
    * did not start from the standard position, and a TimeControl tag under a game clock. White and
    * Black are named for who the Setup Game dialog says plays them, the date is the day the game
-   * began, and the result is that of the position at the end of the line.
+   * began, and the result is that of the position at the end of the line. A game that was loaded
+   * has the tags {@link PgnWriter#loadedTags} gives instead, and while its moves are those loaded,
+   * no TimeControl tag but its own.
    *
    * @return The game.
    */
   private String gameText() {
     final Board end = this.moveLog.positionAfter(this.moveLog.lineLength());
-    final SequencedMap<String, String> tags = new LinkedHashMap<>();
-    tags.put("Event", "Casual game");
-    tags.put("Site", "?");
-    tags.put("Date", this.gameDate.format(PGN_DATE));
-    tags.put("Round", "-");
-    tags.put("White", this.setup.isAIPlayer(end.whitePlayer()) ? COMPUTER_NAME : HUMAN_NAME);
-    tags.put("Black", this.setup.isAIPlayer(end.blackPlayer()) ? COMPUTER_NAME : HUMAN_NAME);
-    tags.put("Result", result(end));
+    final List<String> moves = this.moveLog.getNotations();
+    final boolean asLoaded = this.loadedTags != null && moves.equals(this.loadedMoves);
+    final SequencedMap<String, String> tags;
+    if (this.loadedTags == null) {
+      tags = new LinkedHashMap<>();
+      tags.put("Event", "Casual game");
+      tags.put("Site", "?");
+      tags.put("Date", this.gameDate.format(PGN_DATE));
+      tags.put("Round", "-");
+      tags.put("White", this.setup.isAIPlayer(end.whitePlayer()) ? COMPUTER_NAME : HUMAN_NAME);
+      tags.put("Black", this.setup.isAIPlayer(end.blackPlayer()) ? COMPUTER_NAME : HUMAN_NAME);
+      tags.put("Result", result(end));
+    } else {
+      tags = PgnWriter.loadedTags(this.loadedTags, asLoaded, result(end));
+    }
     final String startFen = FenWriter.write(this.moveLog.positionAfter(0));
     if (!startFen.equals(FenWriter.write(Board.createStandardBoard()))) {
       tags.put("SetUp", "1");
       tags.put("FEN", startFen);
     }
-    if (this.clock != null) {
+    if (this.clock != null && !asLoaded) {
       tags.put("TimeControl",
               PgnWriter.timeControl(this.clock.getStartMillis(), this.clock.getIncrementMillis()));
-    }
-    final List<String> moves = new ArrayList<>();
-    for (int index = 0; index < this.moveLog.lineLength(); index++) {
-      moves.add(this.moveLog.getNotation(index));
     }
     return PgnWriter.write(tags, this.moveLog.getStartPlyCount(), moves);
   }
@@ -1576,6 +1608,15 @@ public final class Table {
      */
     public String getNotation(final int index) {
       return this.notations.get(index);
+    }
+
+    /**
+     * Returns the notations of the moves in the line, counting moves stepped back over.
+     *
+     * @return The notations, in the order of the moves, not changed as the line changes.
+     */
+    List<String> getNotations() {
+      return List.copyOf(this.notations);
     }
 
     /**
