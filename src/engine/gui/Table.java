@@ -1141,12 +1141,12 @@ public final class Table {
 
   /**
    * Returns the game in Portable Game Notation: every move of the game and its side lines, with
-   * the seven standard tags, SetUp and FEN tags when the game did not start from the standard
-   * position, and a TimeControl tag under a game clock. White and Black are named for who the
-   * Setup Game dialog says plays them, the date is the day the game began, and the result is that
-   * of the position at the end of the main line. A game that was loaded has the tags
-   * {@link PgnWriter#loadedTags} gives instead, and while its main line is the moves loaded, no
-   * TimeControl tag but its own.
+   * their comments and glyphs, the seven standard tags, SetUp and FEN tags when the game did not
+   * start from the standard position, and a TimeControl tag under a game clock. White and Black
+   * are named for who the Setup Game dialog says plays them, the date is the day the game began,
+   * and the result is that of the position at the end of the main line. A game that was loaded has
+   * the tags {@link PgnWriter#loadedTags} gives instead, and while its main line is the moves
+   * loaded, no TimeControl tag but its own.
    *
    * @return The game.
    */

@@ -6,11 +6,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SequencedMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Writes a game in Portable Game Notation: its tag pairs, a blank line, and its moves with move
- * numbers and its side lines in brackets, wrapped at {@value #LINE_WIDTH} characters and ended by
- * the game's result.
+ * numbers, its side lines in brackets, its comments in braces and its glyphs, wrapped at
+ * {@value #LINE_WIDTH} characters and ended by the game's result.
  *
  * @author Aaron Ho
  */
@@ -25,6 +27,12 @@ final class PgnWriter {
   /** The results of a game that has ended. */
   private static final List<String> FINAL_RESULTS = List.of("1-0", "0-1", "1/2-1/2");
 
+  /**
+   * A part of a comment that is kept on one line: a command such as "[%clk 0:03:00]", with
+   * anything that follows it without a space, or a word.
+   */
+  private static final Pattern COMMENT_PART = Pattern.compile("\\[%[^\\]]*\\]\\S*|\\S+");
+
   /** Not instantiable. */
   private PgnWriter() {
   }
@@ -34,7 +42,7 @@ final class PgnWriter {
    *
    * @param tags The tag pairs, by name, in the order they are written. They must include
    *             "Result", whose value also ends the move text.
-   * @param tree The moves of the game and its side lines.
+   * @param tree The moves of the game and its side lines, with their comments and glyphs.
    * @return The game, each line ended by a line feed.
    */
   static String write(final SequencedMap<String, String> tags, final MoveTree tree) {
@@ -45,6 +53,7 @@ final class PgnWriter {
     }
     text.append('\n');
     final List<String> tokens = new ArrayList<>();
+    addComments(tokens, tree.getStart().getComments());
     addLine(tokens, tree.getStartPlyCount(), tree.getStart().getFirstReply());
     tokens.add(tags.get("Result"));
     int lineLength = 0;
@@ -64,10 +73,13 @@ final class PgnWriter {
 
   /**
    * Adds the moves of a line as they are written, each side line that leaves it in brackets after
-   * the move it replaces. White's moves have their move number before them, and so does a Black
-   * move that begins the line or follows a bracket, with "..." after the number.
+   * the move it replaces, and each move's comments and glyphs with it. White's moves have their
+   * move number before them, and so does a Black move that begins the line or follows a comment or
+   * a bracket, with "..." after the number. A move's first glyph is written as its symbol, if it
+   * has one, and any other as its code.
    *
-   * @param tokens The list the moves are added to, each with its number and brackets.
+   * @param tokens The list the parts of the line that are not broken over lines of text are added
+   *               to, in order.
    * @param startPlyCount The ply count of the position the game starts from.
    * @param first The first move of the line, or {@code null} for a line with no moves.
    */
@@ -77,12 +89,21 @@ final class PgnWriter {
     for (MoveTree.Node node = first; node != null; node = node.getFirstReply()) {
       final int ply = startPlyCount + node.getDepth() - 1;
       final int moveNumber = ply / 2 + 1;
+      final List<Integer> glyphs = node.getGlyphs();
+      final boolean symbol = !glyphs.isEmpty() && glyphs.getFirst() >= 1 &&
+              glyphs.getFirst() <= MoveTree.GLYPH_SYMBOLS.size();
+      final String move = node.getNotation() +
+              (symbol ? MoveTree.GLYPH_SYMBOLS.get(glyphs.getFirst() - 1) : "");
+      numbered |= addComments(tokens, node.getCommentsBefore());
       if (ply % 2 == 0) {
-        tokens.add(moveNumber + ". " + node.getNotation());
+        tokens.add(moveNumber + ". " + move);
       } else {
-        tokens.add((numbered ? moveNumber + "... " : "") + node.getNotation());
+        tokens.add((numbered ? moveNumber + "... " : "") + move);
       }
-      numbered = false;
+      for (final int code : glyphs.subList(symbol ? 1 : 0, glyphs.size())) {
+        tokens.add("$" + code);
+      }
+      numbered = addComments(tokens, node.getComments());
       if (node == node.getParent().getFirstReply()) {
         for (final MoveTree.Node side : node.getParent().getSideReplies()) {
           final int opening = tokens.size();
@@ -93,6 +114,26 @@ final class PgnWriter {
         }
       }
     }
+  }
+
+  /**
+   * Adds comments as they are written, each in braces.
+   *
+   * @param tokens The list the parts of the comments are added to, in order.
+   * @param comments The comments.
+   * @return {@code true} if there are any.
+   */
+  private static boolean addComments(final List<String> tokens, final List<String> comments) {
+    for (final String comment : comments) {
+      final int opening = tokens.size();
+      final Matcher parts = COMMENT_PART.matcher(comment);
+      while (parts.find()) {
+        tokens.add(parts.group());
+      }
+      tokens.set(opening, "{" + tokens.get(opening));
+      tokens.set(tokens.size() - 1, tokens.getLast() + "}");
+    }
+    return !comments.isEmpty();
   }
 
   /**

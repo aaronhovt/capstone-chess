@@ -19,9 +19,15 @@ import java.util.List;
  * passes through the move last passed to {@link #follow}, {@link #chooseLine} or {@link #goTo},
  * or last recorded by {@link #play}.
  *
+ * <p>Each move may have comments and numeric annotation glyphs, the codes Portable Game Notation
+ * gives to remarks such as "good move". The start may have comments, on the game as a whole.
+ *
  * @author Aaron Ho
  */
 final class MoveTree {
+
+  /** The symbols written for the glyphs with codes 1 to 6, in the order of their codes. */
+  static final List<String> GLYPH_SYMBOLS = List.of("!", "?", "!!", "??", "!?", "?!");
 
   /** A copy of the position the game began from, never changed. */
   private final Board startPosition;
@@ -328,6 +334,15 @@ final class MoveTree {
     /** The replies to this move, the one that continues its line first. */
     private final List<Node> replies = new ArrayList<>();
 
+    /** The comments to be read before the move. */
+    private final List<String> commentsBefore = new ArrayList<>();
+
+    /** The comments on the move, to be read after it. */
+    private final List<String> comments = new ArrayList<>();
+
+    /** The codes of the move's glyphs. */
+    private final List<Integer> glyphs = new ArrayList<>();
+
     /**
      * Creates a node with no replies.
      *
@@ -395,6 +410,62 @@ final class MoveTree {
     List<Node> getSideReplies() {
       return this.replies.isEmpty() ? List.of() :
               Collections.unmodifiableList(this.replies.subList(1, this.replies.size()));
+    }
+
+    /**
+     * Adds a comment to be read before the move, after those already there.
+     *
+     * @param comment The comment, with no closing brace.
+     */
+    void addCommentBefore(final String comment) {
+      this.commentsBefore.add(comment);
+    }
+
+    /**
+     * Returns the comments to be read before the move.
+     *
+     * @return The comments, in order, as a view that cannot be changed.
+     */
+    List<String> getCommentsBefore() {
+      return Collections.unmodifiableList(this.commentsBefore);
+    }
+
+    /**
+     * Adds a comment on the move, or for the start on the game, after those already there.
+     *
+     * @param comment The comment, with no closing brace.
+     */
+    void addComment(final String comment) {
+      this.comments.add(comment);
+    }
+
+    /**
+     * Returns the comments on the move, or for the start on the game.
+     *
+     * @return The comments, in order, as a view that cannot be changed.
+     */
+    List<String> getComments() {
+      return Collections.unmodifiableList(this.comments);
+    }
+
+    /**
+     * Adds a glyph to the move, after those already there. Does nothing if the move has it.
+     *
+     * @param code The glyph's code, from 0 to 255.
+     */
+    void addGlyph(final int code) {
+      if (!this.glyphs.contains(code)) {
+        this.glyphs.add(code);
+      }
+    }
+
+    /**
+     * Returns the codes of the move's glyphs.
+     *
+     * @return The codes, in the order added, as a view that cannot be changed.
+     */
+    List<Integer> getGlyphs() {
+      return Collections.unmodifiableList(this.glyphs);
     }
   }
 }

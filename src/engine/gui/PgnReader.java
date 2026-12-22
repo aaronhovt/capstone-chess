@@ -18,13 +18,16 @@ import java.util.regex.Pattern;
 
 /**
  * Reads games in Portable Game Notation in two steps: {@link #readAll} lists the games of a text by
- * their tag pairs and their moves and side lines as written, and {@link #replay} finds the legal
- * move each move of one of those games names. Comments, numeric annotation glyphs, move numbers,
- * move marks such as "!" and "?", check and mate signs, and closing brackets and braces that
- * close nothing are skipped. A game ends at its result, at the tag pairs of the next game, or at
- * the end of the text. A move is matched to a legal move by its parts rather than its exact text,
- * so "0-0" castles, a promotion may leave out "=", an origin may be given that is not needed, and
- * a move may be written from square to square, as "e2e4" or "Ng1-f3".
+ * their tag pairs and their moves, side lines, comments and glyphs as written, and {@link #replay}
+ * finds the legal move each move of one of those games names. A comment is on the move before it,
+ * or on the game if it comes before the first move, except that a comment that begins a side line
+ * comes before that line's first move. White space in a comment is reduced to single spaces. The
+ * marks "!", "?", "!!", "??", "!?" and "?!" are read as the glyphs they stand for. Move numbers,
+ * other marks, check and mate signs, comments before a tag pair, and closing brackets and braces
+ * that close nothing are skipped. A game ends at its result, at the tag pairs of the next game, or
+ * at the end of the text. A move is matched to a legal move by its parts rather than its exact
+ * text, so "0-0" castles, a promotion may leave out "=", an origin may be given that is not
+ * needed, and a move may be written from square to square, as "e2e4" or "Ng1-f3".
  *
  * @author Aaron Ho
  */
@@ -46,6 +49,15 @@ final class PgnReader {
   /** The token that ends a side line. */
   private static final String CLOSING_BRACKET = ")";
 
+  /** The character that begins the token of a comment, before the comment's text. */
+  private static final String COMMENT = "{";
+
+  /** The character that begins the token of a glyph, before the glyph's code. */
+  private static final String GLYPH = "$";
+
+  /** The highest code of a glyph. */
+  private static final int HIGHEST_GLYPH = 255;
+
   /** The byte order mark, which some programs put at the start of a text. */
   private static final int BYTE_ORDER_MARK = 0xFEFF;
 
@@ -58,7 +70,8 @@ final class PgnReader {
    * @param tags The tags, by name, in the order written. A game with no Result tag whose moves end
    *             with a result has that result as its Result tag.
    * @param moves The moves as written, in order, without move numbers, with "(" before the first
-   *              move of each side line and ")" after its last.
+   *              move of each side line and ")" after its last, and with each comment after "{" and
+   *              each glyph's code after "$" where they stand among the moves.
    * @param mainLineLength The number of moves in the main line.
    */
   record GameText(SequencedMap<String, String> tags, List<String> moves, int mainLineLength) {
@@ -102,8 +115,11 @@ final class PgnReader {
    *             has been.
    * @param begun Whether a move has been played in the line.
    * @param cut Whether the rest of the line is left out.
+   * @param commentsBefore The comments read before the first move of a side line, until that move
+   *                       is played.
    */
-  private record Line(MoveTree.Node last, boolean begun, boolean cut) {
+  private record Line(MoveTree.Node last, boolean begun, boolean cut,
+          List<String> commentsBefore) {
 
     /**
      * Returns a side line, with no moves played, that replaces the last move played in this one.
@@ -111,7 +127,8 @@ final class PgnReader {
      * @return The side line, which is left out if the rest of this line is.
      */
     Line sideLine() {
-      return new Line(this.begun ? this.last.getParent() : this.last, false, this.cut);
+      return new Line(this.begun ? this.last.getParent() : this.last, false, this.cut,
+              new ArrayList<>());
     }
   }
 
@@ -187,9 +204,10 @@ final class PgnReader {
         }
         take();
         readTag(tags);
-      } else if (c == '{') {
-        skipPast('}');
-      } else if (c == ';' || c == '%') {
+        moves.clear();
+      } else if (c == '{' || c == ';') {
+        readComment(moves);
+      } else if (c == '%') {
         skipPast('\n');
       } else if (c == '(') {
         take();
@@ -203,10 +221,7 @@ final class PgnReader {
           depth--;
         }
       } else if (c == '$') {
-        take();
-        while (Character.isDigit(peek())) {
-          take();
-        }
+        readGlyph(moves);
       } else {
         final String token = readToken();
         inMoves = true;
@@ -218,7 +233,7 @@ final class PgnReader {
           break;
         }
         moves.add(token);
-        mainLineLength += depth == 0 ? 1 : 0;
+        mainLineLength += depth == 0 && !MoveTree.GLYPH_SYMBOLS.contains(token) ? 1 : 0;
       }
     }
     if (tags.isEmpty() && mainLineLength == 0) {
@@ -234,7 +249,8 @@ final class PgnReader {
    * Finds the start of a game and the legal move each of its moves names. The game starts from
    * the position its FEN tag gives, or the standard position if it has none. A side line is cut
    * short before a move that cannot be read, is not legal or could be more than one legal move,
-   * and before a move that would follow the last move of the main line.
+   * and before a move that would follow the last move of the main line. The comments of a side line
+   * with no moves are put on the move it would replace.
    *
    * @param text The game as written.
    * @return The game.
@@ -258,24 +274,42 @@ final class PgnReader {
     final Board position = start.copy();
     final List<String> problems = new ArrayList<>();
     final Deque<Line> outerLines = new ArrayDeque<>();
-    Line line = new Line(tree.getStart(), false, false);
+    Line line = new Line(tree.getStart(), false, false, List.of());
     for (final String token : text.moves()) {
       if (token.equals(OPENING_BRACKET)) {
         outerLines.push(line);
         line = line.sideLine();
       } else if (token.equals(CLOSING_BRACKET)) {
+        final Line ended = line;
         line = outerLines.pop();
-      } else if (!line.cut()) {
+        ended.commentsBefore().forEach(line.last()::addComment);
+      } else if (line.cut()) {
+        continue;
+      } else if (token.startsWith(COMMENT)) {
+        final String comment = token.substring(COMMENT.length());
+        if (line.begun() || outerLines.isEmpty()) {
+          line.last().addComment(comment);
+        } else {
+          line.commentsBefore().add(comment);
+        }
+      } else if (token.startsWith(GLYPH) || MoveTree.GLYPH_SYMBOLS.contains(token)) {
+        if (line.begun()) {
+          addGlyph(line.last(), token);
+        }
+      } else {
         tree.goTo(line.last(), position);
         try {
           tree.play(resolve(position, token), position, outerLines.isEmpty());
-          line = new Line(tree.getPlayed(), true, false);
+          final MoveTree.Node played = tree.getPlayed();
+          line.commentsBefore().forEach(played::addCommentBefore);
+          addGlyph(played, token);
+          line = new Line(played, true, false, List.of());
         } catch (final IllegalArgumentException exception) {
           if (outerLines.isEmpty()) {
             throw exception;
           }
           problems.add(exception.getMessage());
-          line = new Line(line.last(), line.begun(), true);
+          line = new Line(line.last(), line.begun(), true, line.commentsBefore());
         }
       }
     }
@@ -287,6 +321,32 @@ final class PgnReader {
       tree.remove(end.getFirstReply());
     }
     return new Game(tree, text.tags(), problems);
+  }
+
+  /**
+   * Adds the glyph a token gives to a move: the one whose code follows "$", or the one whose
+   * symbol is at the end of a move as written, before or after any check or mate sign, or is the
+   * whole token. Does nothing if there is none.
+   *
+   * @param node The move.
+   * @param token The token.
+   */
+  private static void addGlyph(final MoveTree.Node node, final String token) {
+    if (token.startsWith(GLYPH)) {
+      node.addGlyph(Integer.parseInt(token.substring(GLYPH.length())));
+      return;
+    }
+    final StringBuilder symbol = new StringBuilder();
+    for (int index = token.length() - 1; index >= 0 && "+#!?".indexOf(token.charAt(index)) >= 0;
+            index--) {
+      if ("!?".indexOf(token.charAt(index)) >= 0) {
+        symbol.insert(0, token.charAt(index));
+      }
+    }
+    final int index = MoveTree.GLYPH_SYMBOLS.indexOf(symbol.toString());
+    if (index >= 0) {
+      node.addGlyph(index + 1);
+    }
   }
 
   /**
@@ -397,6 +457,50 @@ final class PgnReader {
     skipPast(']');
     if (!name.isEmpty()) {
       tags.put(name.toString(), value.toString());
+    }
+  }
+
+  /**
+   * Reads a comment, from an opening brace to the closing one or from a semicolon to the end of
+   * the line, and records its text. Braces in a comment that ends with its line are recorded as
+   * brackets. A comment with no text, or with no closing brace before the end of the text, is not
+   * recorded.
+   *
+   * @param moves The tokens of the game read so far, which the comment is added to.
+   * @throws IOException If the text cannot be read.
+   */
+  private void readComment(final List<String> moves) throws IOException {
+    final boolean braced = take() == '{';
+    final int last = braced ? '}' : '\n';
+    final StringBuilder text = new StringBuilder();
+    while (peek() != END && peek() != last) {
+      text.append((char) take());
+    }
+    final boolean ended = take() == last || !braced;
+    String comment = text.toString().strip().replaceAll("\\s+", " ");
+    if (!braced) {
+      comment = comment.replace('{', '(').replace('}', ')');
+    }
+    if (ended && !comment.isEmpty()) {
+      moves.add(COMMENT + comment);
+    }
+  }
+
+  /**
+   * Reads a glyph, a dollar sign and its code, and records its code. A glyph with no code or one
+   * above {@value #HIGHEST_GLYPH} is not recorded.
+   *
+   * @param moves The tokens of the game read so far, which the glyph is added to.
+   * @throws IOException If the text cannot be read.
+   */
+  private void readGlyph(final List<String> moves) throws IOException {
+    take();
+    int code = -1;
+    while (peek() >= '0' && peek() <= '9') {
+      code = Math.min(HIGHEST_GLYPH + 1, Math.max(code, 0) * 10 + take() - '0');
+    }
+    if (code >= 0 && code <= HIGHEST_GLYPH) {
+      moves.add(GLYPH + code);
     }
   }
 
