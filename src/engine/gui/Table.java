@@ -265,7 +265,7 @@ public final class Table {
 
   /**
    * Whether the position changed while a search was running, so the game must be looked at again
-   * once that search finishes.
+   * once that search finishes, unless it has been since.
    */
   private boolean restartEngineAfterSearch;
 
@@ -567,15 +567,20 @@ public final class Table {
    * that a human now plays is stopped and its move discarded. A change of who plays a side turns
    * the board as {@link #turnBoardToHuman} describes. A change of time control or of the clock's
    * starting time or increment starts new clocks, each with the full starting time, from the
-   * current position.
+   * current position. Cancelling it moves the game on, unless the game has ended and its end has
+   * been reported.
    */
   private void changeSetup() {
     final boolean whiteWasComputer = this.setup.isAIPlayer(this.board.whitePlayer());
     final boolean blackWasComputer = this.setup.isAIPlayer(this.board.blackPlayer());
-    if (promptSetup("Setup Game")) {
-      this.loadedGameOver = false;
-      this.loss = null;
+    if (!promptSetup("Setup Game")) {
+      if (endOfGameMessage(this.board.currentPlayer()) == null || isOutOfTime() && !isLost()) {
+        afterPositionChange();
+      }
+      return;
     }
+    this.loadedGameOver = false;
+    this.loss = null;
     if (this.setup.isAIPlayer(this.board.whitePlayer()) != whiteWasComputer ||
             this.setup.isAIPlayer(this.board.blackPlayer()) != blackWasComputer) {
       turnBoardToHuman();
@@ -1164,6 +1169,7 @@ public final class Table {
       this.restartEngineAfterSearch = true;
       return;
     }
+    this.restartEngineAfterSearch = false;
     if (this.analysing) {
       if (ending != null) {
         this.enginePanel.clear();
@@ -1271,10 +1277,12 @@ public final class Table {
     return null;
   }
 
-  /** Looks at the game again if the position changed while the search that just ended ran. */
+  /**
+   * Looks at the game again if the position changed while the search that just ended ran and it has
+   * not been looked at since that search ended.
+   */
   private void restartEngineIfRequested() {
     if (this.restartEngineAfterSearch) {
-      this.restartEngineAfterSearch = false;
       afterPositionChange();
     }
   }
