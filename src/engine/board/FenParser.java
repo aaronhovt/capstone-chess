@@ -106,8 +106,8 @@ public class FenParser {
    *
    * @param fen The Forsyth-Edwards Notation string to parse.
    * @return The board described by the given notation string.
-   * @throws IllegalArgumentException If the notation string is malformed or the side not to move is
-   *     in check.
+   * @throws IllegalArgumentException If the notation string is malformed, a side does not have
+   *     exactly one king, or the side not to move is in check.
    */
   public static Board parse(final String fen) {
     final String[] fields = fen.trim().split("\\s+");
@@ -150,7 +150,7 @@ public class FenParser {
    * @param placedPawns A map recording every placed pawn by coordinate for later en passant
    *     resolution.
    * @throws IllegalArgumentException If a rank is missing, overfull, or contains an unrecognised
-   *     symbol.
+   *     symbol, or a side does not have exactly one king.
    */
   private static void parsePiecePlacement(final String placement,
                                           final String castlingRights,
@@ -187,6 +187,31 @@ public class FenParser {
       if (symbols[coordinate] != 0) {
         placePiece(symbols[coordinate], coordinate, castlingRooks, squares, placedPawns);
       }
+    }
+    requireOneKing(symbols, Alliance.WHITE, placement);
+    requireOneKing(symbols, Alliance.BLACK, placement);
+  }
+
+  /**
+   * Checks that a side has exactly one king.
+   *
+   * @param symbols The placement symbol on each square, zero for an empty square.
+   * @param alliance The side to check.
+   * @param placement The piece placement field of the notation string, used in the error message.
+   * @throws IllegalArgumentException If the side has no king or more than one.
+   */
+  private static void requireOneKing(final char[] symbols, final Alliance alliance,
+                                     final String placement) {
+    final char king = alliance.isWhite() ? 'K' : 'k';
+    int kings = 0;
+    for (final char symbol : symbols) {
+      if (symbol == king) {
+        kings++;
+      }
+    }
+    if (kings != 1) {
+      throw new IllegalArgumentException("A FEN string requires one king for each side, found " +
+              kings + " for " + alliance + ": " + placement);
     }
   }
 
