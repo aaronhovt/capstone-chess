@@ -27,19 +27,27 @@ import java.util.regex.Pattern;
  * close nothing, and results with no tag pair or move of their game before them are skipped. A game
  * ends at its result, at the tag pairs of the next game, or at the end of the text. A move is
  * matched to a legal move by its parts rather than its exact text, so "0-0" castles, a promotion
- * may leave out "=", an origin may be given that is not needed, and a move may be written from
- * square to square, as "e2e4" or "Ng1-f3".
+ * may leave out "=", an origin may be given that is not needed, "e.p." may follow a move, joined to
+ * it or not, and a move may be written from square to square, with or without its piece, as "e2e4",
+ * "g1f3" or "Ng1-f3". So may castling, by the squares the king moves between, if they are at least
+ * two files apart.
  *
  * @author Aaron Ho
  */
 final class PgnReader {
 
   /**
-   * A move other than castling, by its parts: piece, origin file, origin rank, destination and
-   * promotion piece.
+   * A move other than "O-O" and "O-O-O", by its parts: piece, origin file, origin rank, destination
+   * and promotion piece.
    */
   private static final Pattern MOVE =
           Pattern.compile("([KQRBN])?([a-h])?([1-8])?[x:-]?([a-h][1-8])=?([QRBNqrbn])?");
+
+  /**
+   * What is dropped from the start of a token: a move number with its periods, a move number that
+   * is the whole token, a run of periods, or "e.p." with any check or mate sign after it.
+   */
+  private static final Pattern DROPPED = Pattern.compile("^(\\d*\\.+|\\d+$|e\\.p\\.[+#]*)");
 
   /** The tokens that end a game's move text. */
   private static final List<String> RESULTS = List.of("1-0", "0-1", "1/2-1/2", "*");
@@ -385,7 +393,7 @@ final class PgnReader {
       }
       final boolean named = castles ?
               move.isCastlingMove() && move.toNotation(position).equals(castling) :
-              !move.isCastlingMove() && hasParts(move, parts);
+              hasParts(move, parts);
       if (named) {
         found = move;
         matches++;
@@ -401,19 +409,27 @@ final class PgnReader {
   }
 
   /**
-   * Returns whether a move has the parts a matched move pattern gives: the piece, pawn if none is
-   * given, the origin file and rank where given, the destination, and the promotion piece, which
-   * must be given for a promotion and only for one.
+   * Returns whether a move has the parts a matched move pattern gives: the piece, which is a pawn
+   * if neither a piece nor a whole origin square is given, the origin file and rank where given,
+   * the destination, and the promotion piece, which must be given for a promotion and only for one.
+   * A castling move has them only if the whole origin square is given and the king moves at least
+   * two files.
    *
    * @param move The move.
    * @param parts The pattern matched against the move as written.
    * @return {@code true} if the move has every part given.
    */
   private static boolean hasParts(final Move move, final Matcher parts) {
+    final boolean wholeOrigin = parts.group(2) != null && parts.group(3) != null;
+    if (move.isCastlingMove() && (!wholeOrigin ||
+            Math.abs(move.getDestinationCoordinate() - move.getCurrentCoordinate()) < 2)) {
+      return false;
+    }
     final String piece = parts.group(1) == null ? "P" : parts.group(1);
     final String origin = BoardUtils.squareName(move.getCurrentCoordinate());
     final String promotion = parts.group(5);
-    return move.getMovedPiece().getPieceType().toString().equals(piece) &&
+    return (parts.group(1) == null && wholeOrigin ||
+                    move.getMovedPiece().getPieceType().toString().equals(piece)) &&
             (parts.group(2) == null || parts.group(2).charAt(0) == origin.charAt(0)) &&
             (parts.group(3) == null || parts.group(3).charAt(0) == origin.charAt(1)) &&
             BoardUtils.squareName(move.getDestinationCoordinate()).equals(parts.group(4)) &&
@@ -514,10 +530,10 @@ final class PgnReader {
 
   /**
    * Reads a move, move number or result: the characters up to the next white space or the next
-   * character that starts a comment, a side line, an annotation glyph or a tag. A leading move
-   * number, with its periods, or a lone run of periods, is dropped.
+   * character that starts a comment, a side line, an annotation glyph or a tag. What
+   * {@link #DROPPED} describes is dropped from its start.
    *
-   * @return The token without its move number, empty if it was only a move number.
+   * @return The rest of the token, empty if all of it was dropped.
    * @throws IOException If the text cannot be read.
    */
   private String readToken() throws IOException {
@@ -526,7 +542,7 @@ final class PgnReader {
       token.append((char) take());
     }
     final String text = token.toString();
-    return RESULTS.contains(text) ? text : text.replaceFirst("^\\d*\\.+", "");
+    return RESULTS.contains(text) ? text : DROPPED.matcher(text).replaceFirst("");
   }
 
   /**
