@@ -23,11 +23,12 @@ import java.util.regex.Pattern;
  * or on the game if it comes before the first move, except that a comment that begins a side line
  * comes before that line's first move. White space in a comment is reduced to single spaces. The
  * marks "!", "?", "!!", "??", "!?" and "?!" are read as the glyphs they stand for. Move numbers,
- * other marks, check and mate signs, comments before a tag pair, and closing brackets and braces
- * that close nothing are skipped. A game ends at its result, at the tag pairs of the next game, or
- * at the end of the text. A move is matched to a legal move by its parts rather than its exact
- * text, so "0-0" castles, a promotion may leave out "=", an origin may be given that is not
- * needed, and a move may be written from square to square, as "e2e4" or "Ng1-f3".
+ * other marks, check and mate signs, comments before a tag pair, closing brackets and braces that
+ * close nothing, and results with no tag pair or move of their game before them are skipped. A game
+ * ends at its result, at the tag pairs of the next game, or at the end of the text. A move is
+ * matched to a legal move by its parts rather than its exact text, so "0-0" castles, a promotion
+ * may leave out "=", an origin may be given that is not needed, and a move may be written from
+ * square to square, as "e2e4" or "Ng1-f3".
  *
  * @author Aaron Ho
  */
@@ -192,6 +193,7 @@ final class PgnReader {
     boolean inMoves = false;
     int depth = 0;
     while (true) {
+      final boolean empty = tags.isEmpty() && mainLineLength == 0;
       final int c = peek();
       if (c == END) {
         break;
@@ -199,12 +201,14 @@ final class PgnReader {
       if (Character.isWhitespace(c) || c == '}' || c == ']') {
         take();
       } else if (c == '[') {
-        if (inMoves) {
+        if (inMoves && !empty) {
           break;
         }
         take();
         readTag(tags);
         moves.clear();
+        inMoves = false;
+        depth = 0;
       } else if (c == '{' || c == ';') {
         readComment(moves);
       } else if (c == '%') {
@@ -229,6 +233,10 @@ final class PgnReader {
           continue;
         }
         if (RESULTS.contains(token)) {
+          if (empty) {
+            moves.clear();
+            continue;
+          }
           result = token;
           break;
         }
