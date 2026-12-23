@@ -65,6 +65,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
@@ -77,12 +78,13 @@ import java.util.concurrent.ThreadLocalRandom;
  * while it has any, the engine panel, and the Options and View menus. A human plays a side by
  * clicking squares, and the computer plays the sides the dialog of New Game and Setup Game gives
  * it, searching on a background thread at the strength and under the time control that dialog sets.
- * The window opens on a game with a human as White and the computer as Black. Under a game clock
- * both sides' clocks are shown above the move list, and a side whose clock runs out loses. Options,
- * Move now, or the space bar while the computer is searching, makes it play from what it has found
- * so far. In
- * analysis mode the human moves for both sides, the clocks stop, and the engine searches the
- * position without limit, showing the lines the View menu asks for and an arrow for the best move.
+ * The window opens on a new game with the choices last made in that dialog, or at first with a
+ * human as White and the computer as Black, and with the View menu as it was left. Under a game
+ * clock both sides' clocks are shown above the move list, and a side whose clock runs out loses.
+ * Options, Move now, or the space bar while the computer is searching, makes it play from what it
+ * has found so far. In analysis mode the human moves for both sides, the clocks stop, and the
+ * engine searches the position without limit, showing the lines the View menu asks for and an
+ * arrow for the best move.
  * The left and right arrow keys, Home and End, or a click on a move in the move list or on the
  * graph, go to an earlier or later position of the game. During a game that only changes the
  * position shown, while the game goes on; in analysis mode it changes the position analysed, and
@@ -108,6 +110,18 @@ public final class Table {
 
   /** The number of lines analysis shows until another is chosen. */
   private static final int DEFAULT_ANALYSIS_LINES = 3;
+
+  /** The settings key of whether the evaluation is shown. */
+  private static final String EVALUATION_KEY = "show-evaluation";
+
+  /** The settings key of whether the best move arrow is shown. */
+  private static final String BEST_MOVE_KEY = "show-best-move";
+
+  /** The settings key of the number of lines analysis shows. */
+  private static final String ANALYSIS_LINES_KEY = "analysis-lines";
+
+  /** The settings key of the folder a game was last saved to or loaded from. */
+  private static final String PGN_FOLDER_KEY = "pgn-folder";
 
   /** The milliseconds of its remaining clock the computer never plans to spend on a move. */
   private static final long MOVE_OVERHEAD_MILLIS = 50;
@@ -141,6 +155,9 @@ public final class Table {
 
   /** The most milliseconds a game review first searches each position for. */
   private static final long REVIEW_MILLIS = 3000;
+
+  /** The choices kept from one run to the next. */
+  private final Settings settings = new Settings();
 
   /** The view of the board. */
   private final BoardView boardView;
@@ -221,7 +238,7 @@ public final class Table {
   private boolean reviewing;
 
   /** The number of lines analysis shows. */
-  private int analysisLines = DEFAULT_ANALYSIS_LINES;
+  private int analysisLines = keptAnalysisLines();
 
   /** The search running now, or {@code null}. */
   private EngineSearch activeSearch;
@@ -245,7 +262,10 @@ public final class Table {
    */
   private AlphaBeta limitedEngine;
 
-  /** Builds and shows the window, starting from the standard position. */
+  /**
+   * Builds and shows the window, starting from the standard position with the choices the settings
+   * hold.
+   */
   private Table() {
     final JFrame frame = new JFrame("Capstone Chess");
     frame.setJMenuBar(createMenuBar());
@@ -278,8 +298,11 @@ public final class Table {
         }
       }
     });
-    this.setup = new GameSetup(frame, true);
-    this.clockPanel.setVisible(false);
+    this.setup = new GameSetup(frame, true, this.settings);
+    newClock();
+    turnBoardToHuman();
+    showEvaluation(this.settings.getBoolean(EVALUATION_KEY, true));
+    this.boardView.setBestMoveShown(this.settings.getBoolean(BEST_MOVE_KEY, true));
     final JPanel sidePanel = new JPanel(new BorderLayout());
     sidePanel.add(this.clockPanel, BorderLayout.NORTH);
     sidePanel.add(this.historyPanel, BorderLayout.CENTER);
@@ -335,26 +358,32 @@ public final class Table {
     }));
     final JMenu view = new JMenu("View");
     view.setMnemonic(KeyEvent.VK_V);
-    final JCheckBoxMenuItem showEvaluation = new JCheckBoxMenuItem("Show evaluation", true);
+    final JCheckBoxMenuItem showEvaluation = new JCheckBoxMenuItem("Show evaluation",
+            this.settings.getBoolean(EVALUATION_KEY, true));
     showEvaluation.setMnemonic(KeyEvent.VK_E);
     showEvaluation.addActionListener(event -> {
-      this.boardView.setEvaluationShown(showEvaluation.isSelected());
-      this.enginePanel.setEvaluationShown(showEvaluation.isSelected());
-      this.evaluationGraph.setEvaluationShown(showEvaluation.isSelected());
+      showEvaluation(showEvaluation.isSelected());
+      this.settings.put(EVALUATION_KEY, showEvaluation.isSelected());
     });
     view.add(showEvaluation);
-    final JCheckBoxMenuItem showBestMove = new JCheckBoxMenuItem("Show best move arrow", true);
+    final JCheckBoxMenuItem showBestMove = new JCheckBoxMenuItem("Show best move arrow",
+            this.settings.getBoolean(BEST_MOVE_KEY, true));
     showBestMove.setMnemonic(KeyEvent.VK_B);
-    showBestMove.addActionListener(
-        event -> this.boardView.setBestMoveShown(showBestMove.isSelected()));
+    showBestMove.addActionListener(event -> {
+      this.boardView.setBestMoveShown(showBestMove.isSelected());
+      this.settings.put(BEST_MOVE_KEY, showBestMove.isSelected());
+    });
     view.add(showBestMove);
     final JMenu lines = new JMenu("Analysis lines");
     lines.setMnemonic(KeyEvent.VK_L);
     final ButtonGroup lineChoices = new ButtonGroup();
     for (final int count : ANALYSIS_LINE_CHOICES) {
       final JRadioButtonMenuItem choice = new JRadioButtonMenuItem(Integer.toString(count),
-              count == DEFAULT_ANALYSIS_LINES);
-      choice.addActionListener(event -> setAnalysisLines(count));
+              count == this.analysisLines);
+      choice.addActionListener(event -> {
+        setAnalysisLines(count);
+        this.settings.put(ANALYSIS_LINES_KEY, count);
+      });
       lineChoices.add(choice);
       lines.add(choice);
     }
@@ -363,6 +392,31 @@ public final class Table {
     menuBar.add(options);
     menuBar.add(view);
     return menuBar;
+  }
+
+  /**
+   * Shows or hides the evaluation bar, the scores on the engine panel and the graph of the game's
+   * scores.
+   *
+   * @param shown Whether they are shown.
+   */
+  private void showEvaluation(final boolean shown) {
+    this.boardView.setEvaluationShown(shown);
+    this.enginePanel.setEvaluationShown(shown);
+    this.evaluationGraph.setEvaluationShown(shown);
+  }
+
+  /**
+   * Returns the number of analysis lines the settings hold, or {@link #DEFAULT_ANALYSIS_LINES} if
+   * they hold none the View menu offers.
+   *
+   * @return The number of lines.
+   */
+  private int keptAnalysisLines() {
+    final int kept = this.settings.getInt(ANALYSIS_LINES_KEY, DEFAULT_ANALYSIS_LINES, 1,
+            Integer.MAX_VALUE);
+    return Arrays.stream(ANALYSIS_LINE_CHOICES).anyMatch(count -> count == kept) ? kept :
+            DEFAULT_ANALYSIS_LINES;
   }
 
   /**
@@ -1239,6 +1293,7 @@ public final class Table {
       return;
     }
     File file = chooser.getSelectedFile();
+    this.settings.put(PGN_FOLDER_KEY, file.getAbsoluteFile().getParent());
     if (!file.getName().contains(".")) {
       file = new File(file.getParentFile(), file.getName() + ".pgn");
     }
@@ -1267,6 +1322,7 @@ public final class Table {
       return;
     }
     final File file = chooser.getSelectedFile();
+    this.settings.put(PGN_FOLDER_KEY, file.getAbsoluteFile().getParent());
     final PgnReader.Listing listing;
     try {
       listing = listGames(file.toPath());
@@ -1416,13 +1472,13 @@ public final class Table {
 
   /**
    * Returns the file dialog of Save PGN and Load PGN, creating it on first use, showing PGN
-   * files.
+   * files in the folder a game was last saved to or loaded from, in this run or an earlier one.
    *
    * @return The file dialog.
    */
   private JFileChooser pgnChooser() {
     if (this.pgnChooser == null) {
-      this.pgnChooser = new JFileChooser();
+      this.pgnChooser = new JFileChooser(this.settings.getText(PGN_FOLDER_KEY, null));
       this.pgnChooser.setFileFilter(new FileNameExtensionFilter("PGN files (*.pgn)", "pgn"));
     }
     return this.pgnChooser;

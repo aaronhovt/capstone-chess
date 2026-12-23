@@ -22,7 +22,8 @@ import java.text.ParseException;
  * The dialog of New Game and Setup Game, which chooses whether a human or the computer plays each
  * side, how strongly the computer plays and the time control: a fixed number of seconds for each of
  * the computer's moves, a fixed depth for each, or a game clock for both sides. The choices take
- * effect when the dialog is confirmed with OK; cancelling or closing it keeps the previous ones.
+ * effect, and are kept for the next run, when the dialog is confirmed with OK; cancelling or
+ * closing it keeps the previous ones.
  *
  * @author dareTo81
  * @author Aaron Ho
@@ -56,6 +57,30 @@ final class GameSetup extends JDialog {
 
   /** The most seconds of increment that may be chosen. */
   private static final double MAXIMUM_INCREMENT_SECONDS = 600.0;
+
+  /** The settings key of whether the computer plays White. */
+  private static final String WHITE_KEY = "white-is-computer";
+
+  /** The settings key of whether the computer plays Black. */
+  private static final String BLACK_KEY = "black-is-computer";
+
+  /** The settings key of the strength the computer plays at. */
+  private static final String LEVEL_KEY = "computer-strength";
+
+  /** The settings key of the time control. */
+  private static final String TIME_CONTROL_KEY = "time-control";
+
+  /** The settings key of the seconds per move. */
+  private static final String MOVE_SECONDS_KEY = "move-seconds";
+
+  /** The settings key of the search depth. */
+  private static final String DEPTH_KEY = "search-depth";
+
+  /** The settings key of the minutes on each clock. */
+  private static final String CLOCK_MINUTES_KEY = "clock-minutes";
+
+  /** The settings key of the seconds added to a clock after each move. */
+  private static final String INCREMENT_KEY = "increment-seconds";
 
   /** The entries of each side's player choice, the human first. */
   private static final String[] PLAYER_CHOICES = { "Human", "Computer" };
@@ -94,42 +119,49 @@ final class GameSetup extends JDialog {
   private final JSpinner incrementChoice = new JSpinner(new SpinnerNumberModel(
           DEFAULT_INCREMENT_SECONDS, 0.0, MAXIMUM_INCREMENT_SECONDS, 1.0));
 
+  /** The settings the choices are kept in. */
+  private final Settings settings;
+
   /** Whether the computer plays White. */
   private boolean whiteIsComputer;
 
   /** Whether the computer plays Black. */
-  private boolean blackIsComputer = true;
+  private boolean blackIsComputer;
 
   /** The strength the computer plays at. */
-  private SkillLevel skillLevel = DEFAULT_SKILL_LEVEL;
+  private SkillLevel skillLevel;
 
   /** The time control. */
-  private TimeControl timeControl = TimeControl.MOVE_TIME;
+  private TimeControl timeControl;
 
   /** The seconds the computer searches each move for under {@link TimeControl#MOVE_TIME}. */
-  private double moveSeconds = DEFAULT_MOVE_SECONDS;
+  private double moveSeconds;
 
   /** The depth the computer searches to under {@link TimeControl#DEPTH}. */
-  private int searchDepth = DEFAULT_SEARCH_DEPTH;
+  private int searchDepth;
 
   /** The minutes on each clock at the start of a game under {@link TimeControl#CLOCK}. */
-  private double clockMinutes = DEFAULT_CLOCK_MINUTES;
+  private double clockMinutes;
 
   /** The seconds added to a clock after each move under {@link TimeControl#CLOCK}. */
-  private double incrementSeconds = DEFAULT_INCREMENT_SECONDS;
+  private double incrementSeconds;
 
   /** Whether the dialog was confirmed with OK since it was last shown. */
   private boolean confirmed;
 
   /**
-   * Creates the dialog, hidden, with a human playing White and the computer playing Black at
-   * {@link #DEFAULT_SKILL_LEVEL}, searching for at most {@link #DEFAULT_MOVE_SECONDS} per move.
+   * Creates the dialog, hidden, with the choices the settings hold in effect. Where they hold none,
+   * a human plays White and the computer plays Black at {@link #DEFAULT_SKILL_LEVEL}, searching for
+   * at most {@link #DEFAULT_MOVE_SECONDS} per move.
    *
    * @param owner The frame the dialog belongs to.
    * @param modal Whether the dialog blocks input to the other windows while it is shown.
+   * @param settings The settings to read the choices from and keep them in.
    */
-  GameSetup(final JFrame owner, final boolean modal) {
+  GameSetup(final JFrame owner, final boolean modal, final Settings settings) {
     super(owner, modal);
+    this.settings = settings;
+    readSettings();
 
     final JPanel choices = new JPanel(new GridLayout(0, 2, 8, 4));
     choices.add(new JLabel("White"));
@@ -172,6 +204,34 @@ final class GameSetup extends JDialog {
     setLocationRelativeTo(owner);
   }
 
+  /** Puts the choices the settings hold into effect, and the default of each they do not. */
+  private void readSettings() {
+    this.whiteIsComputer = this.settings.getBoolean(WHITE_KEY, false);
+    this.blackIsComputer = this.settings.getBoolean(BLACK_KEY, true);
+    this.skillLevel = this.settings.getConstant(LEVEL_KEY, DEFAULT_SKILL_LEVEL);
+    this.timeControl = this.settings.getConstant(TIME_CONTROL_KEY, TimeControl.MOVE_TIME);
+    this.moveSeconds = this.settings.getDouble(MOVE_SECONDS_KEY, DEFAULT_MOVE_SECONDS,
+            MINIMUM_MOVE_SECONDS, MAXIMUM_MOVE_SECONDS);
+    this.searchDepth = this.settings.getInt(DEPTH_KEY, DEFAULT_SEARCH_DEPTH, 0,
+            Integer.MAX_VALUE);
+    this.clockMinutes = this.settings.getDouble(CLOCK_MINUTES_KEY, DEFAULT_CLOCK_MINUTES,
+            MINIMUM_CLOCK_MINUTES, MAXIMUM_CLOCK_MINUTES);
+    this.incrementSeconds = this.settings.getDouble(INCREMENT_KEY, DEFAULT_INCREMENT_SECONDS, 0.0,
+            MAXIMUM_INCREMENT_SECONDS);
+  }
+
+  /** Keeps the choices in effect in the settings. */
+  private void keepSettings() {
+    this.settings.put(WHITE_KEY, this.whiteIsComputer);
+    this.settings.put(BLACK_KEY, this.blackIsComputer);
+    this.settings.put(LEVEL_KEY, this.skillLevel);
+    this.settings.put(TIME_CONTROL_KEY, this.timeControl);
+    this.settings.put(MOVE_SECONDS_KEY, this.moveSeconds);
+    this.settings.put(DEPTH_KEY, this.searchDepth);
+    this.settings.put(CLOCK_MINUTES_KEY, this.clockMinutes);
+    this.settings.put(INCREMENT_KEY, this.incrementSeconds);
+  }
+
   /**
    * Shows the dialog with the choices now in effect, and returns once it is closed.
    *
@@ -204,8 +264,9 @@ final class GameSetup extends JDialog {
   }
 
   /**
-   * Puts the choices shown in the dialog into effect and hides it. A value typed into a spinner
-   * that is not a number, or is out of its range, leaves the spinner's last valid value in effect.
+   * Puts the choices shown in the dialog into effect, keeps them in the settings and hides it. A
+   * value typed into a spinner that is not a number, or is out of its range, leaves the spinner's
+   * last valid value in effect.
    */
   private void confirm() {
     commitTypedValue(this.secondsChoice);
@@ -221,6 +282,7 @@ final class GameSetup extends JDialog {
     this.clockMinutes = ((Number) this.minutesChoice.getValue()).doubleValue();
     this.incrementSeconds = ((Number) this.incrementChoice.getValue()).doubleValue();
     this.confirmed = true;
+    keepSettings();
     setVisible(false);
   }
 
