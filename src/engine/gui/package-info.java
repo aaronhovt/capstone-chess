@@ -8,8 +8,8 @@
  * and an engine panel with the computer's latest finished iteration, together in the middle of the
  * window. Its Options menu starts a new game, takes back a move, makes the computer play its best
  * move so far, resigns, loads a position in Forsyth-Edwards Notation, chooses who plays each side
- * and the time control, turns analysis mode on and off, reviews the game, and flips the board. Its
- * View menu shows or hides the evaluation and the best move arrow and chooses how many lines
+ * and the time control, reviews the game, and flips the board. Its View menu turns analysis mode on
+ * and off, shows or hides the evaluation and the best move arrow and chooses how many lines
  * analysis shows, and its Help menu tells about the program. In analysis mode the human moves for
  * both sides, a different move played earlier in the game begins a side line, and the engine
  * searches each position until it changes. The choices of a game's setup and of the View menu, and

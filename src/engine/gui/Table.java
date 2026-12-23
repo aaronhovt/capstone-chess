@@ -359,9 +359,9 @@ public final class Table {
   }
 
   /**
-   * Gives the windows created from now on the look of Windows and the font Windows shows its
-   * messages in. On another system, or if that look cannot be used, which is reported on
-   * {@link System#out}, they keep Java's own look.
+   * Gives the windows created from now on the look of Windows, with the menus {@link MenuLook}
+   * describes and the font Windows shows its messages in. On another system, or if that look cannot
+   * be used, which is reported on {@link System#out}, they keep Java's own look.
    */
   private static void useWindowsLook() {
     if (!System.getProperty("os.name").startsWith("Windows")) {
@@ -373,6 +373,7 @@ public final class Table {
       System.out.println("Could not use the look of Windows: " + exception.getMessage());
       return;
     }
+    MenuLook.closeUp();
     if (Toolkit.getDefaultToolkit().getDesktopProperty("win.messagebox.font")
             instanceof final Font font) {
       final FontUIResource messageFont = new FontUIResource(font);
@@ -399,19 +400,18 @@ public final class Table {
     options.add(this.moveNowItem);
     this.resignItem.setEnabled(false);
     options.add(this.resignItem);
+    options.add(MenuLook.divider());
     options.add(menuItem("Load FEN", KeyEvent.VK_F, this::loadPosition));
     options.add(menuItem("Copy FEN", KeyEvent.VK_C, this::copyPosition));
+    options.add(MenuLook.divider());
     options.add(menuItem("Save PGN...", KeyEvent.VK_V, this::saveGame));
     options.add(menuItem("Load PGN...", KeyEvent.VK_L, this::loadGame));
     final JMenuItem pasteItem = menuItem("Paste PGN", KeyEvent.VK_T, this::pasteGame);
     pasteItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_V,
             Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
     options.add(pasteItem);
+    options.add(MenuLook.divider());
     options.add(menuItem("Setup Game", KeyEvent.VK_S, this::changeSetup));
-    this.analysisModeItem.setMnemonic(KeyEvent.VK_A);
-    this.analysisModeItem.addActionListener(
-            event -> setAnalysing(this.analysisModeItem.isSelected()));
-    options.add(this.analysisModeItem);
     options.add(menuItem("Review game...", KeyEvent.VK_R, this::reviewGame));
     options.add(menuItem("Flip board", KeyEvent.VK_UNDEFINED, () -> {
       this.boardView.flip();
@@ -420,6 +420,25 @@ public final class Table {
     }));
     final JMenu view = new JMenu("View");
     view.setMnemonic(KeyEvent.VK_V);
+    this.analysisModeItem.setMnemonic(KeyEvent.VK_A);
+    this.analysisModeItem.addActionListener(
+            event -> setAnalysing(this.analysisModeItem.isSelected()));
+    view.add(this.analysisModeItem);
+    final JMenu lines = new JMenu("Analysis lines");
+    lines.setMnemonic(KeyEvent.VK_L);
+    final ButtonGroup lineChoices = new ButtonGroup();
+    for (final int count : ANALYSIS_LINE_CHOICES) {
+      final JRadioButtonMenuItem choice = new JRadioButtonMenuItem(Integer.toString(count),
+              count == this.analysisLines);
+      choice.addActionListener(event -> {
+        setAnalysisLines(count);
+        this.settings.put(ANALYSIS_LINES_KEY, count);
+      });
+      lineChoices.add(choice);
+      lines.add(choice);
+    }
+    view.add(lines);
+    view.add(MenuLook.divider());
     final JCheckBoxMenuItem showEvaluation = new JCheckBoxMenuItem("Show evaluation",
             this.settings.getBoolean(EVALUATION_KEY, true));
     showEvaluation.setMnemonic(KeyEvent.VK_E);
@@ -436,20 +455,6 @@ public final class Table {
       this.settings.put(BEST_MOVE_KEY, showBestMove.isSelected());
     });
     view.add(showBestMove);
-    final JMenu lines = new JMenu("Analysis lines");
-    lines.setMnemonic(KeyEvent.VK_L);
-    final ButtonGroup lineChoices = new ButtonGroup();
-    for (final int count : ANALYSIS_LINE_CHOICES) {
-      final JRadioButtonMenuItem choice = new JRadioButtonMenuItem(Integer.toString(count),
-              count == this.analysisLines);
-      choice.addActionListener(event -> {
-        setAnalysisLines(count);
-        this.settings.put(ANALYSIS_LINES_KEY, count);
-      });
-      lineChoices.add(choice);
-      lines.add(choice);
-    }
-    view.add(lines);
     final JMenu help = new JMenu("Help");
     help.setMnemonic(KeyEvent.VK_H);
     help.add(menuItem("About Capstone Chess...", KeyEvent.VK_A,
