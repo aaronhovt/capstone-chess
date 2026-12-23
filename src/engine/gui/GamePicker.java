@@ -18,6 +18,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Window;
@@ -57,6 +58,12 @@ final class GamePicker extends JDialog {
   /** The games. */
   private final List<PgnReader.GameText> games;
 
+  /** The height of a row of the table, in pixels. */
+  private static final int ROW_HEIGHT = 22;
+
+  /** The colour of the lines between the cells of the table. */
+  private static final Color GRID_COLOR = new Color(0xE4E4E4);
+
   /** The table of games. */
   private final JTable table;
 
@@ -86,6 +93,8 @@ final class GamePicker extends JDialog {
     this.table.setRowSorter(this.sorter);
     this.table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
     this.table.setFillsViewportHeight(true);
+    this.table.setGridColor(GRID_COLOR);
+    this.table.setRowHeight(ROW_HEIGHT);
     for (int column = 0; column < COLUMN_WIDTHS.length; column++) {
       this.table.getColumnModel().getColumn(column).setPreferredWidth(COLUMN_WIDTHS[column]);
     }

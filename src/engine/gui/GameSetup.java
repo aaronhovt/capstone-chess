@@ -201,7 +201,6 @@ final class GameSetup extends JDialog {
     setContentPane(content);
     getRootPane().setDefaultButton(confirm);
     pack();
-    setLocationRelativeTo(owner);
   }
 
   /** Puts the choices the settings hold into effect, and the default of each they do not. */
@@ -233,7 +232,7 @@ final class GameSetup extends JDialog {
   }
 
   /**
-   * Shows the dialog with the choices now in effect, and returns once it is closed.
+   * Shows the dialog over its owner with the choices now in effect, and returns once it is closed.
    *
    * @param title The dialog's title.
    * @return {@code true} if it was confirmed with OK, {@code false} if it was cancelled or closed.
@@ -250,6 +249,7 @@ final class GameSetup extends JDialog {
     this.minutesChoice.setValue(this.clockMinutes);
     this.incrementChoice.setValue(this.incrementSeconds);
     enableLimitChoice();
+    setLocationRelativeTo(getOwner());
     setVisible(true);
     return this.confirmed;
   }

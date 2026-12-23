@@ -37,12 +37,16 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
+import javax.swing.UIManager;
+import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.WindowConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.plaf.FontUIResource;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
@@ -263,8 +267,8 @@ public final class Table {
   private AlphaBeta limitedEngine;
 
   /**
-   * Builds and shows the window, starting from the standard position with the choices the settings
-   * hold.
+   * Builds and shows the window, placed as {@link WindowPlacement} describes, starting from the
+   * standard position with the choices the settings hold.
    */
   private Table() {
     final JFrame frame = new JFrame("Capstone Chess");
@@ -310,18 +314,50 @@ public final class Table {
     frame.add(this.boardView, BorderLayout.CENTER);
     frame.add(sidePanel, BorderLayout.EAST);
     frame.add(this.enginePanel, BorderLayout.SOUTH);
-    JDialog.setDefaultLookAndFeelDecorated(true);
+    frame.setIconImages(BoardView.icon());
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-    frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
+    new WindowPlacement(frame, this.settings);
     KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(
             event -> isMoveNowKey(event, frame) || isNavigationKey(event, frame) ||
                     isPasteKey(event, frame));
     frame.setVisible(true);
   }
 
-  /** Opens the game window, on the event dispatch thread. May be called from any thread. */
+  /**
+   * Opens the game window, on the event dispatch thread, with the look of Windows if it runs there.
+   * May be called from any thread.
+   */
   public static void open() {
-    SwingUtilities.invokeLater(() -> new Table().afterPositionChange());
+    SwingUtilities.invokeLater(() -> {
+      useWindowsLook();
+      new Table().afterPositionChange();
+    });
+  }
+
+  /**
+   * Gives the windows created from now on the look of Windows and the font Windows shows its
+   * messages in. On another system, or if that look cannot be used, which is reported on
+   * {@link System#out}, they keep Java's own look.
+   */
+  private static void useWindowsLook() {
+    if (!System.getProperty("os.name").startsWith("Windows")) {
+      return;
+    }
+    try {
+      UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+    } catch (final ReflectiveOperationException | UnsupportedLookAndFeelException exception) {
+      System.out.println("Could not use the look of Windows: " + exception.getMessage());
+      return;
+    }
+    if (Toolkit.getDefaultToolkit().getDesktopProperty("win.messagebox.font")
+            instanceof final Font font) {
+      final FontUIResource messageFont = new FontUIResource(font);
+      for (final Object key : List.copyOf(UIManager.getLookAndFeelDefaults().keySet())) {
+        if (key.toString().endsWith(".font")) {
+          UIManager.put(key, messageFont);
+        }
+      }
+    }
   }
 
   /**
@@ -1250,7 +1286,7 @@ public final class Table {
    * A malformed string is reported and leaves the game as it was.
    */
   private void loadPosition() {
-    final String fen = JOptionPane.showInputDialog(null, "Enter a FEN string:",
+    final String fen = JOptionPane.showInputDialog(this.boardView, "Enter a FEN string:",
             "Load FEN", JOptionPane.PLAIN_MESSAGE);
     if (fen == null || fen.isBlank()) {
       return;
@@ -1259,7 +1295,7 @@ public final class Table {
     try {
       loaded = FenParser.parse(fen);
     } catch (final IllegalArgumentException exception) {
-      JOptionPane.showMessageDialog(null, exception.getMessage(), "Invalid FEN",
+      JOptionPane.showMessageDialog(this.boardView, exception.getMessage(), "Invalid FEN",
               JOptionPane.ERROR_MESSAGE);
       return;
     }

@@ -9,6 +9,7 @@ import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -90,7 +91,9 @@ final class EnginePanel extends JPanel {
     this.moveNow.setFocusable(false);
     this.moveNow.setEnabled(false);
     this.moveNow.addActionListener(event -> moveNowAction.run());
-    add(this.moveNow, BorderLayout.EAST);
+    final JPanel buttonSpace = new JPanel(new GridBagLayout());
+    buttonSpace.add(this.moveNow);
+    add(buttonSpace, BorderLayout.EAST);
     setLineCount(1);
   }
 

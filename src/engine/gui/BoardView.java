@@ -15,16 +15,21 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Point;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -127,6 +132,12 @@ final class BoardView extends JComponent {
 
   /** The height of the coordinate letters as a fraction of the frame width. */
   private static final double COORDINATE_FONT_SHARE = 0.62;
+
+  /** The widths and heights the program's icon is drawn at, in pixels. */
+  private static final int[] ICON_SIZES = { 16, 20, 24, 32, 40, 48, 64, 128, 256 };
+
+  /** The width of the arc of the icon's corners as a fraction of its width. */
+  private static final double ICON_CORNER_SHARE = 0.3;
 
   /**
    * The directory holding the piece images, on the classpath or else relative to the working
@@ -910,6 +921,31 @@ final class BoardView extends JComponent {
    */
   private static String rankName(final int square) {
     return String.valueOf(BoardUtils.NUM_TILES_PER_ROW - BoardUtils.rowOf(square));
+  }
+
+  /**
+   * Returns the program's icon, a white knight on a dark square of the board with rounded corners,
+   * drawn at each of the sizes Windows shows it in.
+   *
+   * @return The icon's images, smallest first.
+   */
+  static List<Image> icon() {
+    final VectorImage knight = pieceImage(Alliance.WHITE, Piece.PieceType.KNIGHT);
+    final List<Image> images = new ArrayList<>();
+    for (final int size : ICON_SIZES) {
+      final BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+      final Graphics2D canvas = image.createGraphics();
+      canvas.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      canvas.setColor(DARK_SQUARE_COLOR);
+      canvas.fill(new RoundRectangle2D.Double(0, 0, size, size, size * ICON_CORNER_SHARE,
+              size * ICON_CORNER_SHARE));
+      if (knight != null) {
+        knight.draw(canvas, 0, 0, size, size);
+      }
+      canvas.dispose();
+      images.add(image);
+    }
+    return images;
   }
 
   /**
