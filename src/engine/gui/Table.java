@@ -251,6 +251,9 @@ public final class Table {
   /** Whether the window is in analysis mode. */
   private boolean analysing;
 
+  /** Whether the dialog of New Game and Setup Game is open, during which the clocks do not run. */
+  private boolean setupOpen;
+
   /** Whether a game review is running, during which no other search is started. */
   private boolean reviewing;
 
@@ -512,10 +515,7 @@ public final class Table {
    * turned as {@link #turnBoardToHuman} describes. Cancelling it lets the game go on.
    */
   private void newGame() {
-    if (this.clock != null) {
-      this.clock.stop();
-    }
-    if (!this.setup.promptUser("New Game")) {
+    if (!promptSetup("New Game")) {
       runClock(endOfGameMessage(this.board.currentPlayer()) == null);
       return;
     }
@@ -526,6 +526,26 @@ public final class Table {
     }
     turnBoardToHuman();
     startFrom(new MoveTree(Board.createStandardBoard()), null);
+  }
+
+  /**
+   * Stops the clocks and shows the setup dialog, as {@link GameSetup#promptUser} describes. A move
+   * the computer plays while it is open does not start them, and they are still stopped when this
+   * returns.
+   *
+   * @param title The dialog's title.
+   * @return {@code true} if the dialog was confirmed.
+   */
+  private boolean promptSetup(final String title) {
+    if (this.clock != null) {
+      this.clock.stop();
+    }
+    this.setupOpen = true;
+    try {
+      return this.setup.promptUser(title);
+    } finally {
+      this.setupOpen = false;
+    }
   }
 
   /**
@@ -550,12 +570,9 @@ public final class Table {
    * current position.
    */
   private void changeSetup() {
-    if (this.clock != null) {
-      this.clock.stop();
-    }
     final boolean whiteWasComputer = this.setup.isAIPlayer(this.board.whitePlayer());
     final boolean blackWasComputer = this.setup.isAIPlayer(this.board.blackPlayer());
-    if (this.setup.promptUser("Setup Game")) {
+    if (promptSetup("Setup Game")) {
       this.loadedGameOver = false;
       this.loss = null;
     }
@@ -824,9 +841,10 @@ public final class Table {
 
   /**
    * Starts the clock of the side to move if the game goes on, or stops both clocks if it has
-   * ended, and runs the clock timer only while a clock runs. In analysis mode, and in a game loaded
-   * with its result decided that has not been played on, the clocks are stopped whether or not the
-   * game goes on, and with no game clock the timer is only stopped.
+   * ended, and runs the clock timer only while a clock runs. In analysis mode, while the dialog of
+   * New Game and Setup Game is open, and in a game loaded with its result decided that has not been
+   * played on, the clocks are stopped whether or not the game goes on, and with no game clock the
+   * timer is only stopped.
    *
    * @param gameGoesOn Whether the game goes on.
    */
@@ -838,7 +856,7 @@ public final class Table {
       this.clockTimer.stop();
       return;
     }
-    if (gameGoesOn && !this.loadedGameOver) {
+    if (gameGoesOn && !this.loadedGameOver && !this.setupOpen) {
       this.clock.start(this.board.currentPlayer().getAlliance());
       this.clockTimer.start();
     } else {
