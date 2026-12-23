@@ -564,11 +564,12 @@ public final class Table {
    * Shows the Setup Game dialog, with the clocks stopped while it is open, and puts its choices
    * into effect. Confirming it also takes back a resignation, so that the game goes on, and a loss
    * on time, except outside analysis mode when the clock that ran out is kept. A search for a side
-   * that a human now plays is stopped and its move discarded. A change of who plays a side turns
-   * the board as {@link #turnBoardToHuman} describes. A change of time control or of the clock's
-   * starting time or increment starts new clocks, each with the full starting time, from the
-   * current position. Cancelling it moves the game on, unless the game has ended and its end has
-   * been reported.
+   * that a human now plays is stopped and its move discarded, and so is one for a side the computer
+   * still plays if its strength or limits have changed, in which case the computer searches again
+   * under the new ones. A change of who plays a side turns the board as {@link #turnBoardToHuman}
+   * describes. A change of time control or of the clock's starting time or increment starts new
+   * clocks, each with the full starting time, from the current position. Cancelling it moves the
+   * game on, unless the game has ended and its end has been reported.
    */
   private void changeSetup() {
     final boolean whiteWasComputer = this.setup.isAIPlayer(this.board.whitePlayer());
@@ -585,11 +586,14 @@ public final class Table {
             this.setup.isAIPlayer(this.board.blackPlayer()) != blackWasComputer) {
       turnBoardToHuman();
     }
-    if (!isComputerToMove()) {
-      stopSearch();
-    }
     if (clockSettingsChanged()) {
       newClock();
+    }
+    if (!isComputerToMove()) {
+      stopSearch();
+    } else if (isGameSearchRunning() && !this.activeSearch.matchesSetup()) {
+      this.activeSearch.outdated = true;
+      stopSearch();
     }
     afterPositionChange();
   }
@@ -1964,8 +1968,8 @@ public final class Table {
    * lines analysis shows and runs until it is stopped. Each finished iteration is shown on the
    * engine panel, its first line on the evaluation bar and, for an analysis search, the first
    * line's first move as the best move arrow. The move a search for the computer's move finds is
-   * played when it finishes, unless the game has moved on in the meantime or the computer no
-   * longer plays the side to move; an analysis search's move is never played.
+   * played when it finishes, unless the game has moved on in the meantime, the computer no longer
+   * plays the side to move or the search is outdated; an analysis search's move is never played.
    * <p>
    * When the Setup Game dialog gives the computer less than full strength, a search for its move
    * runs on {@link #limitedEngine()}, finds a line for every legal move, no deeper than the
@@ -2002,6 +2006,15 @@ public final class Table {
      * created, so that the background thread never touches the game board.
      */
     private final Board searchBoard;
+
+    /** The game clock when this search was created, or {@code null} if there was none. */
+    private final GameClock gameClock;
+
+    /**
+     * Whether the Setup Game dialog has changed the strength or limits of the computer's moves
+     * since this search was created, so that its move must not be played.
+     */
+    private boolean outdated;
 
     /** The search depth, read from the Setup Game dialog when this search is created. */
     private final int searchDepth;
@@ -2051,19 +2064,19 @@ public final class Table {
       this.plyCountAtStart = this.gameBoard.getPlyCount();
       this.zobristHashAtStart = this.gameBoard.getZobristHash();
       this.searchBoard = this.gameBoard.copy();
-      final GameClock gameClock = Table.this.clock;
+      this.gameClock = Table.this.clock;
       final GameSetup choices = Table.this.setup;
       this.level = analysis ? SkillLevel.FULL_STRENGTH : choices.getSkillLevel();
       if (analysis) {
         this.searchDepth = TIME_LIMITED_DEPTH;
         this.softTimeLimitMillis = AlphaBeta.UNLIMITED_TIME;
         this.timeLimitMillis = AlphaBeta.UNLIMITED_TIME;
-      } else if (gameClock != null) {
+      } else if (this.gameClock != null) {
         final long remainingMillis =
-                gameClock.remainingMillis(this.gameBoard.currentPlayer().getAlliance());
+                this.gameClock.remainingMillis(this.gameBoard.currentPlayer().getAlliance());
         this.searchDepth = Math.min(TIME_LIMITED_DEPTH, this.level.getDepth());
         this.softTimeLimitMillis = TimeAllocation.clockAllocation(remainingMillis,
-                gameClock.getIncrementMillis(), TimeAllocation.DEFAULT_MOVES_TO_GO,
+                this.gameClock.getIncrementMillis(), TimeAllocation.DEFAULT_MOVES_TO_GO,
                 MOVE_OVERHEAD_MILLIS);
         this.timeLimitMillis = TimeAllocation.clockMaximum(remainingMillis,
                 this.softTimeLimitMillis, MOVE_OVERHEAD_MILLIS);
@@ -2171,6 +2184,27 @@ public final class Table {
     }
 
     /**
+     * Returns whether this search, one for the computer's move, plays at the strength and under
+     * the clock, depth or time per move that a search created now would.
+     *
+     * @return {@code true} if the strength and the limits are still those now in effect.
+     */
+    private boolean matchesSetup() {
+      final GameSetup choices = Table.this.setup;
+      if (this.level != choices.getSkillLevel() || this.gameClock != Table.this.clock) {
+        return false;
+      }
+      if (this.gameClock != null) {
+        return true;
+      }
+      if (choices.getTimeControl() == GameSetup.TimeControl.DEPTH) {
+        return this.timeLimitMillis == AlphaBeta.UNLIMITED_TIME &&
+                this.searchDepth == Math.min(choices.getSearchDepth(), this.level.getDepth());
+      }
+      return this.timeLimitMillis == choices.getMoveTimeMillis();
+    }
+
+    /**
      * Returns whether the game has moved on from the position this search was run against, in
      * which case the move it found belongs to a position that no longer exists and must not be
      * played.
@@ -2210,8 +2244,8 @@ public final class Table {
     /**
      * Plays the move a search for the computer's move found, as {@link #play} does, unless the
      * position the search was run against has since changed, the computer no longer plays the
-     * side to move or the search found no move, any of which it reports on {@link System#out}. An
-     * analysis search's move is not played.
+     * side to move, the search is outdated or it found no move, any of which it reports on
+     * {@link System#out}. An analysis search's move is not played.
      *
      * @param bestMove The move the search returned.
      */
@@ -2229,6 +2263,11 @@ public final class Table {
       if (!isComputerToMove()) {
         System.out.println("Discarding the computer's move: the computer no longer plays " +
                 "that side.");
+        return;
+      }
+      if (this.outdated) {
+        System.out.println("Discarding the computer's move: its strength or time control " +
+                "changed while it was thinking.");
         return;
       }
       if (bestMove == Move.nullMove()) {
