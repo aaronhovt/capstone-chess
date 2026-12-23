@@ -259,13 +259,13 @@ public final class Table {
   /**
    * The engine that analyses and plays the computer's moves at full strength, created on the first
    * search, with the default transposition table size and one search thread per available
-   * processor, and reused for the rest of the session.
+   * processor, and reused until a search fails.
    */
   private AlphaBeta engine;
 
   /**
    * The engine that plays the computer's moves below full strength, created on the first search
-   * for one and reused for the rest of the session.
+   * for one and reused until a search fails.
    */
   private AlphaBeta limitedEngine;
 
@@ -329,13 +329,23 @@ public final class Table {
   }
 
   /**
-   * Opens the game window, on the event dispatch thread, with the look of Windows if it runs there.
-   * May be called from any thread.
+   * Opens the game window, on the event dispatch thread, with the look of Windows if it runs there,
+   * and shows a message for every error from now on that nothing handles. If the window cannot be
+   * opened, that is reported and the program ends with status 1. May be called from any thread.
    */
   public static void open() {
+    ErrorMessage.showUnhandledErrors();
     SwingUtilities.invokeLater(() -> {
-      useWindowsLook();
-      new Table().afterPositionChange();
+      final Table table;
+      try {
+        useWindowsLook();
+        table = new Table();
+      } catch (final RuntimeException | Error failure) {
+        ErrorMessage.show(null, "Capstone Chess could not start.", failure);
+        System.exit(1);
+        return;
+      }
+      table.afterPositionChange();
     });
   }
 
@@ -636,10 +646,9 @@ public final class Table {
     dialog.setLocationRelativeTo(this.boardView);
     final ReviewSearch search = startReview(review, progress, dialog::dispose);
     dialog.setVisible(true);
-    final String failure = finishReview(review, search);
+    final Throwable failure = finishReview(review, search);
     if (failure != null) {
-      JOptionPane.showMessageDialog(this.boardView, failure, "Review game",
-              JOptionPane.ERROR_MESSAGE);
+      ErrorMessage.show(this.boardView, "The review could not be finished.", failure);
     } else if (!review.isCancelled()) {
       JOptionPane.showMessageDialog(this.boardView, summaryPane(review), "Review game",
               JOptionPane.PLAIN_MESSAGE);
@@ -716,34 +725,34 @@ public final class Table {
    */
   private ReviewSearch startReview(final GameReview review, final JProgressBar progress,
                                    final Runnable finished) {
-    final EngineSearch previous = this.activeSearch;
+    final ReviewSearch search =
+            new ReviewSearch(review, this.activeSearch, progress, finished);
     this.reviewing = true;
     this.analysisModeItem.setSelected(true);
     setAnalysing(true);
-    final ReviewSearch search = new ReviewSearch(review, previous, progress, finished);
     search.execute();
     return search;
   }
 
   /**
    * Puts a review into the move list, unless it was cancelled or failed, and analyses the
-   * position again.
+   * position again, with a new engine if it failed.
    *
    * @param review The review.
    * @param search The review's search, which has ended.
    * @return What went wrong if the review failed, otherwise {@code null}.
    */
-  private String finishReview(final GameReview review, final ReviewSearch search) {
+  private Throwable finishReview(final GameReview review, final ReviewSearch search) {
     this.reviewing = false;
-    String failure = null;
+    Throwable failure = null;
     try {
       search.get();
       if (!review.isCancelled()) {
         review.apply();
       }
-    } catch (final InterruptedException | ExecutionException exception) {
-      exception.printStackTrace();
-      failure = "The review failed: " + exception.getMessage();
+    } catch (final InterruptedException | ExecutionException | RuntimeException exception) {
+      discardEngines();
+      failure = exception;
     }
     afterPositionChange();
     return failure;
@@ -1113,15 +1122,61 @@ public final class Table {
 
   /**
    * Starts a search of the current position, with Move now enabled only for a search for a move
-   * to play.
+   * to play. A search that cannot be started is reported as {@link #searchFailed} describes.
    *
    * @param analysis Whether the search is an analysis search, which runs until it is stopped and
    *                 whose move is never played.
    */
   private void startSearch(final boolean analysis) {
-    this.activeSearch = new EngineSearch(analysis);
-    setMoveNowEnabled(!analysis);
-    this.activeSearch.execute();
+    try {
+      this.activeSearch = new EngineSearch(analysis);
+      setMoveNowEnabled(!analysis);
+      this.activeSearch.execute();
+    } catch (final RuntimeException | Error failure) {
+      this.activeSearch = null;
+      setMoveNowEnabled(false);
+      searchFailed(analysis, failure);
+    }
+  }
+
+  /**
+   * Reports a search that failed, with the clocks stopped, and offers to try again, which moves the
+   * game on as {@link #afterPositionChange} does. If the offer is declined the game stays as it is,
+   * with the clocks stopped, until it is next moved on. The engines are replaced by new ones for
+   * the next search. A failure is only printed, to {@link System#err}, if the position has changed
+   * since, in which case the game is moved on, or during a game review, which reports it.
+   *
+   * @param analysis Whether the search was an analysis search.
+   * @param failure The error.
+   */
+  private void searchFailed(final boolean analysis, final Throwable failure) {
+    discardEngines();
+    if (this.restartEngineAfterSearch || this.reviewing) {
+      failure.printStackTrace();
+      restartEngineIfRequested();
+      return;
+    }
+    this.clockTimer.stop();
+    if (this.clock != null) {
+      this.clock.stop();
+      showClocks();
+    }
+    if (ErrorMessage.offerRetry(this.boardView, analysis ? "The analysis stopped." :
+            "The computer could not finish its move.", failure)) {
+      afterPositionChange();
+    }
+  }
+
+  /** Shuts down the engines, for the next search to create new ones. */
+  private void discardEngines() {
+    if (this.engine != null) {
+      this.engine.shutdown();
+      this.engine = null;
+    }
+    if (this.limitedEngine != null) {
+      this.limitedEngine.shutdown();
+      this.limitedEngine = null;
+    }
   }
 
   /**
@@ -1989,43 +2044,57 @@ public final class Table {
     }
 
     /**
-     * Plays the move a search for the computer's move found, as {@link #play} does, unless the
-     * position the search was run against has since changed, the computer no longer plays the
-     * side to move or the search found no move, any of which it reports on {@link System#out}. An
-     * analysis search's move is not played. Runs on the event dispatch thread.
+     * Plays the move found, as {@link #playFound} describes, and moves the game on if the position
+     * changed during the search, or reports the search as {@link #searchFailed} describes if it
+     * failed. Runs on the event dispatch thread.
      */
     @Override
     protected void done() {
       Table.this.activeSearch = null;
       setMoveNowEnabled(false);
+      final Move bestMove;
       try {
-        final Move bestMove = get();
-        assert this.searchBoard.getZobristHash() == this.zobristHashAtStart :
-            "The search left its own board somewhere other than the position it was handed.";
-        if (this.analysis) {
-          return;
-        }
-        if (positionHasMovedOn(Table.this.board)) {
-          System.out.println("Discarding the computer's move: the position changed while it " +
-                  "was thinking.");
-          return;
-        }
-        if (!isComputerToMove()) {
-          System.out.println("Discarding the computer's move: the computer no longer plays " +
-                  "that side.");
-          return;
-        }
-        if (bestMove == Move.nullMove()) {
-          System.out.println("The search returned no move, so there is nothing to play.");
-          return;
-        }
-        play(bestMove);
-      } catch (final Exception failure) {
-        System.out.println("Exception in AI move handling!");
-        failure.printStackTrace();
+        bestMove = get();
+      } catch (final InterruptedException | ExecutionException failure) {
+        searchFailed(this.analysis, failure);
+        return;
+      }
+      try {
+        playFound(bestMove);
       } finally {
         restartEngineIfRequested();
       }
+    }
+
+    /**
+     * Plays the move a search for the computer's move found, as {@link #play} does, unless the
+     * position the search was run against has since changed, the computer no longer plays the
+     * side to move or the search found no move, any of which it reports on {@link System#out}. An
+     * analysis search's move is not played.
+     *
+     * @param bestMove The move the search returned.
+     */
+    private void playFound(final Move bestMove) {
+      assert this.searchBoard.getZobristHash() == this.zobristHashAtStart :
+          "The search left its own board somewhere other than the position it was handed.";
+      if (this.analysis) {
+        return;
+      }
+      if (positionHasMovedOn(Table.this.board)) {
+        System.out.println("Discarding the computer's move: the position changed while it " +
+                "was thinking.");
+        return;
+      }
+      if (!isComputerToMove()) {
+        System.out.println("Discarding the computer's move: the computer no longer plays " +
+                "that side.");
+        return;
+      }
+      if (bestMove == Move.nullMove()) {
+        System.out.println("The search returned no move, so there is nothing to play.");
+        return;
+      }
+      play(bestMove);
     }
   }
 
