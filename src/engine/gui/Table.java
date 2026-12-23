@@ -221,10 +221,10 @@ public final class Table {
   private boolean loadedGameOver;
 
   /**
-   * The latest resignation of the game, or {@code null} if there is none. It ends the game only as
-   * {@link #isResigned} describes.
+   * The latest resignation or loss on time of the game, or {@code null} if there is none. It ends
+   * the game only as {@link #isLost} describes.
    */
-  private Resignation resignation;
+  private Loss loss;
 
   /**
    * The file dialog of Save PGN and Load PGN, created on first use and reused so it keeps its
@@ -541,11 +541,12 @@ public final class Table {
 
   /**
    * Shows the Setup Game dialog, with the clocks stopped while it is open, and puts its choices
-   * into effect. Confirming it also takes back a resignation, so that the game goes on. A search
-   * for a side that a human now plays is stopped and its move discarded. A change of who plays a
-   * side turns the board as {@link #turnBoardToHuman} describes. A change of time control or of the
-   * clock's starting time or increment starts new clocks, each with the full starting time, from
-   * the current position.
+   * into effect. Confirming it also takes back a resignation, so that the game goes on, and a loss
+   * on time, except outside analysis mode when the clock that ran out is kept. A search for a side
+   * that a human now plays is stopped and its move discarded. A change of who plays a side turns
+   * the board as {@link #turnBoardToHuman} describes. A change of time control or of the clock's
+   * starting time or increment starts new clocks, each with the full starting time, from the
+   * current position.
    */
   private void changeSetup() {
     if (this.clock != null) {
@@ -555,7 +556,7 @@ public final class Table {
     final boolean blackWasComputer = this.setup.isAIPlayer(this.board.blackPlayer());
     if (this.setup.promptUser("Setup Game")) {
       this.loadedGameOver = false;
-      this.resignation = null;
+      this.loss = null;
     }
     if (this.setup.isAIPlayer(this.board.whitePlayer()) != whiteWasComputer ||
             this.setup.isAIPlayer(this.board.blackPlayer()) != blackWasComputer) {
@@ -606,11 +607,13 @@ public final class Table {
    * engine panel a row for each analysis line; turning it off makes the line that leads to the
    * current position the main line, sets the clocks to the times they held at that position, or
    * at the last position they timed before it, shows them again and brings the engine panel back
-   * to one line row. The game is then moved on.
+   * to one line row. If the current position is the one a side lost on time in, the clocks stay as
+   * they were when it did. The game is then moved on.
    *
    * @param on Whether analysis mode is on.
    */
   private void setAnalysing(final boolean on) {
+    recordLossOnTime();
     this.analysing = on;
     stopSearch();
     if (!on) {
@@ -619,7 +622,7 @@ public final class Table {
     if (this.clock != null) {
       if (on) {
         this.clock.stop();
-      } else {
+      } else if (!isLost() || !isOutOfTime()) {
         this.clock.restoreTimesAt(this.moveTree.getPlayed().getDepth());
       }
     }
@@ -799,12 +802,12 @@ public final class Table {
   /**
    * Returns whether the computer is to move: whether, outside analysis mode, the Setup Game dialog
    * gives the side to move to the computer, and the game is not one loaded with its result decided
-   * that has not been played on.
+   * that has not been played on, nor one a side has resigned or lost on time.
    *
    * @return {@code true} if the computer plays the side to move now.
    */
   private boolean isComputerToMove() {
-    return !this.analysing && !this.loadedGameOver && !isResigned() &&
+    return !this.analysing && !this.loadedGameOver && !isLost() &&
             this.setup.isAIPlayer(this.board.currentPlayer());
   }
 
@@ -885,6 +888,17 @@ public final class Table {
   private boolean isOutOfTime() {
     return this.clock != null && !this.analysing &&
             this.clock.remainingMillis(this.board.currentPlayer().getAlliance()) <= 0;
+  }
+
+  /**
+   * Records that the side to move has lost on time, if it has run out of time and the game has not
+   * already ended by a resignation or a loss on time.
+   */
+  private void recordLossOnTime() {
+    if (isOutOfTime() && !isLost()) {
+      this.loss = new Loss(this.board.currentPlayer().getAlliance(), this.moveTree.getPlayed(),
+              true);
+    }
   }
 
   /**
@@ -1101,15 +1115,15 @@ public final class Table {
 
   /**
    * Hides the promotion choice and the best move arrow if they are shown, returns the board to the
-   * position being played if another is shown, brings every panel up to date with the
-   * position, runs the clock of the side to move if the game goes on and stops the clocks if it
-   * has ended, and moves the game on. Outside analysis mode that reports the end of the game if it
-   * has ended, or starts a search if the computer is to move. In analysis mode it starts an
-   * analysis search unless the game has ended, in which case the engine panel is cleared and
-   * nothing is reported. While a search is still running, the game is moved on only once that
-   * search finishes, so one search runs at a time; in analysis mode that search is asked to stop.
-   * During a game review no analysis search is started. Starting a search for the computer's move
-   * prints a line to {@link System#out}.
+   * position being played if another is shown, records a loss on time if the side to move has run
+   * out of time, brings every panel up to date with the position, runs the clock of the side to
+   * move if the game goes on and stops the clocks if it has ended, and moves the game on. Outside
+   * analysis mode that reports the end of the game if it has ended, or starts a search if the
+   * computer is to move. In analysis mode it starts an analysis search unless the game has ended,
+   * in which case the engine panel is cleared and nothing is reported. While a search is still
+   * running, the game is moved on only once that search finishes, so one search runs at a time; in
+   * analysis mode that search is asked to stop. During a game review no analysis search is
+   * started. Starting a search for the computer's move prints a line to {@link System#out}.
    */
   private void afterPositionChange() {
     this.boardView.cancelPromotionChoice();
@@ -1118,6 +1132,7 @@ public final class Table {
     this.moveTree.follow(this.moveTree.getPlayed());
     showMoves(this.moveTree.getPlayed());
     redrawBoard();
+    recordLossOnTime();
     final Player toMove = this.board.currentPlayer();
     final String ending = endOfGameMessage(toMove);
     runClock(ending == null);
@@ -1212,10 +1227,10 @@ public final class Table {
    * @return The message, or {@code null} if the game goes on.
    */
   private String endOfGameMessage(final Player toMove) {
-    if (isResigned()) {
-      return "Game Over: Player " + this.resignation.side() + " has resigned!";
+    if (isLost() && !this.loss.onTime()) {
+      return "Game Over: Player " + this.loss.side() + " has resigned!";
     }
-    if (isOutOfTime()) {
+    if (isLost() || isOutOfTime()) {
       return "Game Over: Player " + toMove + " has run out of time!";
     }
     if (toMove.isInCheckMate()) {
@@ -1356,7 +1371,7 @@ public final class Table {
             DECIDED_RESULTS.contains(tags.getOrDefault("Result", "*"));
     this.gameDate = gameDate(tags == null ? null : tags.get("Date"));
     this.loadedMoves = tree.getMainLineNotations();
-    this.resignation = null;
+    this.loss = null;
     newClock();
     positionReplaced();
   }
@@ -1656,19 +1671,18 @@ public final class Table {
 
   /**
    * Returns the result of the game in the given position: a win for the other side if a side has
-   * resigned in the position at the end of the main line, a win for the side not to move if the
-   * side to move is mated or, outside analysis mode and if it is the position being played, has run
-   * out of time, a draw by stalemate, threefold repetition, the fifty-move rule or insufficient
-   * material, and otherwise a game still in progress.
+   * resigned or lost on time in a position of the main line, a win for the side not to move if the
+   * side to move is mated or, outside analysis mode and if it is the position being played, has
+   * run out of time, a draw by stalemate, threefold repetition, the fifty-move rule or
+   * insufficient material, and otherwise a game still in progress.
    *
    * @param end The position at the end of the main line.
    * @return "1-0", "0-1", "1/2-1/2" or "*".
    */
   private String result(final Board end) {
     final Player toMove = end.currentPlayer();
-    if (this.resignation != null &&
-            this.resignation.move() == this.moveTree.getMainLineEnd()) {
-      return this.resignation.side().isWhite() ? "0-1" : "1-0";
+    if (this.loss != null && this.moveTree.isOnMainLine(this.loss.move())) {
+      return this.loss.side().isWhite() ? "0-1" : "1-0";
     }
     final boolean beingPlayed = this.moveTree.getPlayed() == this.moveTree.getMainLineEnd();
     if (toMove.isInCheckMate() || beingPlayed && isOutOfTime()) {
@@ -1717,20 +1731,20 @@ public final class Table {
    * @return {@code true} if the human to move may play a move now.
    */
   private boolean isHumanTurn() {
-    return this.browsedBoard == null && !isComputerToMove() && !isResigned() &&
+    return this.browsedBoard == null && !isComputerToMove() && !isLost() &&
             !isOutOfTime() && !BoardUtils.isEndOfGame(this.board) &&
             !BoardUtils.isDrawnPosition(this.board);
   }
 
   /**
-   * Returns whether the game has ended by a resignation: outside analysis mode, one made in the
-   * position being played. Taking back a move therefore takes the resignation back too.
+   * Returns whether the game has ended by a recorded resignation or loss on time: outside analysis
+   * mode, one in the position being played. Taking back a move therefore takes it back too.
    *
-   * @return {@code true} if a side has resigned.
+   * @return {@code true} if a side has resigned or lost on time.
    */
-  private boolean isResigned() {
-    return !this.analysing && this.resignation != null &&
-            this.resignation.move() == this.moveTree.getPlayed();
+  private boolean isLost() {
+    return !this.analysing && this.loss != null &&
+            this.loss.move() == this.moveTree.getPlayed();
   }
 
   /**
@@ -1770,19 +1784,20 @@ public final class Table {
             JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION || !canResign()) {
       return;
     }
-    this.resignation = new Resignation(resigningSide(), this.moveTree.getPlayed());
+    this.loss = new Loss(resigningSide(), this.moveTree.getPlayed(), false);
     this.selectedSquare = -1;
     stopSearch();
     afterPositionChange();
   }
 
   /**
-   * A resignation.
+   * A resignation or a loss on time.
    *
-   * @param side The side that resigned.
+   * @param side The side that lost.
    * @param move The last move played before it, or the start of the tree.
+   * @param onTime Whether the side ran out of time, as opposed to resigning.
    */
-  private record Resignation(Alliance side, MoveTree.Node move) {
+  private record Loss(Alliance side, MoveTree.Node move, boolean onTime) {
   }
 
   /**
@@ -1896,8 +1911,8 @@ public final class Table {
    * game on. Under a game clock, outside analysis mode, the move is first recorded on the clock;
    * if the side to move has run out of time the move is not played, and moving the game on
    * reports the loss on time. In analysis mode a move that differs from those already recorded
-   * there begins a side line; otherwise the move goes on the main line, and one that was in its
-   * place begins a side line.
+   * there begins a side line; otherwise the move goes on the main line, one that was in its place
+   * begins a side line, and a resignation or loss on time recorded earlier is forgotten.
    *
    * @param move The move.
    */
@@ -1910,6 +1925,7 @@ public final class Table {
     this.moveTree.play(move, this.board, !this.analysing);
     if (!this.analysing) {
       this.loadedGameOver = false;
+      this.loss = null;
     }
     afterPositionChange();
   }
