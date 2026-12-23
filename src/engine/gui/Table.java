@@ -79,16 +79,16 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The game window: the board with its evaluation bar, the move list, the graph of the game's scores
- * while it has any, the engine panel, and the Options and View menus. A human plays a side by
+ * while it has any, the engine panel, and the Options, View and Help menus. A human plays a side by
  * clicking squares, and the computer plays the sides the dialog of New Game and Setup Game gives
  * it, searching on a background thread at the strength and under the time control that dialog sets.
  * The window opens on a new game with the choices last made in that dialog, or at first with a
  * human as White and the computer as Black, and with the View menu as it was left. Under a game
  * clock both sides' clocks are shown above the move list, and a side whose clock runs out loses.
  * Options, Move now, or the space bar while the computer is searching, makes it play from what it
- * has found so far. In analysis mode the human moves for both sides, the clocks stop, and the
- * engine searches the position without limit, showing the lines the View menu asks for and an
- * arrow for the best move.
+ * has found so far, and Options, Resign ends the game as lost for the human. In analysis mode the
+ * human moves for both sides, the clocks stop, and the engine searches the position without limit,
+ * showing the lines the View menu asks for and an arrow for the best move.
  * The left and right arrow keys, Home and End, or a click on a move in the move list or on the
  * graph, go to an earlier or later position of the game. During a game that only changes the
  * position shown, while the game goes on; in analysis mode it changes the position analysed, and
@@ -193,6 +193,9 @@ public final class Table {
   /** The Move now menu item, enabled only while a search is running. */
   private final JMenuItem moveNowItem = menuItem("Move now", KeyEvent.VK_N, this::moveNow);
 
+  /** The Resign menu item, enabled only while a human can resign. */
+  private final JMenuItem resignItem = menuItem("Resign...", KeyEvent.VK_G, this::resign);
+
   /** The Analysis mode menu item, checked while the window is in analysis mode. */
   private final JCheckBoxMenuItem analysisModeItem = new JCheckBoxMenuItem("Analysis mode", false);
 
@@ -216,6 +219,12 @@ public final class Table {
    * analysis mode nor the Setup Game dialog confirmed since. The computer does not move meanwhile.
    */
   private boolean loadedGameOver;
+
+  /**
+   * The latest resignation of the game, or {@code null} if there is none. It ends the game only as
+   * {@link #isResigned} describes.
+   */
+  private Resignation resignation;
 
   /**
    * The file dialog of Save PGN and Load PGN, created on first use and reused so it keeps its
@@ -376,7 +385,7 @@ public final class Table {
   }
 
   /**
-   * Creates the menu bar and its Options and View menus.
+   * Creates the menu bar and its Options, View and Help menus.
    *
    * @return The menu bar.
    */
@@ -388,6 +397,8 @@ public final class Table {
     this.moveNowItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0));
     this.moveNowItem.setEnabled(false);
     options.add(this.moveNowItem);
+    this.resignItem.setEnabled(false);
+    options.add(this.resignItem);
     options.add(menuItem("Load FEN", KeyEvent.VK_F, this::loadPosition));
     options.add(menuItem("Copy FEN", KeyEvent.VK_C, this::copyPosition));
     options.add(menuItem("Save PGN...", KeyEvent.VK_V, this::saveGame));
@@ -439,9 +450,14 @@ public final class Table {
       lines.add(choice);
     }
     view.add(lines);
+    final JMenu help = new JMenu("Help");
+    help.setMnemonic(KeyEvent.VK_H);
+    help.add(menuItem("About Capstone Chess...", KeyEvent.VK_A,
+            () -> AboutMessage.show(this.boardView)));
     final JMenuBar menuBar = new JMenuBar();
     menuBar.add(options);
     menuBar.add(view);
+    menuBar.add(help);
     return menuBar;
   }
 
@@ -520,10 +536,11 @@ public final class Table {
 
   /**
    * Shows the Setup Game dialog, with the clocks stopped while it is open, and puts its choices
-   * into effect. A search for a side that a human now plays is stopped and its move discarded. A
-   * change of who plays a side turns the board as {@link #turnBoardToHuman} describes. A
-   * change of time control or of the clock's starting time or increment starts new clocks, each
-   * with the full starting time, from the current position.
+   * into effect. Confirming it also takes back a resignation, so that the game goes on. A search
+   * for a side that a human now plays is stopped and its move discarded. A change of who plays a
+   * side turns the board as {@link #turnBoardToHuman} describes. A change of time control or of the
+   * clock's starting time or increment starts new clocks, each with the full starting time, from
+   * the current position.
    */
   private void changeSetup() {
     if (this.clock != null) {
@@ -533,6 +550,7 @@ public final class Table {
     final boolean blackWasComputer = this.setup.isAIPlayer(this.board.blackPlayer());
     if (this.setup.promptUser("Setup Game")) {
       this.loadedGameOver = false;
+      this.resignation = null;
     }
     if (this.setup.isAIPlayer(this.board.whitePlayer()) != whiteWasComputer ||
             this.setup.isAIPlayer(this.board.blackPlayer()) != blackWasComputer) {
@@ -781,7 +799,7 @@ public final class Table {
    * @return {@code true} if the computer plays the side to move now.
    */
   private boolean isComputerToMove() {
-    return !this.analysing && !this.loadedGameOver &&
+    return !this.analysing && !this.loadedGameOver && !isResigned() &&
             this.setup.isAIPlayer(this.board.currentPlayer());
   }
 
@@ -1098,6 +1116,7 @@ public final class Table {
     final Player toMove = this.board.currentPlayer();
     final String ending = endOfGameMessage(toMove);
     runClock(ending == null);
+    this.resignItem.setEnabled(canResign());
     if (this.activeSearch != null) {
       if (this.analysing) {
         stopSearch();
@@ -1180,14 +1199,17 @@ public final class Table {
   }
 
   /**
-   * Returns the message announcing the end of the game, if it has ended by the side to move
-   * running out of time, checkmate, stalemate, threefold repetition, the fifty-move rule or
+   * Returns the message announcing the end of the game, if it has ended by a resignation, the side
+   * to move running out of time, checkmate, stalemate, threefold repetition, the fifty-move rule or
    * insufficient material.
    *
    * @param toMove The player to move.
    * @return The message, or {@code null} if the game goes on.
    */
   private String endOfGameMessage(final Player toMove) {
+    if (isResigned()) {
+      return "Game Over: Player " + this.resignation.side() + " has resigned!";
+    }
     if (isOutOfTime()) {
       return "Game Over: Player " + toMove + " has run out of time!";
     }
@@ -1329,6 +1351,7 @@ public final class Table {
             DECIDED_RESULTS.contains(tags.getOrDefault("Result", "*"));
     this.gameDate = gameDate(tags == null ? null : tags.get("Date"));
     this.loadedMoves = tree.getMainLineNotations();
+    this.resignation = null;
     newClock();
     positionReplaced();
   }
@@ -1627,16 +1650,21 @@ public final class Table {
   }
 
   /**
-   * Returns the result of the game in the given position: a win for the side not to move if the
-   * side to move is mated or, outside analysis mode and if it is the position being played, has
-   * run out of time, a draw by stalemate, threefold repetition, the fifty-move rule or
-   * insufficient material, and otherwise a game still in progress.
+   * Returns the result of the game in the given position: a win for the other side if a side has
+   * resigned in the position at the end of the main line, a win for the side not to move if the
+   * side to move is mated or, outside analysis mode and if it is the position being played, has run
+   * out of time, a draw by stalemate, threefold repetition, the fifty-move rule or insufficient
+   * material, and otherwise a game still in progress.
    *
    * @param end The position at the end of the main line.
    * @return "1-0", "0-1", "1/2-1/2" or "*".
    */
   private String result(final Board end) {
     final Player toMove = end.currentPlayer();
+    if (this.resignation != null &&
+            this.resignation.move() == this.moveTree.getMainLineEnd()) {
+      return this.resignation.side().isWhite() ? "0-1" : "1-0";
+    }
     final boolean beingPlayed = this.moveTree.getPlayed() == this.moveTree.getMainLineEnd();
     if (toMove.isInCheckMate() || beingPlayed && isOutOfTime()) {
       return toMove.getAlliance().isWhite() ? "0-1" : "1-0";
@@ -1684,8 +1712,72 @@ public final class Table {
    * @return {@code true} if the human to move may play a move now.
    */
   private boolean isHumanTurn() {
-    return this.browsedBoard == null && !isComputerToMove() && !isOutOfTime() &&
-            !BoardUtils.isEndOfGame(this.board) && !BoardUtils.isDrawnPosition(this.board);
+    return this.browsedBoard == null && !isComputerToMove() && !isResigned() &&
+            !isOutOfTime() && !BoardUtils.isEndOfGame(this.board) &&
+            !BoardUtils.isDrawnPosition(this.board);
+  }
+
+  /**
+   * Returns whether the game has ended by a resignation: outside analysis mode, one made in the
+   * position being played. Taking back a move therefore takes the resignation back too.
+   *
+   * @return {@code true} if a side has resigned.
+   */
+  private boolean isResigned() {
+    return !this.analysing && this.resignation != null &&
+            this.resignation.move() == this.moveTree.getPlayed();
+  }
+
+  /**
+   * Returns whether a human can resign: outside analysis mode, in a game that has not ended, was
+   * not loaded with its result decided, unless played on since, and has a human on a side.
+   *
+   * @return {@code true} if a human can resign now.
+   */
+  private boolean canResign() {
+    return !this.analysing && !this.loadedGameOver &&
+            endOfGameMessage(this.board.currentPlayer()) == null &&
+            !(this.setup.isAIPlayer(this.board.whitePlayer()) &&
+                    this.setup.isAIPlayer(this.board.blackPlayer()));
+  }
+
+  /**
+   * Returns the side a resignation is made for: the human's against the computer, and the side to
+   * move between two humans.
+   *
+   * @return The side.
+   */
+  private Alliance resigningSide() {
+    if (this.setup.isAIPlayer(this.board.whitePlayer())) {
+      return Alliance.BLACK;
+    }
+    return this.setup.isAIPlayer(this.board.blackPlayer()) ? Alliance.WHITE :
+            this.board.currentPlayer().getAlliance();
+  }
+
+  /**
+   * Asks whether to resign and, if so, ends the game, which is reported once a running search has
+   * stopped. The clocks run while the question is open. Does nothing if the game has ended.
+   */
+  private void resign() {
+    if (!canResign() || JOptionPane.showConfirmDialog(this.boardView,
+            "Resign the game as " + resigningSide() + "?", "Resign", JOptionPane.YES_NO_OPTION,
+            JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION || !canResign()) {
+      return;
+    }
+    this.resignation = new Resignation(resigningSide(), this.moveTree.getPlayed());
+    this.selectedSquare = -1;
+    stopSearch();
+    afterPositionChange();
+  }
+
+  /**
+   * A resignation.
+   *
+   * @param side The side that resigned.
+   * @param move The last move played before it, or the start of the tree.
+   */
+  private record Resignation(Alliance side, MoveTree.Node move) {
   }
 
   /**

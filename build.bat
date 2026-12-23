@@ -387,16 +387,7 @@ echo [uci] compiling
 call :compile "uci" "src\engine\uci\UciEngine.java" || exit /b 1
 call :copyLegalNotices "uci" || exit /b 1
 call :copyNetwork "uci" || exit /b 1
-call :describeVersion
-if defined BUILD_VERSION (
-    echo [uci] packaging %UCI_JAR% as version !BUILD_VERSION!
-    > "%OUT%\uci.manifest" echo Implementation-Version: !BUILD_VERSION!
-    "%JDK_BIN%jar" --create --file "%UCI_JAR%" --main-class %UCI_MAIN% --manifest "%OUT%\uci.manifest" -C "%OUT%\uci" .
-) else (
-    echo [uci] packaging %UCI_JAR% without a version, as no release tag is reachable
-    "%JDK_BIN%jar" --create --file "%UCI_JAR%" --main-class %UCI_MAIN% -C "%OUT%\uci" .
-)
-if errorlevel 1 exit /b 1
+call :packageJar "uci" "%UCI_JAR%" %UCI_MAIN% || exit /b 1
 exit /b 0
 
 :buildGui
@@ -405,8 +396,21 @@ call :compile "gui" "src\engine\EngineDriver.java" || exit /b 1
 call :copyLegalNotices "gui" || exit /b 1
 call :copyNetwork "gui" || exit /b 1
 call :copyArtwork "gui" || exit /b 1
-echo [gui] packaging %GUI_JAR%
-"%JDK_BIN%jar" cfe "%GUI_JAR%" %GUI_MAIN% -C "%OUT%\gui" .
+call :packageJar "gui" "%GUI_JAR%" %GUI_MAIN% || exit /b 1
+exit /b 0
+
+:packageJar
+rem %1 is the output subdirectory, %2 is the jar and %3 is its main class. Packages the subdirectory
+rem as that jar, with the version of the working tree in its manifest if it has one.
+call :describeVersion
+if defined BUILD_VERSION (
+    echo [%~1] packaging %~2 as version !BUILD_VERSION!
+    > "%OUT%\%~1.manifest" echo Implementation-Version: !BUILD_VERSION!
+    "%JDK_BIN%jar" --create --file "%~2" --main-class %3 --manifest "%OUT%\%~1.manifest" -C "%OUT%\%~1" .
+) else (
+    echo [%~1] packaging %~2 without a version, as no release tag is reachable
+    "%JDK_BIN%jar" --create --file "%~2" --main-class %3 -C "%OUT%\%~1" .
+)
 if errorlevel 1 exit /b 1
 exit /b 0
 
