@@ -7,22 +7,25 @@ import engine.search.SkillLevel;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
+import javax.swing.KeyStroke;
 import javax.swing.SpinnerNumberModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.event.KeyEvent;
 import java.text.ParseException;
 
 /**
  * The dialog of New Game and Setup Game, which chooses whether a human or the computer plays each
  * side, how strongly the computer plays and the time control: a fixed number of seconds for each of
  * the computer's moves, a fixed depth for each, or a game clock for both sides. The choices take
- * effect, and are kept for the next run, when the dialog is confirmed with OK; cancelling or
+ * effect, and are kept for the next run, when the dialog is confirmed with OK; Cancel, Escape or
  * closing it keeps the previous ones.
  *
  * @author dareTo81
@@ -203,6 +206,8 @@ final class GameSetup extends JDialog {
     content.add(buttons, BorderLayout.SOUTH);
     setContentPane(content);
     getRootPane().setDefaultButton(confirm);
+    getRootPane().registerKeyboardAction(event -> setVisible(false),
+            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
     pack();
   }
 
