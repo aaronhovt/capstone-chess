@@ -25,7 +25,8 @@ build script will not run there.
 ## Running a Release
 
 Each entry on the [Releases](https://github.com/aaronhovt/capstone-chess/releases) page attaches
-both jars, and from 4.2 on also the UCI engine packaged for Windows.
+both jars, from 4.2 on also the UCI engine packaged for Windows, and from 4.3 on the graphical
+interface packaged the same way.
 
 `capstone-chess-gui.jar` is the graphical interface. It is self contained, evaluation network and
 piece artwork included.
@@ -69,6 +70,11 @@ runner at `capstone-chess.exe`, which speaks UCI exactly as the UCI jar does. It
 vector module already added and with the Java heap capped at 75% of physical memory, which bounds
 the largest `Hash` it can allocate.
 
+`capstone-chess-gui-<version>-windows-x64.zip` is the graphical interface for 64-bit Windows, which
+needs no Java installation either. Unzip it and start `Capstone Chess.exe`, keeping it in its
+folder. The program is not signed, so Windows may warn about it the first time; **More info** and
+then **Run anyway** starts it.
+
 A release documents one build. The repository moves ahead of it between releases, so build from
 source to run current code.
 
@@ -94,13 +100,15 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | `spsa` | Compiles `SpsaTuner`. |
 | `docs` | Writes the Javadoc to `out/docs` and reports what doclint finds in the comments. |
 | `package` | Builds the `uci` target, bundles its jar with a Java runtime as `capstone-chess.exe`, and zips it with `LICENSE` and `NOTICE` under `out/package/`. `package <ref>` packages a revision, such as a release tag, instead of the working tree. |
+| `package-gui` | Builds the `gui` target, bundles its jar with a Java runtime as `Capstone Chess.exe`, and zips it with `LICENSE` and `NOTICE` under `out/package-gui/`. `package-gui <ref>` packages a revision. |
 | `compare` | Plays one revision against another. Described under Validation Tooling. |
-| `all` | Every target above except `docs`, `package`, and `compare`. This is the default. |
+| `all` | Every target above except `docs`, `package`, `package-gui`, and `compare`. This is the default. |
 | `clean` | Removes `out/` and both jars, leaving the `jars/` cache alone. |
 
-The `uci` and `package` targets name the build by the newest release tag it descends from, such as
-`4.2` for the tagged commit or `4.2-6-g<hash>` six commits past it, with `-dirty` added for
-uncommitted changes. `package` refuses to build without a release tag to name it by.
+The `uci`, `gui`, `package`, and `package-gui` targets name the build by the newest release tag it
+descends from, such as `4.2` for the tagged commit or `4.2-6-g<hash>` six commits past it, with
+`-dirty` added for uncommitted changes. The two package targets refuse to build without a release
+tag to name it by.
 
 The suite targets compile only. Each one prints the command that runs what it just built, for
 example:

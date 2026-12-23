@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 rem Compiles the engine and packages the runnable jars. Run "build" for every target or
 rem "build <target>" for one of uci, gui, perft, tactical, book, match,
-rem stats, datagen, rescore, spsa, docs, package, compare, all, or clean.
+rem stats, datagen, rescore, spsa, docs, package, package-gui, compare, all, or clean.
 
 set "ROOT=%~dp0"
 cd /d "%ROOT%"
@@ -27,6 +27,14 @@ rem starts it with the vector module added and at most this share of physical me
 set "PACKAGE_NAME=capstone-chess"
 set "PACKAGE_MODULES=java.base,java.management,%VECTOR_MODULE%"
 set "PACKAGE_HEAP=-XX:MaxRAMPercentage=75"
+
+rem The package-gui target bundles the GUI jar the same way, with the modules the interface needs
+rem and Java's own limit on the heap. Java fails to open a window on a computer set up for a screen
+rem reader if jdk.accessibility is missing.
+set "PACKAGE_GUI_NAME=Capstone Chess"
+set "PACKAGE_GUI_STEM=capstone-chess-gui"
+set "PACKAGE_GUI_MODULES=java.base,java.desktop,java.management,java.prefs,jdk.accessibility,%VECTOR_MODULE%"
+set "PACKAGE_GUI_ICON=art\capstone-chess.ico"
 
 rem The jar tool writes each archive to a temporary file first. Keeping temporary files under the
 rem output directory lets an antivirus exception on the repo cover them. A revision built by
@@ -69,6 +77,7 @@ if /i "%TARGET%"=="rescore" goto :rescoreTarget
 if /i "%TARGET%"=="spsa" goto :spsaTarget
 if /i "%TARGET%"=="docs" goto :docsTarget
 if /i "%TARGET%"=="package" goto :packageTarget
+if /i "%TARGET%"=="package-gui" goto :packageGuiTarget
 if /i "%TARGET%"=="compare" goto :compareTarget
 if /i "%TARGET%"=="clean" goto :cleanTarget
 echo Unknown target: %TARGET%
@@ -132,25 +141,27 @@ call :buildDocs || exit /b 1
 goto :done
 
 :packageTarget
-set "PACKAGE_REF=%~2"
-if defined PACKAGE_REF goto :packageRevision
+if not "%~2"=="" goto :packageRevision
 call :buildUci || exit /b 1
 call :buildPackage "%UCI_JAR%" || exit /b 1
 goto :done
 
 :packageRevision
-set "PACKAGE_SHA="
-for /f "delims=" %%S in ('git rev-list -n 1 "%PACKAGE_REF%" 2^>nul') do set "PACKAGE_SHA=%%S"
-if not defined PACKAGE_SHA (
-    echo Could not resolve %PACKAGE_REF% to a commit.
-    exit /b 1
-)
-set "PACKAGE_SOURCE_JAR=%OUT%\package-source.jar"
-echo [package] building !PACKAGE_SHA:~0,12! from %PACKAGE_REF%
-call :buildInWorktree "!PACKAGE_SHA!" "%PACKAGE_SOURCE_JAR%" || exit /b 1
-call :describeVersion "!PACKAGE_SHA!"
-call :buildPackage "%PACKAGE_SOURCE_JAR%" || exit /b 1
-del /q "%PACKAGE_SOURCE_JAR%"
+call :buildPackageSource "%~2" uci "%UCI_JAR%" || exit /b 1
+call :buildPackage "%OUT%\package-source.jar" || exit /b 1
+del /q "%OUT%\package-source.jar"
+goto :done
+
+:packageGuiTarget
+if not "%~2"=="" goto :packageGuiRevision
+call :buildGui || exit /b 1
+call :buildGuiPackage "%GUI_JAR%" || exit /b 1
+goto :done
+
+:packageGuiRevision
+call :buildPackageSource "%~2" gui "%GUI_JAR%" || exit /b 1
+call :buildGuiPackage "%OUT%\package-source.jar" || exit /b 1
+del /q "%OUT%\package-source.jar"
 goto :done
 
 :cleanTarget
@@ -181,8 +192,11 @@ echo   docs       write the Javadoc to %OUT%\docs and report what doclint finds 
 echo   package    bundle the UCI engine with its own Java runtime as %PACKAGE_NAME%.exe and zip
 echo              it in %OUT%\package; "build package <ref>" packages that revision, such as a
 echo              release tag, instead of the working tree
+echo   package-gui
+echo              bundle the interface with its own Java runtime as %PACKAGE_GUI_NAME%.exe and zip
+echo              it in %OUT%\package-gui; takes a revision as package does
 echo   compare    play one revision against another, see "build compare" for its arguments
-echo   all        every target above except docs, package and compare, which is the default
+echo   all        every target above except docs, package, package-gui and compare, the default
 echo   clean      remove %OUT% and both jars, leaving %JAR_CACHE%
 exit /b 1
 
@@ -294,12 +308,13 @@ if exist "!REV_JAR!" (
     exit /b 0
 )
 echo [compare] building !REV_SHA:~0,12!
-call :buildInWorktree "!REV_SHA!" "!REV_JAR!" || exit /b 1
+call :buildInWorktree "!REV_SHA!" "!REV_JAR!" uci "%UCI_JAR%" || exit /b 1
 exit /b 0
 
 :buildInWorktree
-rem %1 is a commit hash, %2 is the path the jar is copied to. Builds the uci target of that commit
-rem with its own build.bat in %WORKTREE%, copies the jar to %2 and removes the worktree.
+rem %1 is a commit hash, %2 is the path the jar is copied to, %3 is the target that builds the jar
+rem and %4 is the jar's name. Builds that target of the commit with its own build.bat in %WORKTREE%,
+rem copies the jar to %2 and removes the worktree.
 set "TREE_SHA=%~1"
 if not exist "%OUT%" mkdir "%OUT%"
 call :removeWorktree
@@ -309,15 +324,15 @@ if errorlevel 1 (
     exit /b 1
 )
 pushd "%WORKTREE%" || exit /b 1
-call build.bat uci
+call build.bat %~3
 set "REV_STATUS=!errorlevel!"
 popd
 if not "!REV_STATUS!"=="0" (
     call :removeWorktree
-    echo The uci target failed in !TREE_SHA:~0,12!. A revision older than that target cannot be built this way.
+    echo The %~3 target failed in !TREE_SHA:~0,12!. A revision older than that target cannot be built this way.
     exit /b 1
 )
-copy /y "%WORKTREE%\%UCI_JAR%" "%~2" >nul
+copy /y "%WORKTREE%\%~4" "%~2" >nul
 if errorlevel 1 (
     call :removeWorktree
     echo Could not copy the jar out of the worktree.
@@ -427,39 +442,79 @@ if errorlevel 1 (
 echo [docs] open %OUT%\docs\index.html
 exit /b 0
 
+:buildPackageSource
+rem %1 is a revision, %2 is the target that builds the jar to bundle and %3 is that jar's name.
+rem Builds the jar of that revision as %OUT%\package-source.jar and sets the version to name the
+rem package for.
+set "PACKAGE_SHA="
+for /f "delims=" %%S in ('git rev-list -n 1 "%~1" 2^>nul') do set "PACKAGE_SHA=%%S"
+if not defined PACKAGE_SHA (
+    echo Could not resolve %~1 to a commit.
+    exit /b 1
+)
+echo [package] building !PACKAGE_SHA:~0,12! from %~1
+call :buildInWorktree "!PACKAGE_SHA!" "%OUT%\package-source.jar" %~2 "%~3" || exit /b 1
+call :describeVersion "!PACKAGE_SHA!"
+exit /b 0
+
 :buildPackage
-rem %1 is the UCI jar to bundle. Bundles it with a Java runtime as %PACKAGE_NAME%.exe, a console
-rem program that needs no installed Java, named for the version :describeVersion last set, and
-rem zips the folder holding them with the LICENSE and NOTICE the jar carries.
+rem %1 is the UCI jar to bundle. Makes %PACKAGE_NAME%.exe, a console program, from it.
+call :preparePackage "%OUT%\package" "%PACKAGE_NAME%" "%~1" "%UCI_JAR%" "%PACKAGE_MODULES%" || exit /b 1
+echo [package] building %PACKAGE_NAME%.exe version !BUILD_VERSION!
+"%JDK_BIN%jpackage" --type app-image --name %PACKAGE_NAME% --app-version !BUILD_NUMBER! --input "%PACKAGE_DIR%\input" --main-jar %UCI_JAR% --main-class %UCI_MAIN% --runtime-image "%PACKAGE_DIR%\runtime" --java-options "--add-modules %VECTOR_MODULE%" --java-options "%PACKAGE_HEAP%" --win-console --dest "%PACKAGE_DIR%\image"
+if errorlevel 1 exit /b 1
+call :finishPackage "%PACKAGE_NAME%"
+exit /b !errorlevel!
+
+:buildGuiPackage
+rem %1 is the GUI jar to bundle. Makes %PACKAGE_GUI_NAME%.exe, which opens no console, from it.
+call :preparePackage "%OUT%\package-gui" "%PACKAGE_GUI_STEM%" "%~1" "%GUI_JAR%" "%PACKAGE_GUI_MODULES%" || exit /b 1
+echo [package] building %PACKAGE_GUI_NAME%.exe version !BUILD_VERSION!
+"%JDK_BIN%jpackage" --type app-image --name "%PACKAGE_GUI_NAME%" --description "%PACKAGE_GUI_NAME%" --vendor "Aaron Ho" --copyright "Copyright (c) 2023-2026 Aaron Ho" --icon "%PACKAGE_GUI_ICON%" --app-version !BUILD_NUMBER! --input "%PACKAGE_DIR%\input" --main-jar %GUI_JAR% --main-class %GUI_MAIN% --runtime-image "%PACKAGE_DIR%\runtime" --java-options "--add-modules %VECTOR_MODULE%" --dest "%PACKAGE_DIR%\image"
+if errorlevel 1 exit /b 1
+call :finishPackage "%PACKAGE_GUI_NAME%"
+exit /b !errorlevel!
+
+:preparePackage
+rem %1 is the directory to build the package in, %2 is the start of the package's name, %3 is the
+rem jar to bundle, %4 is the name to bundle it under and %5 lists the runtime's modules. Empties the
+rem directory, puts the jar, its LICENSE and NOTICE and a Java runtime in it, and names the package
+rem for the version :describeVersion last set.
 if not defined BUILD_VERSION (
     echo No release tag is reachable from the revision being packaged, so it has no version.
     exit /b 1
 )
-set "PACKAGE_DIR=%OUT%\package"
-set "PACKAGE_STEM=%PACKAGE_NAME%-!BUILD_VERSION!-windows-x64"
+set "PACKAGE_DIR=%~1"
+set "PACKAGE_STEM=%~2-!BUILD_VERSION!-windows-x64"
 if exist "%PACKAGE_DIR%" rmdir /s /q "%PACKAGE_DIR%"
+if exist "%PACKAGE_DIR%" (
+    echo Could not empty %PACKAGE_DIR%. Close the program that was started from it.
+    exit /b 1
+)
 mkdir "%PACKAGE_DIR%\input"
 mkdir "%PACKAGE_DIR%\notices"
-copy /y "%~1" "%PACKAGE_DIR%\input\%UCI_JAR%" >nul || exit /b 1
-"%SystemRoot%\System32\tar.exe" -x -f "%PACKAGE_DIR%\input\%UCI_JAR%" -C "%PACKAGE_DIR%\notices" META-INF/LICENSE META-INF/NOTICE
+copy /y "%~3" "%PACKAGE_DIR%\input\%~4" >nul || exit /b 1
+"%SystemRoot%\System32\tar.exe" -x -f "%PACKAGE_DIR%\input\%~4" -C "%PACKAGE_DIR%\notices" META-INF/LICENSE META-INF/NOTICE
 if errorlevel 1 (
     echo The jar does not carry META-INF/LICENSE and META-INF/NOTICE.
     exit /b 1
 )
 echo [package] linking the runtime
-"%JDK_BIN%jlink" --add-modules %PACKAGE_MODULES% --strip-debug --no-man-pages --no-header-files --output "%PACKAGE_DIR%\runtime"
+"%JDK_BIN%jlink" --add-modules %~5 --strip-debug --no-man-pages --no-header-files --output "%PACKAGE_DIR%\runtime"
 if errorlevel 1 exit /b 1
-echo [package] building %PACKAGE_NAME%.exe version !BUILD_VERSION!
-"%JDK_BIN%jpackage" --type app-image --name %PACKAGE_NAME% --app-version !BUILD_NUMBER! --input "%PACKAGE_DIR%\input" --main-jar %UCI_JAR% --main-class %UCI_MAIN% --runtime-image "%PACKAGE_DIR%\runtime" --java-options "--add-modules %VECTOR_MODULE%" --java-options "%PACKAGE_HEAP%" --win-console --dest "%PACKAGE_DIR%\image"
-if errorlevel 1 exit /b 1
-move "%PACKAGE_DIR%\image\%PACKAGE_NAME%" "%PACKAGE_DIR%\%PACKAGE_STEM%" >nul || exit /b 1
+exit /b 0
+
+:finishPackage
+rem %1 is the name of the program jpackage made. Adds the LICENSE and NOTICE to the folder holding
+rem it, names the folder for the package and zips it.
+move "%PACKAGE_DIR%\image\%~1" "%PACKAGE_DIR%\%PACKAGE_STEM%" >nul || exit /b 1
 rmdir "%PACKAGE_DIR%\image"
 copy /y "%PACKAGE_DIR%\notices\META-INF\LICENSE" "%PACKAGE_DIR%\%PACKAGE_STEM%\LICENSE" >nul || exit /b 1
 copy /y "%PACKAGE_DIR%\notices\META-INF\NOTICE" "%PACKAGE_DIR%\%PACKAGE_STEM%\NOTICE" >nul || exit /b 1
 echo [package] zipping %PACKAGE_STEM%.zip
 "%SystemRoot%\System32\tar.exe" -a -c -f "%PACKAGE_DIR%\%PACKAGE_STEM%.zip" -C "%PACKAGE_DIR%" "%PACKAGE_STEM%"
 if errorlevel 1 exit /b 1
-echo [package] wrote %PACKAGE_DIR%\%PACKAGE_STEM%\%PACKAGE_NAME%.exe and %PACKAGE_DIR%\%PACKAGE_STEM%.zip
+echo [package] wrote %PACKAGE_DIR%\%PACKAGE_STEM%\%~1.exe and %PACKAGE_DIR%\%PACKAGE_STEM%.zip
 exit /b 0
 
 :buildSuite

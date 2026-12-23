@@ -4,3 +4,4 @@
 *.bat linguist-detectable=false
 *.sh linguist-detectable=false
 Makefile text eol=lf
+*.ico binary
