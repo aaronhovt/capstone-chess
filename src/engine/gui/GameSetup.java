@@ -34,6 +34,9 @@ final class GameSetup extends JDialog {
   /** The depth the computer searches to until another is chosen. */
   private static final int DEFAULT_SEARCH_DEPTH = 6;
 
+  /** The lowest search depth that may be chosen. */
+  private static final int MINIMUM_SEARCH_DEPTH = 1;
+
   /** The seconds the computer searches each move for until another time is chosen. */
   private static final double DEFAULT_MOVE_SECONDS = 5.0;
 
@@ -107,9 +110,9 @@ final class GameSetup extends JDialog {
   private final JSpinner secondsChoice = new JSpinner(new SpinnerNumberModel(DEFAULT_MOVE_SECONDS,
           MINIMUM_MOVE_SECONDS, MAXIMUM_MOVE_SECONDS, 0.5));
 
-  /** The search depth choice, from 0 up. */
-  private final JSpinner depthChoice = new JSpinner(
-          new SpinnerNumberModel(DEFAULT_SEARCH_DEPTH, 0, Integer.MAX_VALUE, 1));
+  /** The search depth choice. */
+  private final JSpinner depthChoice = new JSpinner(new SpinnerNumberModel(
+          DEFAULT_SEARCH_DEPTH, MINIMUM_SEARCH_DEPTH, Integer.MAX_VALUE, 1));
 
   /** The choice of minutes on each clock at the start of a game. */
   private final JSpinner minutesChoice = new JSpinner(new SpinnerNumberModel(
@@ -211,8 +214,8 @@ final class GameSetup extends JDialog {
     this.timeControl = this.settings.getConstant(TIME_CONTROL_KEY, TimeControl.MOVE_TIME);
     this.moveSeconds = this.settings.getDouble(MOVE_SECONDS_KEY, DEFAULT_MOVE_SECONDS,
             MINIMUM_MOVE_SECONDS, MAXIMUM_MOVE_SECONDS);
-    this.searchDepth = this.settings.getInt(DEPTH_KEY, DEFAULT_SEARCH_DEPTH, 0,
-            Integer.MAX_VALUE);
+    this.searchDepth = this.settings.getInt(DEPTH_KEY, DEFAULT_SEARCH_DEPTH,
+            MINIMUM_SEARCH_DEPTH, Integer.MAX_VALUE);
     this.clockMinutes = this.settings.getDouble(CLOCK_MINUTES_KEY, DEFAULT_CLOCK_MINUTES,
             MINIMUM_CLOCK_MINUTES, MAXIMUM_CLOCK_MINUTES);
     this.incrementSeconds = this.settings.getDouble(INCREMENT_KEY, DEFAULT_INCREMENT_SECONDS, 0.0,
