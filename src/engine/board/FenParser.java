@@ -106,8 +106,8 @@ public class FenParser {
    *
    * @param fen The Forsyth-Edwards Notation string to parse.
    * @return The board described by the given notation string.
-   * @throws IllegalArgumentException If the notation string is malformed or describes an impossible
-   *     position.
+   * @throws IllegalArgumentException If the notation string is malformed or the side not to move is
+   *     in check.
    */
   public static Board parse(final String fen) {
     final String[] fields = fen.trim().split("\\s+");
@@ -128,7 +128,13 @@ public class FenParser {
     } if (fields.length > FULL_MOVE_NUMBER_FIELD) {
       final int fullMoveNumber = parseCounter(fields[FULL_MOVE_NUMBER_FIELD], 1, "fullmove number");
       plyCount = ((fullMoveNumber - 1) * PLIES_PER_FULL_MOVE) + (nextMoveMaker.isWhite() ? 0 : 1);
-    } return Board.of(squares, nextMoveMaker, enPassantPawn, halfMoveClock, plyCount);
+    }
+    final Board board = Board.of(squares, nextMoveMaker, enPassantPawn, halfMoveClock, plyCount);
+    if (board.currentPlayer().getOpponent().isInCheck()) {
+      throw new IllegalArgumentException(board.currentPlayer().getOpponent() +
+              " is in check, but it is " + nextMoveMaker + "'s turn to move: " + fen);
+    }
+    return board;
   }
 
   /**
