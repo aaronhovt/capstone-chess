@@ -1455,8 +1455,8 @@ public final class Table {
 
   /**
    * Asks for a file and writes the game to it in Portable Game Notation, as {@link #gameText}
-   * gives it. A name with no extension is given ".pgn", replacing a file that exists is confirmed
-   * first, and a file that cannot be written is reported.
+   * gives it. A name that does not end in ".pgn" is given that ending, replacing a file that exists
+   * is confirmed first, and a file that cannot be written is reported.
    */
   private void saveGame() {
     final JFileChooser chooser = pgnChooser();
@@ -1466,7 +1466,7 @@ public final class Table {
     }
     File file = chooser.getSelectedFile();
     this.settings.put(PGN_FOLDER_KEY, file.getAbsoluteFile().getParent());
-    if (!file.getName().contains(".")) {
+    if (!file.getName().toLowerCase().endsWith(".pgn")) {
       file = new File(file.getParentFile(), file.getName() + ".pgn");
     }
     if (file.exists() && JOptionPane.showConfirmDialog(this.boardView,
