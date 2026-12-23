@@ -216,7 +216,8 @@ public final class Table {
 
   /**
    * Whether the game was loaded with its result decided and neither a move has been played outside
-   * analysis mode nor the Setup Game dialog confirmed since. The computer does not move meanwhile.
+   * analysis mode nor the Setup Game dialog confirmed since. Meanwhile the computer does not move
+   * and the clocks do not run.
    */
   private boolean loadedGameOver;
 
@@ -823,8 +824,9 @@ public final class Table {
 
   /**
    * Starts the clock of the side to move if the game goes on, or stops both clocks if it has
-   * ended, and runs the clock timer only while a clock runs. In analysis mode the clocks are
-   * stopped whether or not the game goes on, and with no game clock the timer is only stopped.
+   * ended, and runs the clock timer only while a clock runs. In analysis mode, and in a game loaded
+   * with its result decided that has not been played on, the clocks are stopped whether or not the
+   * game goes on, and with no game clock the timer is only stopped.
    *
    * @param gameGoesOn Whether the game goes on.
    */
@@ -836,7 +838,7 @@ public final class Table {
       this.clockTimer.stop();
       return;
     }
-    if (gameGoesOn) {
+    if (gameGoesOn && !this.loadedGameOver) {
       this.clock.start(this.board.currentPlayer().getAlliance());
       this.clockTimer.start();
     } else {
@@ -1357,7 +1359,7 @@ public final class Table {
   }
 
   /**
-   * Replaces the game with the given one and starts new clocks at the position being played in it.
+   * Replaces the game with the given one, with new clocks at the position being played in it.
    *
    * @param tree The moves of the game and its side lines, which this window goes on to change.
    * @param tags The tags the game was loaded with, by name, or {@code null} for a game begun
@@ -1553,10 +1555,10 @@ public final class Table {
 
   /**
    * Replaces the game with one of the given games, with the board at the end of the game and new
-   * clocks started there. The only game loads at once; of several, the one chosen in a
-   * {@link GamePicker} loads. The game's tags are kept for Save PGN, and side lines that could
-   * not be loaded in full are reported. A game that cannot be loaded is reported, and it, or a
-   * picker closed with no game loaded, leaves the game as it was.
+   * clocks there, which run at once unless the game's result is decided. The only game loads at
+   * once; of several, the one chosen in a {@link GamePicker} loads. The game's tags are kept for
+   * Save PGN, and side lines that could not be loaded in full are reported. A game that cannot be
+   * loaded is reported, and it, or a picker closed with no game loaded, leaves the game as it was.
    *
    * @param listing The games.
    * @param source What the games were read from, which starts the picker's title.
