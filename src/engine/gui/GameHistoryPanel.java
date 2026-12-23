@@ -1,5 +1,6 @@
 package engine.gui;
 
+import javax.swing.BorderFactory;
 import javax.swing.InputMap;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -20,8 +21,11 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Graphics;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -51,8 +55,14 @@ final class GameHistoryPanel extends JPanel {
   /** The width of the move number column, in pixels. */
   private static final int NUMBER_COLUMN_WIDTH = 40;
 
-  /** The width of White's column and of Black's, in pixels. */
-  private static final int MOVE_COLUMN_WIDTH = 100;
+  /** The least width of White's column and of Black's, in pixels. */
+  private static final int MINIMUM_MOVE_COLUMN_WIDTH = 60;
+
+  /** The space between the edges of the panel and the text, in pixels. */
+  private static final int PADDING = 6;
+
+  /** The colour behind the highlighted move. */
+  private static final Color SHOWN_MOVE_COLOR = new Color(0xF0D98C);
 
   /** The colour of the side lines and comments. */
   private static final Color SIDE_LINE_COLOR = new Color(90, 90, 90);
@@ -76,9 +86,15 @@ final class GameHistoryPanel extends JPanel {
   /** The text of the moves. */
   private final JTextPane pane = createPane();
 
+  /** The names of the columns, above the moves. */
+  private final JTextPane header = createPane();
+
+  /** The width of White's column and of Black's, in pixels. */
+  private int moveColumnWidth = MINIMUM_MOVE_COLUMN_WIDTH;
+
   /** The painter of the highlighted move. */
   private final Highlighter.HighlightPainter painter =
-          new DefaultHighlighter.DefaultHighlightPainter(this.pane.getSelectionColor());
+          new DefaultHighlighter.DefaultHighlightPainter(SHOWN_MOVE_COLOR);
 
   /** The moves in the text, in the order they appear. */
   private final List<ListedMove> moves = new ArrayList<>();
@@ -132,14 +148,56 @@ final class GameHistoryPanel extends JPanel {
         }
       }
     });
-    final JTextPane header = createPane();
-    header.setFocusable(false);
-    header.setBackground(getBackground());
-    setColumnText(header, "\tWhite\tBlack");
+    this.pane.addComponentListener(new ComponentAdapter() {
+      @Override
+      public void componentResized(final ComponentEvent event) {
+        fitColumns();
+      }
+    });
+    this.header.setFocusable(false);
+    this.header.setForeground(Card.FAINT_TEXT);
+    setColumnText(this.header, "\tWhite\tBlack");
+    setOpaque(false);
+    setBorder(BorderFactory.createEmptyBorder(PADDING, PADDING, PADDING, PADDING));
     final JScrollPane scrollPane = new JScrollPane(this.pane);
-    scrollPane.setColumnHeaderView(header);
+    scrollPane.setBorder(BorderFactory.createEmptyBorder());
+    scrollPane.setBackground(Card.FACE);
+    scrollPane.setColumnHeaderView(this.header);
+    scrollPane.getViewport().setBackground(Card.FACE);
+    scrollPane.getColumnHeader().setBackground(Card.FACE);
     scrollPane.setPreferredSize(PREFERRED_SIZE);
     add(scrollPane, BorderLayout.CENTER);
+  }
+
+  @Override
+  protected void paintComponent(final Graphics graphics) {
+    Card.paint(graphics, getWidth(), getHeight());
+  }
+
+  /** Gives White's column and Black's half each of the width the move numbers leave. */
+  private void fitColumns() {
+    final int width = Math.max(MINIMUM_MOVE_COLUMN_WIDTH,
+            (this.pane.getWidth() - NUMBER_COLUMN_WIDTH) / 2);
+    if (width != this.moveColumnWidth) {
+      this.moveColumnWidth = width;
+      for (final JTextPane columns : List.of(this.header, this.pane)) {
+        final StyledDocument document = columns.getStyledDocument();
+        document.setParagraphAttributes(0, document.getLength() + 1, columnTabs(), false);
+      }
+    }
+  }
+
+  /**
+   * Returns the tabs that put text at the starts of White's column and Black's.
+   *
+   * @return The attributes that set them.
+   */
+  private SimpleAttributeSet columnTabs() {
+    final SimpleAttributeSet columns = new SimpleAttributeSet();
+    StyleConstants.setTabSet(columns, new TabSet(new TabStop[] {
+            new TabStop(NUMBER_COLUMN_WIDTH),
+            new TabStop(NUMBER_COLUMN_WIDTH + this.moveColumnWidth) }));
+    return columns;
   }
 
   /**
@@ -155,6 +213,7 @@ final class GameHistoryPanel extends JPanel {
     pane.setCaret(caret);
     pane.setNavigationFilter(new FixedCaret());
     pane.setEditable(false);
+    pane.setBackground(Card.FACE);
     pane.setCursor(Cursor.getDefaultCursor());
     return pane;
   }
@@ -166,12 +225,9 @@ final class GameHistoryPanel extends JPanel {
    * @param pane The text pane.
    * @param text The text.
    */
-  private static void setColumnText(final JTextPane pane, final String text) {
+  private void setColumnText(final JTextPane pane, final String text) {
     pane.setText(text);
-    final SimpleAttributeSet columns = new SimpleAttributeSet();
-    StyleConstants.setTabSet(columns, new TabSet(new TabStop[] {
-            new TabStop(NUMBER_COLUMN_WIDTH),
-            new TabStop(NUMBER_COLUMN_WIDTH + MOVE_COLUMN_WIDTH) }));
+    final SimpleAttributeSet columns = columnTabs();
     StyleConstants.setLeftIndent(columns, 0);
     final StyledDocument document = pane.getStyledDocument();
     document.setParagraphAttributes(0, text.length() + 1, columns, false);
@@ -439,7 +495,7 @@ final class GameHistoryPanel extends JPanel {
       final Rectangle start = placeOf(move.start);
       final Rectangle end = placeOf(move.end);
       final boolean broken = !move.inColumn && end.y > start.y;
-      final int right = move.inColumn ? start.x + MOVE_COLUMN_WIDTH : end.x;
+      final int right = move.inColumn ? start.x + this.moveColumnWidth : end.x;
       if (isOnLine(point, start) && point.x >= start.x && (broken || point.x < right) ||
               broken && isOnLine(point, end) && point.x < right) {
         return move.node;

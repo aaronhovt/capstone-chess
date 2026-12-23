@@ -9,6 +9,7 @@ import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Graphics;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.util.ArrayList;
@@ -35,7 +36,7 @@ final class EnginePanel extends JPanel {
   private static final int ROW_HEIGHT = 20;
 
   /** The height of the strip's top and bottom borders together, in pixels. */
-  private static final int BORDER_HEIGHT = 8;
+  private static final int BORDER_HEIGHT = 12;
 
   /** The width of the score at the start of each line row, in pixels. */
   private static final int SCORE_WIDTH = 64;
@@ -85,16 +86,24 @@ final class EnginePanel extends JPanel {
    */
   EnginePanel(final Runnable moveNowAction) {
     super(new BorderLayout(8, 0));
-    setBorder(BorderFactory.createEmptyBorder(BORDER_HEIGHT / 2, 8, BORDER_HEIGHT / 2, 8));
+    setBorder(BorderFactory.createEmptyBorder(BORDER_HEIGHT / 2, 12, BORDER_HEIGHT / 2, 12));
+    setOpaque(false);
+    this.rows.setOpaque(false);
     this.figures.setFont(this.figures.getFont().deriveFont(Font.BOLD));
     add(this.rows, BorderLayout.CENTER);
     this.moveNow.setFocusable(false);
     this.moveNow.setEnabled(false);
     this.moveNow.addActionListener(event -> moveNowAction.run());
     final JPanel buttonSpace = new JPanel(new GridBagLayout());
+    buttonSpace.setOpaque(false);
     buttonSpace.add(this.moveNow);
     add(buttonSpace, BorderLayout.EAST);
     setLineCount(1);
+  }
+
+  @Override
+  protected void paintComponent(final Graphics graphics) {
+    Card.paint(graphics, getWidth(), getHeight());
   }
 
   /**
@@ -115,6 +124,7 @@ final class EnginePanel extends JPanel {
       final JLabel moves = new JLabel(" ");
       moves.setFont(moves.getFont().deriveFont(Font.PLAIN));
       final JPanel row = new JPanel(new BorderLayout());
+      row.setOpaque(false);
       row.add(score, BorderLayout.WEST);
       row.add(moves, BorderLayout.CENTER);
       this.rows.add(row);

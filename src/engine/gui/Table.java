@@ -115,6 +115,9 @@ public final class Table {
   /** The number of lines analysis shows until another is chosen. */
   private static final int DEFAULT_ANALYSIS_LINES = 3;
 
+  /** The width of each side's column in the counts of a review, in pixels. */
+  private static final int SUMMARY_COLUMN_WIDTH = 96;
+
   /** The settings key of whether the evaluation is shown. */
   private static final String EVALUATION_KEY = "show-evaluation";
 
@@ -307,13 +310,15 @@ public final class Table {
     turnBoardToHuman();
     showEvaluation(this.settings.getBoolean(EVALUATION_KEY, true));
     this.boardView.setBestMoveShown(this.settings.getBoolean(BEST_MOVE_KEY, true));
-    final JPanel sidePanel = new JPanel(new BorderLayout());
-    sidePanel.add(this.clockPanel, BorderLayout.NORTH);
-    sidePanel.add(this.historyPanel, BorderLayout.CENTER);
-    sidePanel.add(this.evaluationGraph, BorderLayout.SOUTH);
-    frame.add(this.boardView, BorderLayout.CENTER);
-    frame.add(sidePanel, BorderLayout.EAST);
-    frame.add(this.enginePanel, BorderLayout.SOUTH);
+    final JPanel game = new JPanel(new GameLayout(this.boardView, this.clockPanel,
+            this.historyPanel, this.evaluationGraph, this.enginePanel));
+    game.setBackground(Card.BACKGROUND);
+    game.add(this.boardView);
+    game.add(this.clockPanel);
+    game.add(this.historyPanel);
+    game.add(this.evaluationGraph);
+    game.add(this.enginePanel);
+    frame.setContentPane(game);
     frame.setIconImages(BoardView.icon());
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
     new WindowPlacement(frame, this.settings);
@@ -663,7 +668,8 @@ public final class Table {
   }
 
   /**
-   * Creates the table of what a finished review found, with a column for each side.
+   * Creates the table of what a finished review found, with White's figures to the left of what they
+   * count and Black's to the right, in columns of the same width.
    *
    * @param review The review.
    * @return The table.
@@ -672,23 +678,27 @@ public final class Table {
     final GameReview.Summary white = review.summary(Alliance.WHITE);
     final GameReview.Summary black = review.summary(Alliance.BLACK);
     final Object[][] cells = {
-        { "", "White", "Black" },
-        { "Brilliant moves !!", white.brilliants(), black.brilliants() },
-        { "Great moves !", white.greats(), black.greats() },
-        { "Inaccuracies ?!", white.inaccuracies(), black.inaccuracies() },
-        { "Mistakes ?", white.mistakes(), black.mistakes() },
-        { "Blunders ??", white.blunders(), black.blunders() },
-        { "Engine's first choice", white.firstChoices() + " of " + white.moves(),
+        { "White", "", "Black" },
+        { white.brilliants(), "Brilliant moves !!", black.brilliants() },
+        { white.greats(), "Great moves !", black.greats() },
+        { white.inaccuracies(), "Inaccuracies ?!", black.inaccuracies() },
+        { white.mistakes(), "Mistakes ?", black.mistakes() },
+        { white.blunders(), "Blunders ??", black.blunders() },
+        { white.firstChoices() + " of " + white.moves(), "Engine's first choice",
             black.firstChoices() + " of " + black.moves() }
     };
-    final JPanel pane = new JPanel(new GridLayout(0, cells[0].length, 8, 6));
-    for (final Object[] row : cells) {
-      for (int column = 0; column < row.length; column++) {
-        final JLabel cell = new JLabel(row[column].toString(),
-                column == 0 ? SwingConstants.LEADING : SwingConstants.CENTER);
-        cell.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
-        pane.add(cell);
+    final JPanel pane = new JPanel(new BorderLayout(16, 0));
+    final String[] places = { BorderLayout.WEST, BorderLayout.CENTER, BorderLayout.EAST };
+    for (int column = 0; column < places.length; column++) {
+      final JPanel labels = new JPanel(new GridLayout(0, 1, 0, 6));
+      for (final Object[] row : cells) {
+        labels.add(new JLabel(row[column].toString(), SwingConstants.CENTER));
       }
+      if (column != 1) {
+        labels.setPreferredSize(new Dimension(SUMMARY_COLUMN_WIDTH,
+                labels.getPreferredSize().height));
+      }
+      pane.add(labels, places[column]);
     }
     return pane;
   }

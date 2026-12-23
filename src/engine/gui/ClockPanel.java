@@ -22,13 +22,10 @@ import java.awt.RenderingHints;
 final class ClockPanel extends JComponent {
 
   /** The size the panel asks the window for. */
-  private static final Dimension PREFERRED_SIZE = new Dimension(250, 132);
+  private static final Dimension PREFERRED_SIZE = new Dimension(250, 116);
 
   /** The milliseconds below which a clock shows tenths of a second. */
   private static final long TENTHS_BELOW_MILLIS = 20_000;
-
-  /** The colour behind the two clocks. */
-  private static final Color BACKGROUND = new Color(0x3A2B22);
 
   /** The colour of the running clock. */
   private static final Color RUNNING_FACE = new Color(0xEDE0C8);
@@ -48,7 +45,7 @@ final class ClockPanel extends JComponent {
   /** The colour of the text on a clock that has run out. */
   private static final Color FLAGGED_TEXT = new Color(0xFFF4EC);
 
-  /** The space around and between the clocks, in pixels. */
+  /** The space between the clocks, in pixels. */
   private static final int GAP = 8;
 
   /** White's milliseconds. */
@@ -93,13 +90,11 @@ final class ClockPanel extends JComponent {
       canvas.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       canvas.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
               RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-      canvas.setColor(BACKGROUND);
-      canvas.fillRect(0, 0, getWidth(), getHeight());
-      final int faceHeight = (getHeight() - 3 * GAP) / 2;
+      final int faceHeight = (getHeight() - GAP) / 2;
       final Alliance top = this.whiteOnTop ? Alliance.WHITE : Alliance.BLACK;
       final Alliance bottom = this.whiteOnTop ? Alliance.BLACK : Alliance.WHITE;
-      paintClock(canvas, top, GAP, faceHeight);
-      paintClock(canvas, bottom, 2 * GAP + faceHeight, faceHeight);
+      paintClock(canvas, top, 0, faceHeight);
+      paintClock(canvas, bottom, GAP + faceHeight, faceHeight);
     } finally {
       canvas.dispose();
     }
@@ -132,20 +127,19 @@ final class ClockPanel extends JComponent {
       face = IDLE_FACE;
       text = IDLE_TEXT;
     }
-    final int width = getWidth() - 2 * GAP;
     canvas.setColor(face);
-    canvas.fillRoundRect(GAP, top, width, height, height / 3, height / 3);
+    canvas.fillRoundRect(0, top, getWidth(), height, Card.ARC, Card.ARC);
     canvas.setColor(text);
 
     canvas.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, Math.max(9, height / 4)));
     final FontMetrics nameMetrics = canvas.getFontMetrics();
-    canvas.drawString(side.toString(), GAP + height / 4,
+    canvas.drawString(side.toString(), height / 4,
             top + (height + nameMetrics.getAscent() - nameMetrics.getDescent()) / 2);
 
     canvas.setFont(new Font(Font.MONOSPACED, Font.BOLD, Math.max(10, height / 2)));
     final FontMetrics timeMetrics = canvas.getFontMetrics();
     final String time = format(millis);
-    canvas.drawString(time, GAP + width - height / 4 - timeMetrics.stringWidth(time),
+    canvas.drawString(time, getWidth() - height / 4 - timeMetrics.stringWidth(time),
             top + (height + timeMetrics.getAscent() - timeMetrics.getDescent()) / 2);
   }
 

@@ -44,9 +44,6 @@ final class EvaluationGraph extends JPanel {
   /** The size the graph asks the window for. */
   private static final Dimension PREFERRED_SIZE = new Dimension(250, 116);
 
-  /** The space around the plot, in pixels. */
-  private static final int GAP = 8;
-
   /** The distance from the middle of a mark to its edge, in pixels. */
   private static final double MARK_RADIUS = 4.0;
 
@@ -56,11 +53,8 @@ final class EvaluationGraph extends JPanel {
   /** The narrowest the tint of the move shown is drawn, in pixels. */
   private static final double LEAST_TINT_WIDTH = 4.0;
 
-  /** The colour around the plot. */
-  private static final Color FRAME_COLOR = new Color(0x3A2B22);
-
   /** The colour of moves with no score. */
-  private static final Color EMPTY_COLOR = new Color(0x56443A);
+  private static final Color EMPTY_COLOR = new Color(0xD8C6A6);
 
   /** The colour of White's share. */
   private static final Color WHITE_COLOR = new Color(0xF4EEE2);
@@ -205,7 +199,7 @@ final class EvaluationGraph extends JPanel {
     if (this.moves.isEmpty()) {
       return -1;
     }
-    return Math.clamp((long) Math.floor((x - GAP) / moveWidth()), 0, this.moves.size() - 1);
+    return Math.clamp((long) Math.floor(x / moveWidth()), 0, this.moves.size() - 1);
   }
 
   /**
@@ -214,7 +208,7 @@ final class EvaluationGraph extends JPanel {
    * @return The width, in pixels.
    */
   private double moveWidth() {
-    return Math.max(1.0, getWidth() - 2.0 * GAP) / this.moves.size();
+    return Math.max(1.0, getWidth()) / this.moves.size();
   }
 
   /**
@@ -259,28 +253,27 @@ final class EvaluationGraph extends JPanel {
     try {
       canvas.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       canvas.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-      canvas.setColor(FRAME_COLOR);
+      final double height = getHeight();
+      canvas.setColor(EMPTY_COLOR);
       canvas.fillRect(0, 0, getWidth(), getHeight());
-      final double height = getHeight() - 2.0 * GAP;
-      if (this.moves.isEmpty() || height <= 0 || getWidth() <= 2 * GAP) {
+      if (this.moves.isEmpty()) {
         return;
       }
-      canvas.setColor(EMPTY_COLOR);
-      canvas.fill(new Rectangle2D.Double(GAP, GAP, getWidth() - 2.0 * GAP, height));
       paintShares(canvas, height);
       canvas.setColor(MIDDLE_COLOR);
-      canvas.fill(new Rectangle2D.Double(GAP, GAP + height / 2 - 0.5, getWidth() - 2.0 * GAP, 1));
+      canvas.fill(new Rectangle2D.Double(0, height / 2 - 0.5, getWidth(), 1));
       if (this.hoverIndex >= 0) {
         canvas.setColor(HOVER_COLOR);
-        canvas.fill(new Rectangle2D.Double(middleOf(this.hoverIndex) - 0.5, GAP, 1, height));
+        canvas.fill(new Rectangle2D.Double(middleOf(this.hoverIndex) - 0.5, 0, 1, height));
       }
       if (this.shownIndex >= 0) {
         final double width = Math.max(LEAST_TINT_WIDTH, moveWidth());
         canvas.setColor(SHOWN_TINT);
-        canvas.fill(new Rectangle2D.Double(Math.clamp(middleOf(this.shownIndex) - width / 2, GAP,
-                Math.max(GAP, getWidth() - GAP - width)), GAP, width, height));
+        canvas.fill(new Rectangle2D.Double(Math.clamp(middleOf(this.shownIndex) - width / 2, 0,
+                Math.max(0, getWidth() - width)), 0, width, height));
       }
       paintMarks(canvas, height);
+      Card.paintEdge(canvas, getWidth(), getHeight());
     } finally {
       canvas.dispose();
     }
@@ -293,7 +286,6 @@ final class EvaluationGraph extends JPanel {
    * @param height The height of the plot.
    */
   private void paintShares(final Graphics2D canvas, final double height) {
-    final double bottom = GAP + height;
     int first = 0;
     while (first < this.moves.size()) {
       if (this.moves.get(first).score() == null) {
@@ -301,20 +293,20 @@ final class EvaluationGraph extends JPanel {
         continue;
       }
       int end = first;
-      final double left = GAP + first * moveWidth();
+      final double left = first * moveWidth();
       final Path2D white = new Path2D.Double();
-      white.moveTo(left, bottom);
+      white.moveTo(left, height);
       white.lineTo(left, heightOf(first, height));
       while (end < this.moves.size() && this.moves.get(end).score() != null) {
         white.lineTo(middleOf(end), heightOf(end, height));
         end++;
       }
-      final double right = GAP + end * moveWidth();
+      final double right = end * moveWidth();
       white.lineTo(right, heightOf(end - 1, height));
-      white.lineTo(right, bottom);
+      white.lineTo(right, height);
       white.closePath();
       canvas.setColor(BLACK_COLOR);
-      canvas.fill(new Rectangle2D.Double(left, GAP, right - left, height));
+      canvas.fill(new Rectangle2D.Double(left, 0, right - left, height));
       canvas.setColor(WHITE_COLOR);
       canvas.fill(white);
       first = end;
@@ -335,10 +327,10 @@ final class EvaluationGraph extends JPanel {
       if (color == null || move.score() == null) {
         continue;
       }
-      final double x = middleOf(index);
       final double margin = MARK_OFFSET + MARK_RADIUS;
-      final double y = Math.clamp(heightOf(index, height), GAP + margin,
-              Math.max(GAP + margin, GAP + height - margin));
+      final double x = Math.clamp(middleOf(index), margin, Math.max(margin, getWidth() - margin));
+      final double y = Math.clamp(heightOf(index, height), margin,
+              Math.max(margin, height - margin));
       final Shape mark = move.glyph() == 1 || move.glyph() == 3 ? diamond(x, y - MARK_OFFSET) :
               new Ellipse2D.Double(x - MARK_RADIUS, y + MARK_OFFSET - MARK_RADIUS,
                       2 * MARK_RADIUS, 2 * MARK_RADIUS);
@@ -374,7 +366,7 @@ final class EvaluationGraph extends JPanel {
    * @return The distance from the left of the graph.
    */
   private double middleOf(final int index) {
-    return GAP + (index + 0.5) * moveWidth();
+    return (index + 0.5) * moveWidth();
   }
 
   /**
@@ -385,7 +377,7 @@ final class EvaluationGraph extends JPanel {
    * @return The distance from the top of the graph.
    */
   private double heightOf(final int index, final double height) {
-    return GAP + height * (1.0 - EnginePanel.whiteShare(this.moves.get(index).score()));
+    return height * (1.0 - EnginePanel.whiteShare(this.moves.get(index).score()));
   }
 
   /**

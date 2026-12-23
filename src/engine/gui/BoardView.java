@@ -19,6 +19,7 @@ import java.awt.Image;
 import java.awt.Point;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -34,15 +35,16 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * The chess board as one component. It draws the board as large as the component allows,
- * centred, with the files and ranks named in the frame, the two squares of the last move tinted,
- * the square of the selected piece tinted more strongly, and a red glow under the king of the side
- * to move when it is in check. It reports clicks on the squares, lets the player drag a piece the
- * listener allows to be picked up and reports where it is dropped, and shows the choice of piece
- * for a promoting pawn over the board. The board can be shown from either side. An evaluation bar
- * beside the board, as tall as the board and as wide as its frame, shows White's share of a score,
- * White's part lying toward White's side of the board; it can be hidden. A best move can be shown
- * as an arrow over the board, hidden along with the evaluation bar or on its own.
+ * The chess board as one component. It draws the board as large as the component allows, centred,
+ * in a frame with rounded corners, with the files and ranks named in the frame, the two squares of
+ * the last move tinted, the square of the selected piece tinted more strongly, and a red glow under
+ * the king of the side to move when it is in check. It reports clicks on the squares, lets the
+ * player drag a piece the listener allows to be picked up and reports where it is dropped, and
+ * shows the choice of piece for a promoting pawn over the board. The board can be shown from either
+ * side. An evaluation bar beside the board, as tall as the board and as wide as its frame, shows
+ * White's share of a score, White's part lying toward White's side of the board; it can be hidden.
+ * A best move can be shown as an arrow over the board, hidden along with the evaluation bar or on
+ * its own.
  *
  * @author Aaron Ho
  */
@@ -127,8 +129,8 @@ final class BoardView extends JComponent {
   /** The narrowest the frame around the squares is drawn, in pixels. */
   private static final int MINIMUM_FRAME_WIDTH = 16;
 
-  /** The frame is drawn at least this fraction of the board's width wide. */
-  private static final double FRAME_SHARE = 0.032;
+  /** The width of the frame as a fraction of the width of the eight squares of a row. */
+  private static final double FRAME_SHARE = 0.034;
 
   /** The height of the coordinate letters as a fraction of the frame width. */
   private static final double COORDINATE_FONT_SHARE = 0.62;
@@ -209,6 +211,9 @@ final class BoardView extends JComponent {
 
   /** The width of the border around the evaluation bar, in pixels. */
   private static final int BAR_BORDER = 2;
+
+  /** The width and height of the arc of the evaluation bar's corners, in pixels. */
+  private static final int BAR_ARC = 10;
 
   /** The colour of the best move arrow. */
   private static final Color ARROW_COLOR = new Color(30, 130, 80, 170);
@@ -513,6 +518,7 @@ final class BoardView extends JComponent {
    */
   void setEvaluationShown(final boolean shown) {
     this.evaluationShown = shown;
+    revalidate();
     repaint();
   }
 
@@ -572,7 +578,7 @@ final class BoardView extends JComponent {
               RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
       final int outer = layout.span() + 2 * layout.frame();
       canvas.setColor(FRAME_COLOR);
-      canvas.fillRect(layout.left(), layout.top(), outer, outer);
+      canvas.fillRoundRect(layout.left(), layout.top(), outer, outer, Card.ARC, Card.ARC);
       if (this.evaluationShown) {
         paintEvaluationBar(canvas, layout);
       }
@@ -636,17 +642,21 @@ final class BoardView extends JComponent {
     final int x = layout.left() - evaluationBarSpace(layout.frame());
     final int width = layout.frame();
     canvas.setColor(FRAME_COLOR);
-    canvas.fillRect(x, layout.top(), width, outer);
+    canvas.fillRoundRect(x, layout.top(), width, outer, BAR_ARC, BAR_ARC);
     final int innerX = x + BAR_BORDER;
     final int innerTop = layout.top() + BAR_BORDER;
     final int innerWidth = width - 2 * BAR_BORDER;
     final int innerHeight = outer - 2 * BAR_BORDER;
     final int whiteHeight = (int) Math.round(innerHeight * this.whiteShare);
+    final int innerArc = BAR_ARC - 2 * BAR_BORDER;
     canvas.setColor(BAR_BLACK_COLOR);
-    canvas.fillRect(innerX, innerTop, innerWidth, innerHeight);
-    canvas.setColor(BAR_WHITE_COLOR);
-    canvas.fillRect(innerX, this.flipped ? innerTop : innerTop + innerHeight - whiteHeight,
+    canvas.fillRoundRect(innerX, innerTop, innerWidth, innerHeight, innerArc, innerArc);
+    final Shape clip = canvas.getClip();
+    canvas.clipRect(innerX, this.flipped ? innerTop : innerTop + innerHeight - whiteHeight,
             innerWidth, whiteHeight);
+    canvas.setColor(BAR_WHITE_COLOR);
+    canvas.fillRoundRect(innerX, innerTop, innerWidth, innerHeight, innerArc, innerArc);
+    canvas.setClip(clip);
     canvas.setColor(BAR_MIDDLE_COLOR);
     canvas.fillRect(innerX, innerTop + innerHeight / 2 - 1, innerWidth, 2);
   }
@@ -846,20 +856,66 @@ final class BoardView extends JComponent {
    * @return The layout, or {@code null} if the component is too small to hold a square.
    */
   private Layout boardLayout() {
-    int side = Math.min(getWidth(), getHeight());
-    if (this.evaluationShown) {
-      final int roughFrame = Math.max(MINIMUM_FRAME_WIDTH, (int) (side * FRAME_SHARE));
-      side = Math.min(getWidth() - evaluationBarSpace(roughFrame), getHeight());
-    }
-    final int frame = Math.max(MINIMUM_FRAME_WIDTH, (int) (side * FRAME_SHARE));
-    final int square = (side - 2 * frame) / BoardUtils.NUM_TILES_PER_ROW;
-    if (square <= 0) {
+    final int square = squareWithin(getWidth(), getHeight());
+    if (square == 0) {
       return null;
     }
+    final Dimension size = sizeWith(square);
+    return new Layout((getWidth() - size.width) / 2 + size.width - size.height,
+            (getHeight() - size.height) / 2, frameWidth(square), square);
+  }
+
+  /**
+   * Returns the size of the largest board that fits in the given space, together with the
+   * evaluation bar when the bar is shown. A component of that size is filled by them.
+   *
+   * @param width The width of the space.
+   * @param height The height of the space.
+   * @return The size, empty if the space is too small to hold a square.
+   */
+  Dimension sizeWithin(final int width, final int height) {
+    final int square = squareWithin(width, height);
+    return square == 0 ? new Dimension() : sizeWith(square);
+  }
+
+  /**
+   * Returns the width of a square of the largest board that fits in the given space, together with
+   * the evaluation bar when the bar is shown.
+   *
+   * @param width The width of the space.
+   * @param height The height of the space.
+   * @return The width of a square, or 0 if the space is too small to hold one.
+   */
+  private int squareWithin(final int width, final int height) {
+    int square = Math.max(0, Math.min(width, height) / BoardUtils.NUM_TILES_PER_ROW);
+    while (square > 0 && (sizeWith(square).width > width || sizeWith(square).height > height)) {
+      square--;
+    }
+    return square;
+  }
+
+  /**
+   * Returns the size of the board, together with the evaluation bar when the bar is shown, for
+   * squares of the given width. Its height is the width and the height of the board alone.
+   *
+   * @param square The width of a square.
+   * @return The size.
+   */
+  private Dimension sizeWith(final int square) {
+    final int frame = frameWidth(square);
     final int outer = square * BoardUtils.NUM_TILES_PER_ROW + 2 * frame;
-    final int barSpace = this.evaluationShown ? evaluationBarSpace(frame) : 0;
-    return new Layout((getWidth() - outer - barSpace) / 2 + barSpace, (getHeight() - outer) / 2,
-            frame, square);
+    return new Dimension(outer + (this.evaluationShown ? evaluationBarSpace(frame) : 0), outer);
+  }
+
+  /**
+   * Returns the width of the frame around squares of the given width.
+   *
+   * @param square The width of a square.
+   * @return The width of the frame.
+   */
+  private static int frameWidth(final int square) {
+    return Math.max(MINIMUM_FRAME_WIDTH,
+            (int) (square * BoardUtils.NUM_TILES_PER_ROW * FRAME_SHARE));
   }
 
   /**
