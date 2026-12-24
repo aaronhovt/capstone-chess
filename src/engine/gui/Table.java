@@ -1652,12 +1652,15 @@ public final class Table {
   /**
    * Replaces the game with one of the given games, with the board at the end of the game and new
    * clocks there, which run at once unless the game's result is decided. The only game loads at
-   * once; of several, the one chosen in a {@link GamePicker} loads. The game's tags are kept for
-   * Save PGN, and side lines that could not be loaded in full are reported. A game that cannot be
-   * loaded is reported, and it, or a picker closed with no game loaded, leaves the game as it was.
+   * once; of several, the one chosen in a {@link GamePicker} loads. Replacing an unfinished game,
+   * as {@link #isGameUnfinished} describes, is confirmed first. The game's tags are kept for Save
+   * PGN, and side lines that could not be loaded in full are reported. A game that cannot be loaded
+   * is reported, and it, a picker closed with no game loaded or a replacement not confirmed leaves
+   * the game as it was.
    *
    * @param listing The games.
-   * @param source What the games were read from, which starts the picker's title.
+   * @param source What the games were read from, which starts the titles of the picker and of the
+   *               question.
    */
   private void chooseGame(final PgnReader.Listing listing, final String source) {
     final PgnReader.Game game;
@@ -1676,11 +1679,28 @@ public final class Table {
         return;
       }
     }
+    if (isGameUnfinished() && JOptionPane.showConfirmDialog(this.boardView,
+            "The game on the board is not finished. Replace it?", source,
+            JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+      return;
+    }
     if (!game.problems().isEmpty()) {
       JOptionPane.showMessageDialog(this.boardView, problemMessage(game.problems()),
               "Side lines cut short", JOptionPane.INFORMATION_MESSAGE);
     }
     startFrom(game.tree(), game.tags());
+  }
+
+  /**
+   * Returns whether the game has moves on its main line, has no result yet and, if it was loaded,
+   * has had its main line changed since.
+   *
+   * @return {@code true} if the game is unfinished.
+   */
+  private boolean isGameUnfinished() {
+    final List<String> moves = this.moveTree.getMainLineNotations();
+    return !moves.isEmpty() && !moves.equals(this.loadedMoves) &&
+            result(this.moveTree.positionAfter(this.moveTree.getMainLineEnd())).equals("*");
   }
 
   /**
