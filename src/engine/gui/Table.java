@@ -1150,8 +1150,9 @@ public final class Table {
   /**
    * Hides the promotion choice and the best move arrow if they are shown, returns the board to the
    * position being played if another is shown, records a loss on time if the side to move has run
-   * out of time, brings every panel up to date with the position, runs the clock of the side to
-   * move if the game goes on and stops the clocks if it has ended, and moves the game on. Outside
+   * out of time, brings every panel up to date with the position, shows a checkmate or draw on the
+   * evaluation bar as {@link #showBoardResult} describes, runs the clock of the side to move if
+   * the game goes on and stops the clocks if it has ended, and moves the game on. Outside
    * analysis mode that reports the end of the game if it has ended, or starts a search if the
    * computer is to move. In analysis mode it starts an analysis search unless the game has ended,
    * in which case the engine panel is cleared and nothing is reported. While a search is still
@@ -1166,6 +1167,7 @@ public final class Table {
     this.moveTree.follow(this.moveTree.getPlayed());
     showMoves(this.moveTree.getPlayed());
     redrawBoard();
+    showBoardResult();
     recordLossOnTime();
     final Player toMove = this.board.currentPlayer();
     final String ending = endOfGameMessage(toMove);
@@ -1191,6 +1193,20 @@ public final class Table {
     } else if (isComputerToMove()) {
       System.out.println(toMove + " is thinking....");
       startSearch(false);
+    }
+  }
+
+  /**
+   * Sets the evaluation bar to the result if the position has ended the game: all of it for the
+   * side that has given checkmate, or half for each side in a draw. In any other position, one a
+   * side has resigned or lost on time in included, the bar is left as it is.
+   */
+  private void showBoardResult() {
+    final Player toMove = this.board.currentPlayer();
+    if (toMove.isInCheckMate()) {
+      this.boardView.showEvaluation(toMove.getAlliance().isWhite() ? 0.0 : 1.0);
+    } else if (toMove.isInStaleMate() || BoardUtils.isDrawnPosition(this.board)) {
+      this.boardView.showEvaluation(0.5);
     }
   }
 
