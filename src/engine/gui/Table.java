@@ -62,6 +62,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
@@ -81,6 +82,7 @@ import java.util.SequencedMap;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 
 /**
  * The game window: the board with its evaluation bar, the move list, the graph of the game's scores
@@ -101,8 +103,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * analysis mode offers to make its line the main line or to delete it. Options, Review game marks
  * the brilliant, great and weak moves of the game and adds better ones for the weak ones as side
  * lines. Options, Copy FEN copies the position on the board, Save PGN writes the game and its side
- * lines to a file, and Load PGN and Paste PGN, or Ctrl+V, replace the game with a game from a file
- * or the clipboard. Everything else runs on the event dispatch thread.
+ * lines to a file, and Load PGN and Paste PGN or FEN, or Ctrl+V, replace the game with a game from
+ * a file or the clipboard, or with a new one from a position on the clipboard. Everything else runs
+ * on the event dispatch thread.
  *
  * @author Aaron Ho
  * @author dareTo81
@@ -162,7 +165,14 @@ public final class Table {
   /** The values of a Result tag that give a game that has ended. */
   private static final Set<String> DECIDED_RESULTS = Set.of("1-0", "0-1", "1/2-1/2");
 
-  /** The most games of one file or clipboard text Load PGN and Paste PGN list. */
+  /**
+   * What a text that starts with the piece placement of a Forsyth-Edwards Notation string matches,
+   * including a placement with one or two ranks too few or with ranks too many.
+   */
+  private static final Pattern FEN_START =
+          Pattern.compile("[1-8BKNPQRbknpqr]+(/[1-8BKNPQRbknpqr]+){5,}(\\s|$)");
+
+  /** The most games of one file or clipboard text that are listed. */
   private static final int MOST_LISTED_GAMES = 10_000;
 
   /** The most milliseconds a game review first searches each position for. */
@@ -415,7 +425,7 @@ public final class Table {
     options.add(MenuLook.divider());
     options.add(menuItem("Save PGN...", KeyEvent.VK_V, this::saveGame));
     options.add(menuItem("Load PGN...", KeyEvent.VK_L, this::loadGame));
-    final JMenuItem pasteItem = menuItem("Paste PGN", KeyEvent.VK_T, this::pasteGame);
+    final JMenuItem pasteItem = menuItem("Paste PGN or FEN", KeyEvent.VK_T, this::pasteGame);
     pasteItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_V,
             Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
     options.add(pasteItem);
@@ -997,13 +1007,13 @@ public final class Table {
   /**
    * Returns whether a key event is a press or release of V with the menu shortcut key, Ctrl on
    * Windows, and no other modifier, in the game window while no menu is open, and if it is a
-   * press, does Paste PGN once the event has been handled. The key events this returns
+   * press, does Paste PGN or FEN once the event has been handled. The key events this returns
    * {@code true} for go no further, so the component with the keyboard focus does not receive
    * them.
    *
    * @param event The key event.
    * @param frame The game window.
-   * @return {@code true} if the event was taken as Paste PGN.
+   * @return {@code true} if the event was taken as Paste PGN or FEN.
    */
   private boolean isPasteKey(final KeyEvent event, final JFrame frame) {
     if (event.getID() == KeyEvent.KEY_TYPED || event.getKeyCode() != KeyEvent.VK_V ||
@@ -1446,15 +1456,26 @@ public final class Table {
   }
 
   /**
-   * Asks for a Forsyth-Edwards Notation string and starts a game from the position it describes.
-   * A malformed string is reported and leaves the game as it was.
+   * Asks for a Forsyth-Edwards Notation string and starts a game from the position it describes,
+   * as {@link #startFromFen} does.
    */
   private void loadPosition() {
     final String fen = JOptionPane.showInputDialog(this.boardView, "Enter a FEN string:",
             "Load FEN", JOptionPane.PLAIN_MESSAGE);
-    if (fen == null || fen.isBlank()) {
-      return;
+    if (fen != null && !fen.isBlank()) {
+      startFromFen(fen, "Load FEN");
     }
+  }
+
+  /**
+   * Starts a game from the position a Forsyth-Edwards Notation string describes. Replacing an
+   * unfinished game is confirmed first, as {@link #confirmReplacement} does. A malformed string is
+   * reported, and it or a replacement not confirmed leaves the game as it was.
+   *
+   * @param fen The string.
+   * @param title The title of the question.
+   */
+  private void startFromFen(final String fen, final String title) {
     final Board loaded;
     try {
       loaded = FenParser.parse(fen);
@@ -1463,7 +1484,9 @@ public final class Table {
               JOptionPane.ERROR_MESSAGE);
       return;
     }
-    startFrom(new MoveTree(loaded), null);
+    if (confirmReplacement(title)) {
+      startFrom(new MoveTree(loaded), null);
+    }
   }
 
   /**
@@ -1580,15 +1603,14 @@ public final class Table {
   }
 
   /**
-   * Replaces the game with a game in the text on the clipboard, as {@link #chooseGame} does. A
+   * Replaces the game with what the text on the clipboard holds, as {@link #startFromText} does. A
    * clipboard that cannot be read or holds no text is reported and leaves the game as it was.
    */
   private void pasteGame() {
-    final PgnReader.Listing listing;
+    final String text;
     try {
-      final Object text = Toolkit.getDefaultToolkit().getSystemClipboard()
+      text = (String) Toolkit.getDefaultToolkit().getSystemClipboard()
               .getData(DataFlavor.stringFlavor);
-      listing = listGames(new StringReader((String) text));
     } catch (final IllegalStateException exception) {
       showPasteError("The clipboard is not available.");
       return;
@@ -1599,18 +1621,42 @@ public final class Table {
       showPasteError("Could not read the clipboard: " + exception.getMessage());
       return;
     }
+    startFromText(text);
+  }
+
+  /**
+   * Replaces the game with what a text holds. A text that starts with the piece placement of a
+   * Forsyth-Edwards Notation string starts a game from the position its first line describes, as
+   * {@link #startFromFen} does, and any other is read as Portable Game Notation, of which
+   * {@link #chooseGame} loads a game.
+   *
+   * @param text The text.
+   */
+  private void startFromText(final String text) {
+    final String content = text.strip();
+    if (FEN_START.matcher(content).lookingAt()) {
+      startFromFen(content.lines().findFirst().orElseThrow(), "Paste FEN");
+      return;
+    }
+    final PgnReader.Listing listing;
+    try {
+      listing = listGames(new StringReader(text));
+    } catch (final IOException exception) {
+      throw new UncheckedIOException(exception);
+    }
     if (listing != null) {
       chooseGame(listing, "Paste PGN");
     }
   }
 
   /**
-   * Reports a clipboard that Paste PGN cannot read.
+   * Reports a clipboard that Paste PGN or FEN cannot read.
    *
    * @param message What went wrong.
    */
   private void showPasteError(final String message) {
-    JOptionPane.showMessageDialog(this.boardView, message, "Paste PGN", JOptionPane.ERROR_MESSAGE);
+    JOptionPane.showMessageDialog(this.boardView, message, "Paste PGN or FEN",
+            JOptionPane.ERROR_MESSAGE);
   }
 
   /**
@@ -1652,11 +1698,11 @@ public final class Table {
   /**
    * Replaces the game with one of the given games, with the board at the end of the game and new
    * clocks there, which run at once unless the game's result is decided. The only game loads at
-   * once; of several, the one chosen in a {@link GamePicker} loads. Replacing an unfinished game,
-   * as {@link #isGameUnfinished} describes, is confirmed first. The game's tags are kept for Save
-   * PGN, and side lines that could not be loaded in full are reported. A game that cannot be loaded
-   * is reported, and it, a picker closed with no game loaded or a replacement not confirmed leaves
-   * the game as it was.
+   * once; of several, the one chosen in a {@link GamePicker} loads. Replacing an unfinished game
+   * is confirmed first, as {@link #confirmReplacement} does. The game's tags are kept for Save PGN,
+   * and side lines that could not be loaded in full are reported. A game that cannot be loaded is
+   * reported, and it, a picker closed with no game loaded or a replacement not confirmed leaves the
+   * game as it was.
    *
    * @param listing The games.
    * @param source What the games were read from, which starts the titles of the picker and of the
@@ -1679,9 +1725,7 @@ public final class Table {
         return;
       }
     }
-    if (isGameUnfinished() && JOptionPane.showConfirmDialog(this.boardView,
-            "The game on the board is not finished. Replace it?", source,
-            JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+    if (!confirmReplacement(source)) {
       return;
     }
     if (!game.problems().isEmpty()) {
@@ -1689,6 +1733,19 @@ public final class Table {
               "Side lines cut short", JOptionPane.INFORMATION_MESSAGE);
     }
     startFrom(game.tree(), game.tags());
+  }
+
+  /**
+   * Asks whether to replace the game on the board if it is unfinished, as {@link #isGameUnfinished}
+   * describes.
+   *
+   * @param title The title of the question.
+   * @return {@code true} if the game is not unfinished or the answer was yes.
+   */
+  private boolean confirmReplacement(final String title) {
+    return !isGameUnfinished() || JOptionPane.showConfirmDialog(this.boardView,
+            "The game on the board is not finished. Replace it?", title,
+            JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION;
   }
 
   /**

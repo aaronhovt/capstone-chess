@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The dialog that chooses one game of several for Load PGN and Paste PGN. It lists the games in a
+ * The dialog that chooses one of the games in a file or on the clipboard. It lists the games in a
  * table, which a click on a column's header sorts by that column, and shows only the games whose
  * players, result, date or event hold the text typed into its filter, ignoring case. A double
  * click on a game, or OK or Enter with a game selected, loads that game; a game that cannot be
