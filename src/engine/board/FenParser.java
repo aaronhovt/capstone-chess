@@ -102,7 +102,8 @@ public class FenParser {
   /**
    * The halfmove clock and fullmove number fields are optional. When present, the halfmove clock
    * is carried into the board for the fifty-move rule and the fullmove number is converted into
-   * a ply count. When absent, both default to zero.
+   * a ply count, which is odd when Black is to move. When absent, the halfmove clock defaults to
+   * zero and the fullmove number to one.
    *
    * @param fen The Forsyth-Edwards Notation string to parse.
    * @return The board described by the given notation string.
@@ -122,13 +123,15 @@ public class FenParser {
     final Pawn enPassantPawn = "-".equals(fields[3]) ? null :
             resolveEnPassantPawn(fields[3], nextMoveMaker, placedPawns);
     int halfMoveClock = 0;
-    int plyCount = 0;
+    int fullMoveNumber = 1;
     if (fields.length > HALF_MOVE_CLOCK_FIELD) {
       halfMoveClock = parseCounter(fields[HALF_MOVE_CLOCK_FIELD], 0, "halfmove clock");
-    } if (fields.length > FULL_MOVE_NUMBER_FIELD) {
-      final int fullMoveNumber = parseCounter(fields[FULL_MOVE_NUMBER_FIELD], 1, "fullmove number");
-      plyCount = ((fullMoveNumber - 1) * PLIES_PER_FULL_MOVE) + (nextMoveMaker.isWhite() ? 0 : 1);
     }
+    if (fields.length > FULL_MOVE_NUMBER_FIELD) {
+      fullMoveNumber = parseCounter(fields[FULL_MOVE_NUMBER_FIELD], 1, "fullmove number");
+    }
+    final int plyCount =
+            ((fullMoveNumber - 1) * PLIES_PER_FULL_MOVE) + (nextMoveMaker.isWhite() ? 0 : 1);
     final Board board = Board.of(squares, nextMoveMaker, enPassantPawn, halfMoveClock, plyCount);
     if (board.currentPlayer().getOpponent().isInCheck()) {
       throw new IllegalArgumentException(board.currentPlayer().getOpponent() +
