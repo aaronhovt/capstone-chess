@@ -42,6 +42,7 @@ import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.WindowConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.plaf.FontUIResource;
+import javax.swing.plaf.basic.BasicFileChooserUI;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dialog;
@@ -63,8 +64,11 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -1470,11 +1474,8 @@ public final class Table {
     if (chooser.showSaveDialog(this.boardView) != JFileChooser.APPROVE_OPTION) {
       return;
     }
-    File file = chooser.getSelectedFile();
+    final File file = withPgnEnding(chooser.getSelectedFile());
     this.settings.put(PGN_FOLDER_KEY, file.getAbsoluteFile().getParent());
-    if (!file.getName().toLowerCase().endsWith(".pgn")) {
-      file = new File(file.getParentFile(), file.getName() + ".pgn");
-    }
     if (file.exists() && JOptionPane.showConfirmDialog(this.boardView,
             file.getName() + " already exists. Replace it?", "Save PGN",
             JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
@@ -1482,37 +1483,35 @@ public final class Table {
     }
     try {
       Files.writeString(file.toPath(), gameText(), StandardCharsets.UTF_8);
-    } catch (final InvalidPathException exception) {
-      showNameError("Could not save " + file.getName(), "Save PGN");
-    } catch (final IOException exception) {
-      JOptionPane.showMessageDialog(this.boardView,
-              "Could not save " + file.getName() + ": " + exception.getMessage(), "Save PGN",
-              JOptionPane.ERROR_MESSAGE);
+    } catch (final InvalidPathException | IOException exception) {
+      showFileError("Could not save " + file.getName(), exception, "Save PGN");
     }
   }
 
   /**
-   * Asks for a file and replaces the game with a game in it, as {@link #chooseGame} does. A name
-   * that is not allowed or a file that cannot be read is reported and leaves the game as it was.
+   * Asks for a file, with no name filled in, and replaces the game with a game in it, as
+   * {@link #chooseGame} does. A name with no file of its own stands for the file with ".pgn" added,
+   * if there is one. A name that is not allowed or a file that cannot be read is reported and
+   * leaves the game as it was.
    */
   private void loadGame() {
     final JFileChooser chooser = pgnChooser();
     chooser.setSelectedFile(null);
+    if (chooser.getUI() instanceof final BasicFileChooserUI dialog) {
+      dialog.setFileName("");
+    }
     if (chooser.showOpenDialog(this.boardView) != JFileChooser.APPROVE_OPTION) {
       return;
     }
-    final File file = chooser.getSelectedFile();
+    final File chosen = chooser.getSelectedFile();
+    final File withEnding = withPgnEnding(chosen);
+    final File file = !chosen.exists() && withEnding.exists() ? withEnding : chosen;
     this.settings.put(PGN_FOLDER_KEY, file.getAbsoluteFile().getParent());
     final PgnReader.Listing listing;
     try {
       listing = listGames(file.toPath());
-    } catch (final InvalidPathException exception) {
-      showNameError("Could not read " + file.getName(), "Load PGN");
-      return;
-    } catch (final IOException exception) {
-      JOptionPane.showMessageDialog(this.boardView,
-              "Could not read " + file.getName() + ": " + exception.getMessage(), "Load PGN",
-              JOptionPane.ERROR_MESSAGE);
+    } catch (final InvalidPathException | IOException exception) {
+      showFileError("Could not read " + file.getName(), exception, "Load PGN");
       return;
     }
     if (listing != null) {
@@ -1521,14 +1520,44 @@ public final class Table {
   }
 
   /**
-   * Reports a file that has a name, or is in a folder with a name, that the system does not allow.
+   * Returns a file with ".pgn" added to its name, or the file itself if its name ends in that, in
+   * upper or lower case.
+   *
+   * @param file The file.
+   * @return The file whose name ends in ".pgn".
+   */
+  private static File withPgnEnding(final File file) {
+    return file.getName().toLowerCase().endsWith(".pgn") ? file :
+            new File(file.getParentFile(), file.getName() + ".pgn");
+  }
+
+  /**
+   * Reports a file that could not be written or read, and why.
    *
    * @param what What could not be done, without a full stop.
+   * @param failure The error.
    * @param title The title of the message.
    */
-  private void showNameError(final String what, final String title) {
-    JOptionPane.showMessageDialog(this.boardView, what + ".\nA file or folder name cannot end " +
-            "with a space or contain any of < > : \" | ? *", title, JOptionPane.ERROR_MESSAGE);
+  private void showFileError(final String what, final Exception failure, final String title) {
+    JOptionPane.showMessageDialog(this.boardView, what + ".\n" + fileErrorReason(failure), title,
+            JOptionPane.ERROR_MESSAGE);
+  }
+
+  /**
+   * Returns why a file could not be written or read.
+   *
+   * @param failure The error.
+   * @return The reason, in the system's words where it gives one.
+   */
+  private static String fileErrorReason(final Exception failure) {
+    return switch (failure) {
+      case InvalidPathException _ -> "A file or folder name cannot end with a space or contain " +
+              "any of < > : \" | ? *";
+      case AccessDeniedException _ -> "Access to the file or its folder was denied.";
+      case NoSuchFileException _ -> "The file or its folder was not found.";
+      case FileSystemException error when error.getReason() != null -> error.getReason();
+      default -> failure.getMessage() == null ? failure.toString() : failure.getMessage();
+    };
   }
 
   /**
