@@ -91,7 +91,8 @@ import java.util.regex.Pattern;
  * it, searching on a background thread at the strength and under the time control that dialog sets.
  * The window opens on a new game with the choices last made in that dialog, or at first with a
  * human as White and the computer as Black, and with the View menu as it was left. Under a game
- * clock both sides' clocks are shown above the move list, and a side whose clock runs out loses.
+ * clock both sides' clocks are shown above the move list, and a side whose clock runs out loses; in
+ * the game the window opens on, the human's clock first runs once the human has played a move.
  * Options, Move now, or the space bar while the computer is searching, makes it play from what it
  * has found so far, and Options, Resign ends the game as lost for the human. In analysis mode the
  * human moves for both sides, the clocks stop, and the engine searches the position without limit,
@@ -250,6 +251,12 @@ public final class Table {
 
   /** The clocks of the game under a game clock, or {@code null} under any other time control. */
   private GameClock clock;
+
+  /**
+   * Whether the clock of a human to move does not run, which holds in the game the window opens on
+   * until a human plays a move.
+   */
+  private boolean clockAwaitsHuman = true;
 
   /** The square of the piece the human has selected, or -1. */
   private int selectedSquare = -1;
@@ -866,9 +873,10 @@ public final class Table {
   /**
    * Starts the clock of the side to move if the game goes on, or stops both clocks if it has
    * ended, and runs the clock timer only while a clock runs. In analysis mode, while the dialog of
-   * New Game and Setup Game is open, and in a game loaded with its result decided that has not been
-   * played on, the clocks are stopped whether or not the game goes on, and with no game clock the
-   * timer is only stopped.
+   * New Game and Setup Game is open, in a game loaded with its result decided that has not been
+   * played on, and with a human to move in the game the window opened on before a human has played a
+   * move, the clocks are stopped whether or not the game goes on, and with no game clock the timer
+   * is only stopped.
    *
    * @param gameGoesOn Whether the game goes on.
    */
@@ -880,7 +888,8 @@ public final class Table {
       this.clockTimer.stop();
       return;
     }
-    if (gameGoesOn && !this.loadedGameOver && !this.setupOpen) {
+    if (gameGoesOn && !this.loadedGameOver && !this.setupOpen &&
+            (!this.clockAwaitsHuman || isComputerToMove())) {
       this.clock.start(this.board.currentPlayer().getAlliance());
       this.clockTimer.start();
     } else {
@@ -1437,6 +1446,7 @@ public final class Table {
     this.gameDate = gameDate(tags == null ? null : tags.get("Date"));
     this.loadedMoves = tree.getMainLineNotations();
     this.loss = null;
+    this.clockAwaitsHuman = false;
     newClock();
     positionReplaced();
   }
@@ -2096,6 +2106,9 @@ public final class Table {
             !this.clock.moveMade(this.board.currentPlayer().getAlliance())) {
       afterPositionChange();
       return;
+    }
+    if (!isComputerToMove()) {
+      this.clockAwaitsHuman = false;
     }
     this.moveTree.play(move, this.board, !this.analysing);
     if (!this.analysing) {
