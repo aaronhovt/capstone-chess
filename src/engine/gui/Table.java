@@ -64,6 +64,7 @@ import java.io.StringReader;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -1460,7 +1461,8 @@ public final class Table {
   /**
    * Asks for a file and writes the game to it in Portable Game Notation, as {@link #gameText}
    * gives it. A name that does not end in ".pgn" is given that ending, replacing a file that exists
-   * is confirmed first, and a file that cannot be written is reported.
+   * is confirmed first, and a name that is not allowed or a file that cannot be written is
+   * reported.
    */
   private void saveGame() {
     final JFileChooser chooser = pgnChooser();
@@ -1480,6 +1482,8 @@ public final class Table {
     }
     try {
       Files.writeString(file.toPath(), gameText(), StandardCharsets.UTF_8);
+    } catch (final InvalidPathException exception) {
+      showNameError("Could not save " + file.getName(), "Save PGN");
     } catch (final IOException exception) {
       JOptionPane.showMessageDialog(this.boardView,
               "Could not save " + file.getName() + ": " + exception.getMessage(), "Save PGN",
@@ -1488,8 +1492,8 @@ public final class Table {
   }
 
   /**
-   * Asks for a file and replaces the game with a game in it, as {@link #chooseGame} does. A file
-   * that cannot be read is reported and leaves the game as it was.
+   * Asks for a file and replaces the game with a game in it, as {@link #chooseGame} does. A name
+   * that is not allowed or a file that cannot be read is reported and leaves the game as it was.
    */
   private void loadGame() {
     final JFileChooser chooser = pgnChooser();
@@ -1502,6 +1506,9 @@ public final class Table {
     final PgnReader.Listing listing;
     try {
       listing = listGames(file.toPath());
+    } catch (final InvalidPathException exception) {
+      showNameError("Could not read " + file.getName(), "Load PGN");
+      return;
     } catch (final IOException exception) {
       JOptionPane.showMessageDialog(this.boardView,
               "Could not read " + file.getName() + ": " + exception.getMessage(), "Load PGN",
@@ -1511,6 +1518,17 @@ public final class Table {
     if (listing != null) {
       chooseGame(listing, "Load PGN: " + file.getName());
     }
+  }
+
+  /**
+   * Reports a file that has a name, or is in a folder with a name, that the system does not allow.
+   *
+   * @param what What could not be done, without a full stop.
+   * @param title The title of the message.
+   */
+  private void showNameError(final String what, final String title) {
+    JOptionPane.showMessageDialog(this.boardView, what + ".\nA file or folder name cannot end " +
+            "with a space or contain any of < > : \" | ? *", title, JOptionPane.ERROR_MESSAGE);
   }
 
   /**
