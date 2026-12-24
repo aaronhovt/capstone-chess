@@ -1067,8 +1067,9 @@ public final class Table {
    * Goes to the position after the given move, unless it is already on the board. In analysis
    * mode moves are taken back and played on the board to reach it and the position is analysed,
    * as after an undo. Otherwise the position is only shown: the selection and the promotion choice
-   * are cleared, and no piece can be picked up until the board shows the position being played
-   * again, which it does once that position is gone to or the game moves on.
+   * are cleared, a piece being dragged is put back, and no piece can be picked up until the board
+   * shows the position being played again, which it does once that position is gone to or the game
+   * moves on.
    *
    * @param move The move, or the start of the move tree.
    */
@@ -1082,6 +1083,7 @@ public final class Table {
       return;
     }
     this.boardView.cancelPromotionChoice();
+    this.boardView.cancelDrag();
     this.selectedSquare = -1;
     this.moveTree.follow(move);
     this.browsedBoard = move == this.moveTree.getPlayed() ? null :
@@ -1431,11 +1433,12 @@ public final class Table {
 
   /**
    * Stops the running search, whose move belongs to the position just left, clears the selection,
-   * the engine panel and the evaluation bar, which belong to that position too, and moves the game
-   * on.
+   * the engine panel and the evaluation bar, which belong to that position too, puts back a piece
+   * being dragged and moves the game on.
    */
   private void positionReplaced() {
     stopSearch();
+    this.boardView.cancelDrag();
     this.selectedSquare = -1;
     this.enginePanel.clear();
     this.boardView.showEvaluation(0.5);

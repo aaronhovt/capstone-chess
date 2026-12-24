@@ -257,7 +257,10 @@ final class BoardView extends JComponent {
    */
   private int heldButton = MouseEvent.NOBUTTON;
 
-  /** The square the held button was pressed on, or -1 if it was pressed off the squares. */
+  /**
+   * The square the held button was pressed on, or -1 if it was pressed off the squares or its
+   * release is to be ignored.
+   */
   private int pressedSquare = -1;
 
   /** The square of the piece picked up with the held button, or -1 if none was. */
@@ -433,6 +436,17 @@ final class BoardView extends JComponent {
     } else if (square >= 0 && square == pressed) {
       this.listener.squareClicked(square, event);
     }
+    repaint();
+  }
+
+  /**
+   * Puts the picked-up piece back on its square, if there is one, and ignores the release of the
+   * held mouse button. Must be called on the event dispatch thread.
+   */
+  void cancelDrag() {
+    this.pressedSquare = -1;
+    this.dragOrigin = -1;
+    this.dragPoint = null;
     repaint();
   }
 
