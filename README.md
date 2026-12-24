@@ -28,8 +28,9 @@ Each entry on the [Releases](https://github.com/aaronhovt/capstone-chess/release
 both jars, from 4.2 on also the UCI engine packaged for Windows, and from 4.3 on the graphical
 interface packaged the same way.
 
-`capstone-chess-gui.jar` is the graphical interface. It is self contained, evaluation network and
-piece artwork included.
+`capstone-chess-gui.jar` is the graphical interface. It is self contained, evaluation network,
+piece artwork, and opening book included. The computer plays its first moves from the book, at random
+but more often the more of the book's lines play them. The UCI engine has no book of its own.
 
 ```
 java -jar capstone-chess-gui.jar
@@ -89,7 +90,7 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | Target | Effect |
 | --- | --- |
 | `uci` | Compiles the engine and packages `capstone-chess-uci.jar` with the evaluation network inside it. |
-| `gui` | Compiles the interface and packages `capstone-chess-gui.jar` with the evaluation network and the piece artwork inside it. |
+| `gui` | Compiles the interface and packages `capstone-chess-gui.jar` with the evaluation network, the piece artwork, and the opening book inside it. |
 | `perft` | Compiles `PerftSuite`. |
 | `tactical` | Compiles `TacticalSuite`. |
 | `book` | Compiles `OpeningBook`. |
@@ -128,9 +129,9 @@ java --add-modules jdk.incubator.vector -cp out/gui engine.EngineDriver
 Substitute another entry point for a different target: `src/engine/uci/UciEngine.java` for the UCI
 engine, or any of the suite classes in `src/engine/testing`. None of them needs anything on the
 classpath beyond its own output directory. Run from the repository root, they read the evaluation
-network from `nets/default.nnue`, and the interface reads the piece artwork from `art/simple/`. The
-build script copies the network into each output directory, and the artwork into the interface's,
-instead.
+network from `nets/default.nnue`, and the interface reads the piece artwork from `art/simple/` and
+the opening book from `book/`. The build script copies the network into each output directory, and
+the artwork and the book into the interface's, instead.
 
 The evaluation network's arithmetic uses the incubating Vector API, so `javac` and `java` both need
 `--add-modules jdk.incubator.vector`, and `java` prints a warning about the incubator module when it

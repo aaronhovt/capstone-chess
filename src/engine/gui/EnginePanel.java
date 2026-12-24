@@ -17,12 +17,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The strip along the bottom of the window that shows the computer's latest finished iteration:
- * a row of figures giving the depth, the nodes searched, the speed and the time, and below it one
- * row for each line the search finds, each giving the line's score and its moves in move list
- * notation. While the evaluation is hidden the line rows are left empty. A Move now button at the
- * right end is enabled only while the computer is searching for a move to play. Every method must
- * be called on the event dispatch thread.
+ * The strip along the bottom of the window that shows the computer's latest finished iteration, or
+ * that its latest move came from the opening book. An iteration is shown as a row of figures giving
+ * the depth, the nodes searched, the speed and the time, and below it one row for each line the
+ * search finds, each giving the line's score and its moves in move list notation. While the
+ * evaluation is hidden the line rows are left empty. A Move now button at the right end is enabled
+ * only while the computer is searching for a move to play. Every method must be called on the event
+ * dispatch thread.
  *
  * @author Aaron Ho
  */
@@ -43,6 +44,9 @@ final class EnginePanel extends JPanel {
 
   /** The space between the figures on their line. */
   private static final String FIGURE_GAP = "     ";
+
+  /** What the row of figures shows after a move from the opening book. */
+  private static final String BOOK_MOVE = "Opening book";
 
   /** The centipawn score scale of the curve that turns a score into White's share of the bar. */
   private static final double SHARE_SCALE = 400.0;
@@ -68,13 +72,11 @@ final class EnginePanel extends JPanel {
   /** Whether the score and the best line are shown. */
   private boolean evaluationShown = true;
 
-  /** The depth of the latest iteration as text, or {@code null} if none is shown. */
-  private String shownDepth;
-
   /**
-   * The nodes, speed and time of the latest iteration as text, or {@code null} if none is shown.
+   * The row of figures: those of the latest iteration, the words that name the opening book, or a
+   * space if neither is shown.
    */
-  private String shownStatistics;
+  private String shownFigures = " ";
 
   /** The lines of the latest iteration, best first, empty if none is shown. */
   private List<Line> shownLines = List.of();
@@ -147,18 +149,23 @@ final class EnginePanel extends JPanel {
    */
   void showIteration(final int depth, final long nodes, final long millis,
                      final List<Line> lines) {
-    this.shownDepth = "Depth " + depth;
-    this.shownStatistics = count(nodes) + " nodes" + FIGURE_GAP +
+    this.shownFigures = "Depth " + depth + FIGURE_GAP + count(nodes) + " nodes" + FIGURE_GAP +
             count(nodes * 1000 / Math.max(1, millis)) + " n/s" + FIGURE_GAP +
             String.format(Locale.ROOT, "%.1f s", millis / 1000.0);
     this.shownLines = List.copyOf(lines);
     refresh();
   }
 
+  /** Shows that the computer's move came from the opening book, in place of an iteration. */
+  void showBookMove() {
+    this.shownFigures = BOOK_MOVE;
+    this.shownLines = List.of();
+    refresh();
+  }
+
   /** Empties the strip. */
   void clear() {
-    this.shownDepth = null;
-    this.shownStatistics = null;
+    this.shownFigures = " ";
     this.shownLines = List.of();
     refresh();
   }
@@ -182,10 +189,9 @@ final class EnginePanel extends JPanel {
     this.moveNow.setEnabled(enabled);
   }
 
-  /** Puts the latest iteration's text, or nothing, into the rows. */
+  /** Puts the text now to be shown into the rows. */
   private void refresh() {
-    this.figures.setText(this.shownDepth == null ? " " :
-            this.shownDepth + FIGURE_GAP + this.shownStatistics);
+    this.figures.setText(this.shownFigures);
     for (int index = 0; index < this.lineScores.size(); index++) {
       final Line shown = this.evaluationShown && index < this.shownLines.size() ?
               this.shownLines.get(index) : null;

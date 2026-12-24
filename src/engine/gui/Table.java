@@ -80,6 +80,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Pattern;
@@ -88,7 +89,8 @@ import java.util.regex.Pattern;
  * The game window: the board with its evaluation bar, the move list, the graph of the game's scores
  * while it has any, the engine panel, and the Options, View and Help menus. A human plays a side by
  * clicking squares, and the computer plays the sides the dialog of New Game and Setup Game gives
- * it, searching on a background thread at the strength and under the time control that dialog sets.
+ * it, from the opening book while the position is in it and otherwise searching on a background
+ * thread at the strength and under the time control that dialog sets.
  * The window opens on a new game with the choices last made in that dialog, or at first with a
  * human as White and the computer as Black, and with the View menu as it was left. Under a game
  * clock both sides' clocks are shown above the move list, and a side whose clock runs out loses; in
@@ -146,10 +148,10 @@ public final class Table {
   private static final int LIMITED_TABLE_SIZE_MB = 16;
 
   /**
-   * The fewest milliseconds the computer takes over a move below full strength, unless the time
-   * control gives the move less.
+   * The fewest milliseconds the computer takes over a move from the opening book or below full
+   * strength, unless the time control gives the move less.
    */
-  private static final long LIMITED_REPLY_MILLIS = 500;
+  private static final long SHORTEST_REPLY_MILLIS = 500;
 
   /** The milliseconds between updates of the clocks shown while a clock runs. */
   private static final int CLOCK_TICK_MILLIS = 100;
@@ -181,6 +183,10 @@ public final class Table {
 
   /** The choices kept from one run to the next. */
   private final Settings settings = new Settings();
+
+  /** The opening book the computer plays from, read on a background thread. */
+  private final CompletableFuture<OpeningMoves> openingMoves =
+          CompletableFuture.supplyAsync(OpeningMoves::read);
 
   /** The view of the board. */
   private final BoardView boardView;
@@ -2127,6 +2133,9 @@ public final class Table {
    * played when it finishes, unless the game has moved on in the meantime, the computer no longer
    * plays the side to move or the search is outdated; an analysis search's move is never played.
    * <p>
+   * A search for the computer's move that starts in a position of the opening book searches nothing
+   * and returns a move {@link OpeningMoves#choose} picks, whatever the computer's strength.
+   * <p>
    * When the Setup Game dialog gives the computer less than full strength, a search for its move
    * runs on {@link #limitedEngine()}, finds a line for every legal move, no deeper than the
    * {@link SkillLevel} searches, and returns the move the level chooses from them.
@@ -2150,6 +2159,12 @@ public final class Table {
      * strength and used only on the background thread.
      */
     private final List<AlphaBeta.Iteration> finishedLines = new ArrayList<>();
+
+    /**
+     * Whether the move returned came from the opening book, set on the background thread before it
+     * returns the move.
+     */
+    private boolean fromBook;
 
     /** The node count of the latest record passed. */
     private long latestNodes;
@@ -2269,9 +2284,10 @@ public final class Table {
     }
 
     /**
-     * Searches this search's copy of the position, on a background thread. Below full strength the
-     * move is returned no sooner than {@link #LIMITED_REPLY_MILLIS} after the search started, or
-     * than the time planned for it if that is shorter.
+     * Searches this search's copy of the position, or picks a move for it from the opening book, on
+     * a background thread. A move from the book, and any move below full strength, is returned no
+     * sooner than {@link #SHORTEST_REPLY_MILLIS} after this started, or than the time planned for it
+     * if that is shorter.
      *
      * @return The move to play, or the null move if the side to move has no legal move.
      * @throws InterruptedException If the thread is interrupted while it holds a move back.
@@ -2279,6 +2295,13 @@ public final class Table {
     @Override
     protected Move doInBackground() throws InterruptedException {
       final long startNanos = System.nanoTime();
+      final Move bookMove = this.analysis ? null : Table.this.openingMoves.join()
+              .choose(this.searchBoard, ThreadLocalRandom.current());
+      if (bookMove != null) {
+        this.fromBook = true;
+        holdBack(startNanos);
+        return bookMove;
+      }
       final Move best = this.searchEngine.execute(this.searchBoard, this.searchDepth,
               AlphaBeta.UNLIMITED_NODES, this.softTimeLimitMillis, this.timeLimitMillis);
       if (this.finishedLines.isEmpty()) {
@@ -2287,10 +2310,21 @@ public final class Table {
       final Move chosen = legalMove(this.searchBoard,
               this.level.chooseLine(this.finishedLines, ThreadLocalRandom.current())
                       .principalVariation()[0]);
+      holdBack(startNanos);
+      return chosen == null ? best : chosen;
+    }
+
+    /**
+     * Waits until {@link #SHORTEST_REPLY_MILLIS}, or the time planned for the move if that is
+     * shorter, has passed since the given time.
+     *
+     * @param startNanos The {@link System#nanoTime()} at which work on the move started.
+     * @throws InterruptedException If the thread is interrupted while it waits.
+     */
+    private void holdBack(final long startNanos) throws InterruptedException {
       final long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000;
       Thread.sleep(Math.max(0,
-              Math.min(LIMITED_REPLY_MILLIS, this.softTimeLimitMillis) - elapsedMillis));
-      return chosen == null ? best : chosen;
+              Math.min(SHORTEST_REPLY_MILLIS, this.softTimeLimitMillis) - elapsedMillis));
     }
 
     /**
@@ -2401,7 +2435,8 @@ public final class Table {
      * Plays the move a search for the computer's move found, as {@link #play} does, unless the
      * position the search was run against has since changed, the computer no longer plays the
      * side to move, the search is outdated or it found no move, any of which it reports on
-     * {@link System#out}. An analysis search's move is not played.
+     * {@link System#out}. A move played from the opening book is named as one on the engine panel.
+     * An analysis search's move is not played.
      *
      * @param bestMove The move the search returned.
      */
@@ -2429,6 +2464,9 @@ public final class Table {
       if (bestMove == Move.nullMove()) {
         System.out.println("The search returned no move, so there is nothing to play.");
         return;
+      }
+      if (this.fromBook) {
+        Table.this.enginePanel.showBookMove();
       }
       play(bestMove);
     }

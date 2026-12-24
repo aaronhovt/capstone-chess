@@ -365,6 +365,13 @@ if not exist "%OUT%\%~1\nets" mkdir "%OUT%\%~1\nets"
 copy /y nets\default.nnue "%OUT%\%~1\nets\default.nnue" >nul || exit /b 1
 exit /b 0
 
+:copyBook
+rem %1 is the output subdirectory. Copies the opening book into it, where the interface reads it as
+rem the classpath resource book/openings.txt.
+if not exist "%OUT%\%~1\book" mkdir "%OUT%\%~1\book"
+copy /y book\openings.txt "%OUT%\%~1\book\openings.txt" >nul || exit /b 1
+exit /b 0
+
 :copyArtwork
 rem %1 is the output subdirectory. Copies the piece artwork into it, where the interface reads it
 rem as the classpath resources art/simple/*.svg.
@@ -411,6 +418,7 @@ call :compile "gui" "src\engine\EngineDriver.java" || exit /b 1
 call :copyLegalNotices "gui" || exit /b 1
 call :copyNetwork "gui" || exit /b 1
 call :copyArtwork "gui" || exit /b 1
+call :copyBook "gui" || exit /b 1
 call :packageJar "gui" "%GUI_JAR%" %GUI_MAIN% || exit /b 1
 exit /b 0
 
