@@ -26,34 +26,34 @@ import java.util.random.RandomGenerator;
 public enum SkillLevel {
 
   /** The weakest level. */
-  LEVEL_1("Level 1", 1, 1.6, 450),
+  LEVEL_1("Level 1", 1, 1.6, 150),
 
   /** The second level. */
-  LEVEL_2("Level 2", 1, 0.8, 700),
+  LEVEL_2("Level 2", 1, 0.8, 450),
 
   /** The third level. */
-  LEVEL_3("Level 3", 2, 0.6, 950),
+  LEVEL_3("Level 3", 2, 0.6, 850),
 
   /** The fourth level. */
-  LEVEL_4("Level 4", 2, 0.4, 1250),
+  LEVEL_4("Level 4", 2, 0.4, 1150),
 
   /** The fifth level. */
-  LEVEL_5("Level 5", 3, 0.42, 1400),
+  LEVEL_5("Level 5", 3, 0.42, 1300),
 
   /** The sixth level. */
-  LEVEL_6("Level 6", 3, 0.28, 1750),
+  LEVEL_6("Level 6", 3, 0.28, 1600),
 
   /** The seventh level. */
-  LEVEL_7("Level 7", 4, 0.2, 1900),
+  LEVEL_7("Level 7", 4, 0.2, 1750),
 
   /** The eighth level. */
-  LEVEL_8("Level 8", 5, 0.14, 2100),
+  LEVEL_8("Level 8", 5, 0.14, 2000),
 
   /** The ninth level. */
   LEVEL_9("Level 9", 6, 0.09, 2200),
 
   /** The strongest limited level. */
-  LEVEL_10("Level 10", 8, 0.05, 2650),
+  LEVEL_10("Level 10", 8, 0.05, 2500),
 
   /** No limit on the depth, and the best move found is played. */
   FULL_STRENGTH("Full strength", Integer.MAX_VALUE, 0, 0);
@@ -221,7 +221,7 @@ public enum SkillLevel {
   /**
    * Returns the name shown to the user, with the estimated rating of a limited level.
    *
-   * @return The name, such as "Level 1 (about 450)" or "Full strength".
+   * @return The name, such as "Level 1 (about 150)" or "Full strength".
    */
   @Override
   public String toString() {

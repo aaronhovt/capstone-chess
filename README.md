@@ -58,7 +58,7 @@ or `stop` arrives, with the time spent pondering counted against the move's limi
 `UCI_Chess960` on, castles are read and written as the king taking its own rook, as Chess960
 interfaces expect. `fen` reads castling rights in both the X-FEN and Shredder-FEN forms, so it sets
 up Chess960 positions as well as standard ones. With `UCI_LimitStrength` on, the engine plays at
-about the rating `UCI_Elo` sets, 450 to 2650 on the scale of Stockfish's option of the same name.
+about the rating `UCI_Elo` sets, 150 to 2500 on the scale of Stockfish's option of the same name.
 The engine identifies itself as `capstone-chess`
 followed by the version the jar was built as, such as `capstone-chess 4.2`.
 
