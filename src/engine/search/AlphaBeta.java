@@ -79,6 +79,9 @@ public class AlphaBeta {
   /** The depth of the deepest iteration the most recent search finished. */
   private volatile int lastDepth;
 
+  /** The selective depth of the best move's line in that iteration. */
+  private volatile int lastSelectiveDepth;
+
   /** The principal variation of the move the most recent search returned, as packed moves. */
   private volatile int[] lastPrincipalVariation = NO_VARIATION;
 
@@ -773,6 +776,7 @@ public class AlphaBeta {
     int[] bestVariation = NO_VARIATION;
     int bestScore = 0;
     int bestDepth = 0;
+    int bestSelectiveDepth = 0;
     int stableIterations = 0;
     final int lines = this.multiPv == 1 ? 1 : Math.max(1,
             Math.min(this.multiPv, legalMoveCount(board, unlistedMoves)));
@@ -850,6 +854,7 @@ public class AlphaBeta {
         }
 
         bestDepth = currentDepth;
+        bestSelectiveDepth = best.selectiveDepth();
         stableIterations = sameMove ? stableIterations + 1 : 0;
 
         if (currentDepth == 1) {
@@ -875,12 +880,13 @@ public class AlphaBeta {
 
         final Consumer<Iteration> listener = this.iterationListener;
         if (listener != null) {
-          listener.accept(new Iteration(currentDepth, 1, bestScore, totalNodes,
+          listener.accept(new Iteration(currentDepth, bestSelectiveDepth, 1, bestScore, totalNodes,
                   executionTime, extendedVariation(mainBoard, bestVariation, currentDepth)));
           for (int line = 1; line < lines; line++) {
-            listener.accept(new Iteration(currentDepth, line + 1, lineResults[line].score(),
-                    totalNodes, executionTime, extendedVariation(mainBoard,
-                            lineResults[line].principalVariation(), currentDepth)));
+            listener.accept(new Iteration(currentDepth, lineResults[line].selectiveDepth(),
+                    line + 1, lineResults[line].score(), totalNodes, executionTime,
+                    extendedVariation(mainBoard, lineResults[line].principalVariation(),
+                            currentDepth)));
           }
         }
 
@@ -911,6 +917,7 @@ public class AlphaBeta {
 
     this.lastScore = mainBoard.currentPlayer().getAlliance().isWhite() ? bestScore : -bestScore;
     this.lastDepth = bestDepth;
+    this.lastSelectiveDepth = bestSelectiveDepth;
     this.lastPrincipalVariation =
             extendedVariation(mainBoard, bestVariation, Math.max(1, bestDepth));
 
@@ -1249,6 +1256,9 @@ public class AlphaBeta {
    * {@link #setIterationListener iteration listener}.
    *
    * @param depth The depth of the iteration.
+   * @param selectiveDepth The greatest number of plies from the root at which the calling thread
+   *                       entered a node in the last root search for the line. It can be less than
+   *                       the depth.
    * @param line The line the record reports, counted from one, as
    *             {@link #execute(Board, int, long, long, long)} describes the lines. The first line
    *             holds the iteration's best move.
@@ -1259,8 +1269,8 @@ public class AlphaBeta {
    *                           {@link #getLastPrincipalVariation()} describes such a line. The
    *                           receiver owns the array.
    */
-  public record Iteration(int depth, int line, int score, long nodes, long millis,
-                          int[] principalVariation) {
+  public record Iteration(int depth, int selectiveDepth, int line, int score, long nodes,
+                          long millis, int[] principalVariation) {
   }
 
   /**
@@ -1293,6 +1303,16 @@ public class AlphaBeta {
    */
   public int getLastDepth() {
     return this.lastDepth;
+  }
+
+  /**
+   * Returns the {@link Iteration#selectiveDepth selective depth} of the best move's line in the
+   * deepest iteration the most recent search finished.
+   *
+   * @return The selective depth, or zero if the last search finished no iteration.
+   */
+  public int getLastSelectiveDepth() {
+    return this.lastSelectiveDepth;
   }
 
   /**
@@ -1460,7 +1480,7 @@ public class AlphaBeta {
     final int[] rootMoves = state.ordering.orderRootMoves(board);
 
     if (rootMoves.length == 0) {
-      return new RootResult(MoveCode.NONE, 0, NO_VARIATION);
+      return new RootResult(MoveCode.NONE, 0, NO_VARIATION, 0);
     }
 
     if (previousBestMove != MoveCode.NONE) {
@@ -1474,6 +1494,7 @@ public class AlphaBeta {
     }
 
     state.rootDepth = depth;
+    state.stats.selectiveDepth = 0;
     state.staticEvals[0] = board.currentPlayer().isInCheck() ? NO_SCORE :
             evaluateForSideToMove(state.stats, board);
 
@@ -1537,7 +1558,7 @@ public class AlphaBeta {
       }
     }
 
-    return new RootResult(bestMove, bestScore, bestVariation);
+    return new RootResult(bestMove, bestScore, bestVariation, state.stats.selectiveDepth);
   }
 
   /**
@@ -1549,8 +1570,9 @@ public class AlphaBeta {
    *                           the move, or empty if the move is {@link MoveCode#NONE}. A move
    *                           that reached the far bound without a search against the open
    *                           window carries no more of the line than itself.
+   * @param selectiveDepth The greatest ply at which the search entered a node.
    */
-  private record RootResult(int move, int score, int[] principalVariation) {
+  private record RootResult(int move, int score, int[] principalVariation, int selectiveDepth) {
   }
 
   /**
@@ -2020,6 +2042,9 @@ public class AlphaBeta {
                       int beta, int ply, boolean nullMoveAllowed) {
     SearchStats stats = state.stats;
     stats.nodes++;
+    if (ply > stats.selectiveDepth) {
+      stats.selectiveDepth = ply;
+    }
     if (COLLECT_STATISTICS) {
       statistics().negamaxEntered(depth);
     }
@@ -2610,6 +2635,9 @@ public class AlphaBeta {
                                int ply) {
     SearchStats stats = state.stats;
     stats.nodes++;
+    if (ply > stats.selectiveDepth) {
+      stats.selectiveDepth = ply;
+    }
     if (COLLECT_STATISTICS) {
       statistics().quiescenceEntered();
     }
@@ -2822,6 +2850,8 @@ public class AlphaBeta {
      * {@link #setPondering}.
      */
     boolean softLimitPassed;
+    /** The greatest ply at which this thread has entered a node in its current root search. */
+    int selectiveDepth;
 
     /** Creates counts of zero, with no node limit and no deadline. */
     private SearchStats() {

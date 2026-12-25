@@ -485,8 +485,9 @@ public class UciEngine {
     }
     this.finishedLines.add(line);
     if (line.line() <= this.multiPv) {
-      this.protocol.println(infoLine(this.board, line.depth(), line.line(), line.score(),
-              line.nodes(), this.engine.getTableUse(), line.millis(), line.principalVariation()));
+      this.protocol.println(infoLine(this.board, line.depth(), line.selectiveDepth(), line.line(),
+              line.score(), line.nodes(), this.engine.getTableUse(), line.millis(),
+              line.principalVariation()));
     }
   }
 
@@ -710,7 +711,8 @@ public class UciEngine {
         this.protocol.println("bestmove " + notation);
       } else {
         final int bestScore = white ? searchEngine.getLastScore() : -searchEngine.getLastScore();
-        this.protocol.println(infoLine(position, searchEngine.getLastDepth(), 1,
+        this.protocol.println(infoLine(position, searchEngine.getLastDepth(),
+                chosen == null ? searchEngine.getLastSelectiveDepth() : chosen.selectiveDepth(), 1,
                 chosen == null ? bestScore : chosen.score(), searchEngine.getNodeCount(),
                 searchEngine.getTableUse(), millis, variation));
         this.protocol.println(variation.length > 1 ?
@@ -733,13 +735,15 @@ public class UciEngine {
   }
 
   /**
-   * Returns an info line giving a search's depth, the number of the line reported, its score, the
-   * node count, speed, share of the transposition table in use, elapsed time, and the line's
-   * principal variation. A score holding a checkmate is given as a distance to mate rather than in
-   * centipawns. The pv field is left out when the variation is empty.
+   * Returns an info line giving a search's depth and selective depth, the number of the line
+   * reported, its score, the node count, speed, share of the transposition table in use, elapsed
+   * time, and the line's principal variation. A score holding a checkmate is given as a distance to
+   * mate rather than in centipawns. The pv field is left out when the variation is empty.
    *
    * @param position The position the search runs from.
    * @param depth The depth of the iteration reported.
+   * @param selectiveDepth The {@link AlphaBeta.Iteration#selectiveDepth selective depth} of the
+   *                       line.
    * @param line The number of the line reported, counted from one.
    * @param relativeScore The root score of the line from the point of view of the side to move.
    * @param nodes The nodes the search has entered.
@@ -749,10 +753,11 @@ public class UciEngine {
    * @param variation The packed moves of the principal variation, from the root position.
    * @return The info line.
    */
-  private String infoLine(final Board position, final int depth, final int line,
-                          final int relativeScore, final long nodes, final int tableUse,
-                          final long millis, final int[] variation) {
+  private String infoLine(final Board position, final int depth, final int selectiveDepth,
+                          final int line, final int relativeScore, final long nodes,
+                          final int tableUse, final long millis, final int[] variation) {
     final StringBuilder info = new StringBuilder("info depth ").append(depth)
+            .append(" seldepth ").append(selectiveDepth)
             .append(" multipv ").append(line)
             .append(" score ").append(scoreOf(relativeScore))
             .append(" nodes ").append(nodes)
