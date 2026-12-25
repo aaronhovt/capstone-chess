@@ -2,6 +2,7 @@ package engine.gui;
 
 import javax.swing.JFrame;
 import java.awt.Dimension;
+import java.awt.EventQueue;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
@@ -41,8 +42,11 @@ final class WindowPlacement {
   /** The size of the window, while it is not maximized, until it is given another. */
   private static final Dimension DEFAULT_SIZE = new Dimension(1100, 820);
 
-  /** The smallest size the window can be given. */
-  private static final Dimension MINIMUM_SIZE = new Dimension(640, 480);
+  /**
+   * The smallest size the window can be given on a screen that has room for it, at which the
+   * clocks, the graph and a few rows of the move list fit beside the board.
+   */
+  private static final Dimension MINIMUM_SIZE = new Dimension(700, 540);
 
   /** The height of the strip at the top of the window by which it can be moved. */
   private static final int TITLE_BAR_HEIGHT = 30;
@@ -61,7 +65,8 @@ final class WindowPlacement {
 
   /**
    * Gives a window that has not been shown yet its smallest size and the size and place the
-   * settings hold, and keeps them there when it is closed.
+   * settings hold, and keeps them there when it is closed. The smallest size is set again when the
+   * window moves to another screen or the display scale changes.
    *
    * @param frame The window.
    * @param settings The settings.
@@ -70,11 +75,13 @@ final class WindowPlacement {
     this.frame = frame;
     this.settings = settings;
     this.normalBounds = keptBounds();
-    frame.setMinimumSize(MINIMUM_SIZE);
+    limitSize();
     frame.setBounds(this.normalBounds);
     if (settings.getBoolean(MAXIMIZED_KEY, true)) {
       frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
     }
+    frame.addPropertyChangeListener("graphicsConfiguration",
+            event -> EventQueue.invokeLater(this::limitSize));
     frame.addComponentListener(new ComponentAdapter() {
       @Override
       public void componentMoved(final ComponentEvent event) {
@@ -92,6 +99,16 @@ final class WindowPlacement {
         keep();
       }
     });
+  }
+
+  /**
+   * Gives the window {@link #MINIMUM_SIZE} as its smallest size, or the part of its screen it can
+   * use where that is smaller.
+   */
+  private void limitSize() {
+    final Rectangle screen = usableBounds(this.frame.getGraphicsConfiguration());
+    this.frame.setMinimumSize(new Dimension(Math.min(MINIMUM_SIZE.width, screen.width),
+            Math.min(MINIMUM_SIZE.height, screen.height)));
   }
 
   /** Notes the size and place of the window, unless it is maximized or minimized. */

@@ -315,7 +315,7 @@ public final class Table {
    * standard position with the choices the settings hold.
    */
   private Table() {
-    final JFrame frame = new JFrame("Capstone Chess");
+    final JFrame frame = new GameWindow("Capstone Chess");
     frame.setJMenuBar(createMenuBar());
     this.boardView = new BoardView(new BoardView.BoardListener() {
       @Override
