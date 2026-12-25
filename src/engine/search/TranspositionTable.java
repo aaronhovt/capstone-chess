@@ -59,6 +59,9 @@ public final class TranspositionTable {
   /** The position of the score within a data word. */
   private static final int SCORE_SHIFT = 32;
 
+  /** The number of slots {@link #permilleUsed} reads, fewer than the smallest table has. */
+  private static final int SAMPLED_SLOTS = 1000;
+
   /** The words of every slot, all zero for an empty slot. */
   private final long[] words;
   /** The mask reducing a Zobrist hash to a slot index. */
@@ -136,6 +139,24 @@ public final class TranspositionTable {
     if (currentAge == 0) {
       currentAge = 1;
     }
+  }
+
+  /**
+   * Returns how much of the table holds entries stored since the age last advanced, estimated from
+   * its first {@link #SAMPLED_SLOTS} slots. It may be called while other threads store entries.
+   *
+   * @return The share of those slots that hold such an entry, in thousandths.
+   */
+  int permilleUsed() {
+    final byte age = currentAge;
+    int used = 0;
+    for (int slot = 0; slot < SAMPLED_SLOTS; slot++) {
+      final long data = dataAt(slot);
+      if (data != 0 && ageOf(data) == age) {
+        used++;
+      }
+    }
+    return used * 1000 / SAMPLED_SLOTS;
   }
 
   /**

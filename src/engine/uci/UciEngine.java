@@ -486,7 +486,7 @@ public class UciEngine {
     this.finishedLines.add(line);
     if (line.line() <= this.multiPv) {
       this.protocol.println(infoLine(this.board, line.depth(), line.line(), line.score(),
-              line.nodes(), line.millis(), line.principalVariation()));
+              line.nodes(), this.engine.getTableUse(), line.millis(), line.principalVariation()));
     }
   }
 
@@ -711,8 +711,8 @@ public class UciEngine {
       } else {
         final int bestScore = white ? searchEngine.getLastScore() : -searchEngine.getLastScore();
         this.protocol.println(infoLine(position, searchEngine.getLastDepth(), 1,
-                chosen == null ? bestScore : chosen.score(), searchEngine.getNodeCount(), millis,
-                variation));
+                chosen == null ? bestScore : chosen.score(), searchEngine.getNodeCount(),
+                searchEngine.getTableUse(), millis, variation));
         this.protocol.println(variation.length > 1 ?
                 "bestmove " + notation + " ponder " + notationOf(position, variation[1]) :
                 "bestmove " + notation);
@@ -734,27 +734,30 @@ public class UciEngine {
 
   /**
    * Returns an info line giving a search's depth, the number of the line reported, its score, the
-   * node count, speed, elapsed time, and the line's principal variation. A score holding a
-   * checkmate is given as a distance to mate rather than in centipawns. The pv field is left out
-   * when the variation is empty.
+   * node count, speed, share of the transposition table in use, elapsed time, and the line's
+   * principal variation. A score holding a checkmate is given as a distance to mate rather than in
+   * centipawns. The pv field is left out when the variation is empty.
    *
    * @param position The position the search runs from.
    * @param depth The depth of the iteration reported.
    * @param line The number of the line reported, counted from one.
    * @param relativeScore The root score of the line from the point of view of the side to move.
    * @param nodes The nodes the search has entered.
+   * @param tableUse The share of the transposition table in use, in thousandths, as
+   *                 {@link AlphaBeta#getTableUse} gives it.
    * @param millis The milliseconds the search has run for.
    * @param variation The packed moves of the principal variation, from the root position.
    * @return The info line.
    */
   private String infoLine(final Board position, final int depth, final int line,
-                          final int relativeScore, final long nodes, final long millis,
-                          final int[] variation) {
+                          final int relativeScore, final long nodes, final int tableUse,
+                          final long millis, final int[] variation) {
     final StringBuilder info = new StringBuilder("info depth ").append(depth)
             .append(" multipv ").append(line)
             .append(" score ").append(scoreOf(relativeScore))
             .append(" nodes ").append(nodes)
             .append(" nps ").append(nodes * 1000 / Math.max(1, millis))
+            .append(" hashfull ").append(tableUse)
             .append(" time ").append(millis);
     if (variation.length > 0) {
       info.append(" pv");

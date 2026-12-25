@@ -1306,6 +1306,17 @@ public class AlphaBeta {
   }
 
   /**
+   * Returns how much of the transposition table holds entries stored by the current search, or by
+   * the last one if none is running, estimated from a sample of the table. Entries left by earlier
+   * searches are not counted. It may be called while a search runs.
+   *
+   * @return The share of the table, in thousandths.
+   */
+  public int getTableUse() {
+    return this.transpositionTable.permilleUsed();
+  }
+
+  /**
    * Adds the node count and evaluation cache counts of a finished search or helper iteration to
    * the counts of the current search.
    *
