@@ -1,5 +1,9 @@
 package engine.search;
 
+import engine.Alliance;
+import engine.board.Board;
+import engine.piece.Piece;
+
 import java.util.List;
 import java.util.random.RandomGenerator;
 
@@ -7,10 +11,12 @@ import java.util.random.RandomGenerator;
  * How strongly the computer plays: ten levels, each stronger than the one before, and full
  * strength.
  * <p>
- * A limited level searches every legal move as a line of its own, to the depth {@link #getDepth()}
+ * A limited level searches every legal move as a line of its own, to the depth {@link #getDepth}
  * gives at most, and plays the move of the line {@link #chooseLine} picks, a random one that is
  * more likely the better it scores. A lower level searches less deeply and picks worse moves more
- * often. At {@link #FULL_STRENGTH} the move the search returns is played.
+ * often. Against a bare king a limited level searches to {@value #BARE_KING_DEPTH} plies or more
+ * and plays the move the search returns, so that it can force mate. At {@link #FULL_STRENGTH} the
+ * move the search returns is always played.
  * <p>
  * The ratings are estimates on the scale of Stockfish's UCI_Elo option, from games against
  * Stockfish 10 at its skill levels and between the levels.
@@ -58,6 +64,9 @@ public enum SkillLevel {
   /** The rating of the strongest limited level. */
   public static final int MAXIMUM_RATING = LEVEL_10.rating;
 
+  /** The least depth a limited level searches to when the other side has only its king. */
+  private static final int BARE_KING_DEPTH = 8;
+
   /** The score {@link AlphaBeta} gives for one pawn. */
   private static final double PAWN_SCORE = 230.0;
 
@@ -73,7 +82,7 @@ public enum SkillLevel {
   /** The name shown to the user. */
   private final String label;
 
-  /** The depth the level searches to. */
+  /** The depth the level searches to unless the other side has only its king. */
   private final int depth;
 
   /**
@@ -89,7 +98,7 @@ public enum SkillLevel {
    * Creates a level.
    *
    * @param label The name shown to the user.
-   * @param depth The depth the level searches to.
+   * @param depth The depth the level searches to unless the other side has only its king.
    * @param tolerance The loss, in pawns, that makes a move less likely to be chosen by a factor
    *                  of e in an equal position, or zero at full strength.
    * @param rating The level's estimated rating, or zero at full strength.
@@ -126,8 +135,7 @@ public enum SkillLevel {
   }
 
   /**
-   * Returns whether the level plays below full strength, so that {@link #chooseLine} picks its
-   * moves.
+   * Returns whether the level plays below full strength.
    *
    * @return {@code true} at every level but {@link #FULL_STRENGTH}.
    */
@@ -136,12 +144,38 @@ public enum SkillLevel {
   }
 
   /**
-   * Returns the greatest depth the level searches to.
+   * Returns whether {@link #chooseLine} picks the level's move in the given position, from a line
+   * for every legal move. Otherwise the level plays the move the search returns.
    *
+   * @param position The position, with the side the level plays to move.
+   * @return {@code true} at every level but {@link #FULL_STRENGTH}, unless the other side has only
+   *         its king.
+   */
+  public boolean choosesLine(final Board position) {
+    return isLimited() && !isAgainstBareKing(position);
+  }
+
+  /**
+   * Returns the greatest depth the level searches the given position to.
+   *
+   * @param position The position, with the side the level plays to move.
    * @return The depth, {@link Integer#MAX_VALUE} at full strength.
    */
-  public int getDepth() {
-    return this.depth;
+  public int getDepth(final Board position) {
+    return isAgainstBareKing(position) ? Math.max(this.depth, BARE_KING_DEPTH) : this.depth;
+  }
+
+  /**
+   * Returns whether the side not to move has only its king.
+   *
+   * @param position The position.
+   * @return {@code true} if that side has no other piece.
+   */
+  private static boolean isAgainstBareKing(final Board position) {
+    final Alliance opponent = position.currentPlayer().getAlliance().isWhite() ?
+            Alliance.BLACK : Alliance.WHITE;
+    return position.getOccupancy(opponent) ==
+            position.getPieces(opponent, Piece.PieceType.KING);
   }
 
   /**

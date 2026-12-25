@@ -532,7 +532,8 @@ public class UciEngine {
    * While the UCI_LimitStrength option is on, the {@link SkillLevel} that
    * {@link SkillLevel#forRating} gives for the UCI_Elo option plays the move: the search finds a
    * line for every legal move, no deeper than the level searches, and the move reported, with its
-   * own score and line, is the one the level chooses from them.
+   * own score and line, is the one the level chooses from them. In a position where
+   * {@link SkillLevel#choosesLine} is {@code false} it is the best move found to that depth.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If a limit is not a number.
@@ -589,11 +590,11 @@ public class UciEngine {
             SkillLevel.forRating(this.rating, ThreadLocalRandom.current()) :
             SkillLevel.FULL_STRENGTH;
     final AlphaBeta searchEngine = engine();
-    searchEngine.setMultiPv(level.isLimited() ? MoveGenerator.MAX_MOVES : this.multiPv);
+    searchEngine.setMultiPv(level.choosesLine(this.board) ? MoveGenerator.MAX_MOVES : this.multiPv);
     final boolean ponder = indexOf(tokens, "ponder") >= 0;
     searchEngine.setPondering(ponder);
     final Board position = this.board;
-    final int depth = Math.min(searchDepth, level.getDepth());
+    final int depth = Math.min(searchDepth, level.getDepth(position));
     final long nodes = nodeLimit;
     final long softMillis = softTimeLimitMillis;
     final long hardMillis = timeLimitMillis;
@@ -640,8 +641,9 @@ public class UciEngine {
       if (infinite) {
         awaitStop();
       }
-      final AlphaBeta.Iteration chosen = level.isLimited() && !this.finishedLines.isEmpty() ?
-              level.chooseLine(this.finishedLines, ThreadLocalRandom.current()) : null;
+      final AlphaBeta.Iteration chosen =
+              level.choosesLine(position) && !this.finishedLines.isEmpty() ?
+                      level.chooseLine(this.finishedLines, ThreadLocalRandom.current()) : null;
       final int[] variation = chosen == null ? searchEngine.getLastPrincipalVariation() :
               chosen.principalVariation();
       final String notation = chosen == null ? notationOf(position, bestMove) :

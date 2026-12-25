@@ -2138,7 +2138,9 @@ public final class Table {
    * <p>
    * When the Setup Game dialog gives the computer less than full strength, a search for its move
    * runs on {@link #limitedEngine()}, finds a line for every legal move, no deeper than the
-   * {@link SkillLevel} searches, and returns the move the level chooses from them.
+   * {@link SkillLevel} searches, and returns the move the level chooses from them. In a position
+   * where {@link SkillLevel#choosesLine} is {@code false} it returns the best move found to that
+   * depth.
    */
   private final class EngineSearch extends SwingWorker<Move, AlphaBeta.Iteration> {
 
@@ -2154,9 +2156,15 @@ public final class Table {
     /** The strength this search plays at, always full strength for an analysis search. */
     private final SkillLevel level;
 
+    /** Whether the strength this search plays at chooses the move from a line for every one. */
+    private final boolean choosesLine;
+
+    /** The depth the strength this search plays at allows in this position. */
+    private final int levelDepth;
+
     /**
-     * The records of every line of the latest finished iteration, best first, kept only below full
-     * strength and used only on the background thread.
+     * The records of every line of the latest finished iteration, best first, kept only when the
+     * level chooses the move from them and used only on the background thread.
      */
     private final List<AlphaBeta.Iteration> finishedLines = new ArrayList<>();
 
@@ -2238,6 +2246,8 @@ public final class Table {
       this.gameClock = Table.this.clock;
       final GameSetup choices = Table.this.setup;
       this.level = analysis ? SkillLevel.FULL_STRENGTH : choices.getSkillLevel();
+      this.choosesLine = this.level.choosesLine(this.searchBoard);
+      this.levelDepth = this.level.getDepth(this.searchBoard);
       if (analysis) {
         this.searchDepth = TIME_LIMITED_DEPTH;
         this.softTimeLimitMillis = AlphaBeta.UNLIMITED_TIME;
@@ -2245,36 +2255,37 @@ public final class Table {
       } else if (this.gameClock != null) {
         final long remainingMillis =
                 this.gameClock.remainingMillis(this.gameBoard.currentPlayer().getAlliance());
-        this.searchDepth = Math.min(TIME_LIMITED_DEPTH, this.level.getDepth());
+        this.searchDepth = Math.min(TIME_LIMITED_DEPTH, this.levelDepth);
         this.softTimeLimitMillis = TimeAllocation.clockAllocation(remainingMillis,
                 this.gameClock.getIncrementMillis(), TimeAllocation.DEFAULT_MOVES_TO_GO,
                 MOVE_OVERHEAD_MILLIS);
         this.timeLimitMillis = TimeAllocation.clockMaximum(remainingMillis,
                 this.softTimeLimitMillis, MOVE_OVERHEAD_MILLIS);
       } else if (choices.getTimeControl() == GameSetup.TimeControl.DEPTH) {
-        this.searchDepth = Math.min(choices.getSearchDepth(), this.level.getDepth());
+        this.searchDepth = Math.min(choices.getSearchDepth(), this.levelDepth);
         this.softTimeLimitMillis = AlphaBeta.UNLIMITED_TIME;
         this.timeLimitMillis = AlphaBeta.UNLIMITED_TIME;
       } else {
-        this.searchDepth = Math.min(TIME_LIMITED_DEPTH, this.level.getDepth());
+        this.searchDepth = Math.min(TIME_LIMITED_DEPTH, this.levelDepth);
         this.softTimeLimitMillis = choices.getMoveTimeMillis();
         this.timeLimitMillis = choices.getMoveTimeMillis();
       }
       this.searchEngine = this.level.isLimited() ? limitedEngine() : engine();
       this.searchEngine.clearStopRequest();
       this.searchEngine.setMultiPv(
-              this.level.isLimited() ? MoveGenerator.MAX_MOVES : this.latestLines.length);
+              this.choosesLine ? MoveGenerator.MAX_MOVES : this.latestLines.length);
       this.searchEngine.setIterationListener(iteration -> iterationFinished(iteration));
     }
 
     /**
-     * Passes a record of a finished iteration on to {@link #process} and, below full strength,
-     * keeps it with the other lines of its iteration. Runs on the background thread.
+     * Passes a record of a finished iteration on to {@link #process} and, when the level chooses
+     * the move from the lines, keeps it with the others of its iteration. Runs on the background
+     * thread.
      *
      * @param iteration The record of one line of the iteration.
      */
     private void iterationFinished(final AlphaBeta.Iteration iteration) {
-      if (this.level.isLimited()) {
+      if (this.choosesLine) {
         if (iteration.line() == 1) {
           this.finishedLines.clear();
         }
@@ -2304,13 +2315,12 @@ public final class Table {
       }
       final Move best = this.searchEngine.execute(this.searchBoard, this.searchDepth,
               AlphaBeta.UNLIMITED_NODES, this.softTimeLimitMillis, this.timeLimitMillis);
-      if (this.finishedLines.isEmpty()) {
-        return best;
-      }
-      final Move chosen = legalMove(this.searchBoard,
+      final Move chosen = this.finishedLines.isEmpty() ? null : legalMove(this.searchBoard,
               this.level.chooseLine(this.finishedLines, ThreadLocalRandom.current())
                       .principalVariation()[0]);
-      holdBack(startNanos);
+      if (this.level.isLimited()) {
+        holdBack(startNanos);
+      }
       return chosen == null ? best : chosen;
     }
 
@@ -2389,7 +2399,7 @@ public final class Table {
       }
       if (choices.getTimeControl() == GameSetup.TimeControl.DEPTH) {
         return this.timeLimitMillis == AlphaBeta.UNLIMITED_TIME &&
-                this.searchDepth == Math.min(choices.getSearchDepth(), this.level.getDepth());
+                this.searchDepth == Math.min(choices.getSearchDepth(), this.levelDepth);
       }
       return this.timeLimitMillis == choices.getMoveTimeMillis();
     }
