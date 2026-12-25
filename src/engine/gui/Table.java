@@ -54,6 +54,7 @@ import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.UnsupportedFlavorException;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
@@ -128,6 +129,11 @@ public final class Table {
 
   /** The width of each side's column in the counts of a review, in pixels. */
   private static final int SUMMARY_COLUMN_WIDTH = 96;
+
+  /** The modifiers of a key event that are keys, rather than mouse buttons held down. */
+  private static final int MODIFIER_KEYS = InputEvent.SHIFT_DOWN_MASK |
+          InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK | InputEvent.ALT_DOWN_MASK |
+          InputEvent.ALT_GRAPH_DOWN_MASK;
 
   /** The settings key of whether the evaluation is shown. */
   private static final String EVALUATION_KEY = "show-evaluation";
@@ -986,11 +992,12 @@ public final class Table {
 
   /**
    * Returns whether a key event is a press or release of the left or right arrow key, Home or
-   * End, with no modifier, in the game window while no menu is open, and if it is a press, goes
-   * one move back, one move forward along the line being followed, to the start of the game, or,
-   * for End, to the end of that line in analysis mode and to the position being played during a
-   * game. The key events this returns {@code true} for go no further, so the component with the
-   * keyboard focus does not receive them.
+   * End, with no modifier key, in the game window while no menu is open, and if it is a press,
+   * goes one move back, one move forward along the line being followed, to the start of the game,
+   * or, for End, to the end of that line in analysis mode and to the position being played during a
+   * game. A mouse button may be held down, as it is while a piece is dragged. The key events this
+   * returns {@code true} for go no further, so the component with the keyboard focus does not
+   * receive them.
    *
    * @param event The key event.
    * @param frame The game window.
@@ -1000,8 +1007,8 @@ public final class Table {
     final int key = event.getKeyCode();
     final boolean navigation = key == KeyEvent.VK_LEFT || key == KeyEvent.VK_RIGHT ||
             key == KeyEvent.VK_HOME || key == KeyEvent.VK_END;
-    if (event.getID() == KeyEvent.KEY_TYPED || !navigation || event.getModifiersEx() != 0 ||
-            !isInWindow(event, frame) ||
+    if (event.getID() == KeyEvent.KEY_TYPED || !navigation ||
+            (event.getModifiersEx() & MODIFIER_KEYS) != 0 || !isInWindow(event, frame) ||
             MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
       return false;
     }
