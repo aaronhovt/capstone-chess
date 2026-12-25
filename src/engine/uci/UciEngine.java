@@ -142,13 +142,16 @@ public class UciEngine {
   /** The position the next search runs from. */
   private Board board = Board.createStandardBoard();
 
-  /** The engine the next search runs on, created on first use and replaced by a new game. */
+  /**
+   * The engine the next search runs on, created on first use and replaced by a new game or a
+   * changed Hash or Threads value.
+   */
   private AlphaBeta engine;
 
-  /** The transposition table size in megabytes the next engine is created with. */
+  /** The transposition table size in megabytes every engine is created with. */
   private int tableSizeMB = DEFAULT_TABLE_SIZE_MB;
 
-  /** The search thread count the next engine is created with. */
+  /** The search thread count every engine is created with. */
   private int threadCount = DEFAULT_THREAD_COUNT;
 
   /** The milliseconds of the remaining clock a search never plans to spend. */
@@ -385,13 +388,14 @@ public class UciEngine {
   }
 
   /**
-   * Records an option value. A Hash or Threads value is applied to the engine created by the next
-   * new game, or by the first search when no engine exists, not to an engine already created. A
-   * Move Overhead, MultiPV, UCI_LimitStrength or UCI_Elo value applies from the next search. Values
-   * outside an option's range are clamped to it. The Ponder option, which tells the interface it
-   * may send go ponder, changes nothing in the engine. The UCI_Chess960 and UCI_LimitStrength
-   * options are on for the value true, in any case, and off for any other. UCI_Chess960 sets how
-   * castles are read and written from the next command on. Unrecognised options are ignored.
+   * Records an option value. A Hash, Threads, Move Overhead, MultiPV, UCI_LimitStrength or UCI_Elo
+   * value applies from the next search. A Hash or Threads value that differs from the current one
+   * replaces an engine already created, as {@link #newGame} does, before this method returns.
+   * Values outside an option's range are clamped to it. The Ponder option, which tells the
+   * interface it may send go ponder, changes nothing in the engine. The UCI_Chess960 and
+   * UCI_LimitStrength options are on for the value true, in any case, and off for any other.
+   * UCI_Chess960 sets how castles are read and written from the next command on. Unrecognised
+   * options are ignored.
    *
    * @param tokens The whitespace separated tokens of the command.
    * @throws IllegalArgumentException If the value of a Hash, Threads, Move Overhead, MultiPV or
@@ -407,9 +411,9 @@ public class UciEngine {
             Arrays.copyOfRange(tokens, nameIndex + 1, valueIndex));
     final String value = tokens[valueIndex + 1];
     if ("Hash".equalsIgnoreCase(name)) {
-      this.tableSizeMB = clamp(parseNumber(value, name), 1, MAXIMUM_TABLE_SIZE_MB);
+      resizeEngine(clamp(parseNumber(value, name), 1, MAXIMUM_TABLE_SIZE_MB), this.threadCount);
     } else if ("Threads".equalsIgnoreCase(name)) {
-      this.threadCount = clamp(parseNumber(value, name), 1, MAXIMUM_THREAD_COUNT);
+      resizeEngine(this.tableSizeMB, clamp(parseNumber(value, name), 1, MAXIMUM_THREAD_COUNT));
     } else if ("Move Overhead".equalsIgnoreCase(name)) {
       this.moveOverheadMillis = clamp(parseNumber(value, name), 0, MAXIMUM_MOVE_OVERHEAD_MILLIS);
     } else if ("MultiPV".equalsIgnoreCase(name)) {
@@ -421,6 +425,23 @@ public class UciEngine {
     } else if ("UCI_Elo".equalsIgnoreCase(name)) {
       this.rating = clamp(parseNumber(value, name), SkillLevel.MINIMUM_RATING,
               SkillLevel.MAXIMUM_RATING);
+    }
+  }
+
+  /**
+   * Records the Hash and Threads values and, if either has changed and an engine exists, replaces
+   * the engine as {@link #newGame} does. Without an engine none is created.
+   *
+   * @param newTableSizeMB The transposition table size in megabytes.
+   * @param newThreadCount The search thread count.
+   */
+  private void resizeEngine(final int newTableSizeMB, final int newThreadCount) {
+    final boolean changed = newTableSizeMB != this.tableSizeMB ||
+            newThreadCount != this.threadCount;
+    this.tableSizeMB = newTableSizeMB;
+    this.threadCount = newThreadCount;
+    if (changed && this.engine != null) {
+      newGame();
     }
   }
 
@@ -609,7 +630,7 @@ public class UciEngine {
   /**
    * Runs one search on the search thread and reports it, as {@link #go} describes, then marks the
    * search finished and withdraws any stop request it received. A search that fails with an
-   * exception or error is written to {@link System#out} and the process exits with status
+   * exception or error is written to {@link System#err} and the process exits with status
    * {@value #SEARCH_FAULT_STATUS}.
    *
    * @param searchEngine The engine to search on.
