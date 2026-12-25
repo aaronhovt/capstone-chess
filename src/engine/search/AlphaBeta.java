@@ -91,6 +91,9 @@ public class AlphaBeta {
   /** The number of best root moves each iteration of the main search finds and reports. */
   private int multiPv = 1;
 
+  /** The packed root moves a search chooses from, or none to choose from every legal move. */
+  private int[] rootMoves = NO_EXCLUDED_MOVES;
+
   /**
    * Whether the search, the running one or the next, holds its limits, as {@link #setPondering}
    * describes.
@@ -714,8 +717,8 @@ public class AlphaBeta {
    * factor from {@link #SOFT_TIME_SCALES} and by {@link #NODE_SHARE_BASE} less the best move's
    * share of the root nodes searched so far, times {@link #NODE_SHARE_FACTOR}, has passed. The
    * first factor shrinks as more finished iterations in a row return the same best move, and the
-   * second as more of the search is spent on that move. When the side to move has only one legal
-   * move, the soft time limit is multiplied by {@link #SINGLE_MOVE_SOFT_SCALE} alone.
+   * second as more of the search is spent on that move. When the search has only one legal move to
+   * choose from, the soft time limit is multiplied by {@link #SINGLE_MOVE_SOFT_SCALE} alone.
    * <p>
    * The clock is not read at every node, so a search under a time limit runs somewhat past its
    * deadline rather than stopping on it.
@@ -726,16 +729,20 @@ public class AlphaBeta {
    * the search where it stands as soon as the main search next reads the clock, and so does a soft
    * time limit that passed at the end of an iteration while the search was held.
    * <p>
+   * When {@link #setRootMoves} has named moves, every thread searches only those moves at the root.
+   * The positions below the root are searched in full.
+   * <p>
    * When {@link #setMultiPv} has set more than one line, each iteration of the main search, once
    * it has found its best move, searches the root again for each further line, leaving out the
-   * moves the iteration's earlier lines chose. There are no more lines than the side to move has
-   * legal moves. From depth four a further line is searched with an aspiration window centred on
-   * the score of the line in the same place in the previous iteration. The finished lines are then
-   * ordered by score, highest first and equal scores in the order they were searched, so a further
-   * line that outscores the first takes its place. The move and score returned, the time management
-   * and the move history follow the first line after ordering, though the best move's share of the
-   * root nodes counts the nodes of every line. An iteration stopped during a further line is not
-   * counted as finished, and the move it found first is returned as the best so far.
+   * moves the iteration's earlier lines chose. There are no more lines than the search has legal
+   * moves to choose from. From depth four a further line is searched with an aspiration window
+   * centred on the score of the line in the same place in the previous iteration. The finished
+   * lines are then ordered by score, highest first and equal scores in the order they were
+   * searched, so a further line that outscores the first takes its place. The move and score
+   * returned, the time management and the move history follow the first line after ordering, though
+   * the best move's share of the root nodes counts the nodes of every line. An iteration stopped
+   * during a further line is not counted as finished, and the move it found first is returned as
+   * the best so far.
    * <p>
    * After each finished iteration the main search passes a report line to the
    * {@link #setReportListener report listener} and an {@link Iteration} record for each line, in
@@ -751,7 +758,7 @@ public class AlphaBeta {
    *                            ends the search.
    * @param timeLimitMillis The milliseconds to search for before the search is stopped, or
    *                        {@link #UNLIMITED_TIME}.
-   * @return The best move found, or the null move if the side to move has no legal move.
+   * @return The best move found, or the null move if the search has no legal move to choose from.
    */
   public Move execute(final Board board, final int searchDepth, final long nodeLimit,
                       final long softTimeLimitMillis, final long timeLimitMillis) {
@@ -759,16 +766,18 @@ public class AlphaBeta {
     final long searchStart = System.nanoTime();
     final long deadline = deadlineOf(timeLimitMillis);
     final boolean softLimited = softTimeLimitMillis < timeLimitMillis;
-    final boolean singleMove = softLimited && legalMoveCount(board) == 1;
+    final int[] unlistedMoves = unlistedRootMoves(board);
+    final int unlistedCount = unlistedMoves.length;
+    final boolean singleMove = softLimited && legalMoveCount(board, unlistedMoves) == 1;
     int bestMove = MoveCode.NONE;
     int[] bestVariation = NO_VARIATION;
     int bestScore = 0;
     int bestDepth = 0;
     int stableIterations = 0;
     final int lines = this.multiPv == 1 ? 1 : Math.max(1,
-            Math.min(this.multiPv, legalMoveCount(board)));
+            Math.min(this.multiPv, legalMoveCount(board, unlistedMoves)));
     final RootResult[] lineResults = new RootResult[lines];
-    final int[] excludedMoves = new int[lines];
+    final int[] excludedMoves = Arrays.copyOf(unlistedMoves, unlistedCount + lines);
 
     this.searchStopped = false;
     this.nodes.set(0);
@@ -779,7 +788,7 @@ public class AlphaBeta {
 
     final Board mainBoard = board.copy();
     final long rootHash = mainBoard.getZobristHash();
-    final List<Future<?>> helpers = startHelperSearches(board, searchDepth);
+    final List<Future<?>> helpers = startHelperSearches(board, searchDepth, unlistedMoves);
 
     final SearchStats stats = new SearchStats();
     final ThreadState mainState = this.threadStates.get();
@@ -796,9 +805,9 @@ public class AlphaBeta {
         final long iterationStart = stats.nodes;
         final RootResult result = currentDepth >= 4 ?
                 searchRootAspirationWindow(mainBoard, currentDepth, bestMove, bestScore,
-                        NO_EXCLUDED_MOVES, 0) :
+                        excludedMoves, unlistedCount) :
                 searchRoot(mainBoard, currentDepth, -INFINITE_SCORE, INFINITE_SCORE, bestMove,
-                        NO_EXCLUDED_MOVES, 0);
+                        excludedMoves, unlistedCount);
         if (COLLECT_STATISTICS) {
           final long iterationNodes = stats.nodes - iterationStart;
           if (searchStopped) {
@@ -814,14 +823,14 @@ public class AlphaBeta {
 
         lineResults[0] = result;
         for (int line = 1; line < lines && !this.searchStopped; line++) {
-          excludedMoves[line - 1] = lineResults[line - 1].move();
+          excludedMoves[unlistedCount + line - 1] = lineResults[line - 1].move();
           final RootResult previous = lineResults[line];
           final int previousMove = previous == null ? MoveCode.NONE : previous.move();
           final RootResult lineResult = currentDepth >= 4 && previous != null ?
                   searchRootAspirationWindow(mainBoard, currentDepth, previousMove,
-                          previous.score(), excludedMoves, line) :
+                          previous.score(), excludedMoves, unlistedCount + line) :
                   searchRoot(mainBoard, currentDepth, -INFINITE_SCORE, INFINITE_SCORE,
-                          previousMove, excludedMoves, line);
+                          previousMove, excludedMoves, unlistedCount + line);
           if (!this.searchStopped) {
             lineResults[line] = lineResult;
           }
@@ -914,17 +923,35 @@ public class AlphaBeta {
   }
 
   /**
-   * Returns the number of legal moves the side to move has.
+   * Returns the moves of the side to move that {@link #setRootMoves} did not name.
+   *
+   * @param board The root position. It is left unchanged.
+   * @return The packed moves, which may leave the mover in check, or none if no moves were named.
+   */
+  private int[] unlistedRootMoves(final Board board) {
+    if (this.rootMoves.length == 0) {
+      return NO_EXCLUDED_MOVES;
+    }
+    final int[] moves = new int[MoveGenerator.MAX_MOVES];
+    final int count = MoveGenerator.generate(board, board.currentPlayer().getAlliance(), moves);
+    return Arrays.stream(moves, 0, count)
+            .filter(move -> Arrays.stream(this.rootMoves).noneMatch(listed -> listed == move))
+            .toArray();
+  }
+
+  /**
+   * Returns the number of legal moves the side to move has, apart from the given ones.
    *
    * @param board The position to count the moves of. It is left unchanged.
+   * @param excludedMoves The packed moves not to count.
    * @return The number of legal moves.
    */
-  private static int legalMoveCount(final Board board) {
+  private static int legalMoveCount(final Board board, final int[] excludedMoves) {
     final int[] moves = new int[MoveGenerator.MAX_MOVES];
     final int count = MoveGenerator.generate(board, board.currentPlayer().getAlliance(), moves);
     int legal = 0;
     for (int i = 0; i < count; i++) {
-      if (board.isLegal(moves[i])) {
+      if (board.isLegal(moves[i]) && !isExcluded(moves[i], excludedMoves, excludedMoves.length)) {
         legal++;
       }
     }
@@ -992,15 +1019,18 @@ public class AlphaBeta {
    *
    * @param board The root board position.
    * @param searchDepth The maximum depth for iterative deepening on this search.
+   * @param excludedMoves The packed root moves to leave out, which must not change while the
+   *                      searches run.
    * @return The futures of the started searches, empty if this engine searches on one thread.
    */
-  private List<Future<?>> startHelperSearches(final Board board, final int searchDepth) {
+  private List<Future<?>> startHelperSearches(final Board board, final int searchDepth,
+                                              final int[] excludedMoves) {
     final List<Future<?>> helpers = new ArrayList<>();
     for (int helperId = 1; helperId < this.threadCount; helperId++) {
       final int id = helperId;
       final Board helperBoard = board.copy();
       helpers.add(this.searchThreadPool.submit(
-              () -> runHelperSearch(helperBoard, searchDepth, id)));
+              () -> runHelperSearch(helperBoard, searchDepth, id, excludedMoves)));
     }
     return helpers;
   }
@@ -1033,8 +1063,10 @@ public class AlphaBeta {
    * @param board The helper's private copy of the root position.
    * @param searchDepth The maximum depth for iterative deepening on this search.
    * @param helperId The helper's number, counted from one.
+   * @param excludedMoves The packed root moves to leave out.
    */
-  private void runHelperSearch(final Board board, final int searchDepth, final int helperId) {
+  private void runHelperSearch(final Board board, final int searchDepth, final int helperId,
+                               final int[] excludedMoves) {
     final long rootHash = board.getZobristHash();
     int bestMove = MoveCode.NONE;
     this.threadStates.get().history.age();
@@ -1044,7 +1076,7 @@ public class AlphaBeta {
       this.threadStates.get().stats = stats;
       try {
         bestMove = searchRoot(board, depth, -INFINITE_SCORE, INFINITE_SCORE, bestMove,
-                NO_EXCLUDED_MOVES, 0).move();
+                excludedMoves, excludedMoves.length).move();
       } finally {
         addCounts(stats);
       }
@@ -1110,6 +1142,18 @@ public class AlphaBeta {
       throw new IllegalArgumentException("A search needs at least one line, requested " + lines);
     }
     this.multiPv = lines;
+  }
+
+  /**
+   * Sets the root moves a search chooses from, as
+   * {@link #execute(Board, int, long, long, long)} describes them, from the next search on. It must
+   * not be called while a search runs.
+   *
+   * @param moves The moves, each a legal move of every position searched until this is called
+   *              again, or none, the default, to choose from every legal move.
+   */
+  public void setRootMoves(final List<Move> moves) {
+    this.rootMoves = moves.stream().mapToInt(MoveCode::of).toArray();
   }
 
   /**

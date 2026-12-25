@@ -21,6 +21,7 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
@@ -32,8 +33,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>
  * The commands are uci, isready, setoption for the Hash, Threads, Move Overhead, MultiPV, Ponder,
  * UCI_Chess960, UCI_LimitStrength and UCI_Elo options, ucinewgame, position, go with a node, move
- * time, depth or clock limit or infinite and with or without ponder, ponderhit, stop, and quit. Any
- * other command is ignored.
+ * time, depth or clock limit or infinite and with or without ponder and searchmoves, ponderhit,
+ * stop, and quit. Any other command is ignored.
  * <p>
  * A search runs on a thread of its own, and commands are read while it runs. Stop ends the search,
  * ponderhit and isready are answered at once, and quit ends the search and then the program.
@@ -98,6 +99,10 @@ public class UciEngine {
 
   /** The largest number of lines the MultiPV option accepts. */
   private static final int MAXIMUM_MULTI_PV = 256;
+
+  /** The words of a go command that end the list of moves after searchmoves. */
+  private static final Set<String> GO_KEYWORDS = Set.of("searchmoves", "ponder", "wtime", "btime",
+          "winc", "binc", "movestogo", "depth", "nodes", "mate", "movetime", "infinite");
 
   /** The file a king castling on the king side arrives on (g). */
   private static final int KING_SIDE_CASTLE_FILE = 6;
@@ -540,6 +545,10 @@ public class UciEngine {
    * counts against them. The move is not reported before ponderhit or stop arrives, even when the
    * search has finished.
    * <p>
+   * Searchmoves is followed by the moves the search chooses from, as
+   * {@link AlphaBeta#setRootMoves} describes them, up to the next keyword of the command. Without
+   * it, or with no move after it, the search chooses from every legal move.
+   * <p>
    * The search finds as many lines as the MultiPV option asks for, as
    * {@link AlphaBeta#execute(Board, int, long, long, long)} describes them, and the move reported
    * is the first line's. The search runs on the search thread and this method returns once it has
@@ -552,12 +561,13 @@ public class UciEngine {
    * <p>
    * While the UCI_LimitStrength option is on, the {@link SkillLevel} that
    * {@link SkillLevel#forRating} gives for the UCI_Elo option plays the move: the search finds a
-   * line for every legal move, no deeper than the level searches, and the move reported, with its
-   * own score and line, is the one the level chooses from them. In a position where
+   * line for every move it chooses from, no deeper than the level searches, and the move reported,
+   * with its own score and line, is the one the level chooses from them. In a position where
    * {@link SkillLevel#choosesLine} is {@code false} it is the best move found to that depth.
    *
    * @param tokens The whitespace separated tokens of the command.
-   * @throws IllegalArgumentException If a limit is not a number.
+   * @throws IllegalArgumentException If a limit is not a number, or a move after searchmoves is
+   *                                  not legal in the current position.
    */
   private void go(final String[] tokens) {
     final boolean white = this.board.currentPlayer().getAlliance().isWhite();
@@ -610,7 +620,9 @@ public class UciEngine {
     final SkillLevel level = this.strengthLimited ?
             SkillLevel.forRating(this.rating, ThreadLocalRandom.current()) :
             SkillLevel.FULL_STRENGTH;
+    final List<Move> searchMoves = searchMovesOf(tokens);
     final AlphaBeta searchEngine = engine();
+    searchEngine.setRootMoves(searchMoves);
     searchEngine.setMultiPv(level.choosesLine(this.board) ? MoveGenerator.MAX_MOVES : this.multiPv);
     final boolean ponder = indexOf(tokens, "ponder") >= 0;
     searchEngine.setPondering(ponder);
@@ -625,6 +637,31 @@ public class UciEngine {
     }
     this.searchThread.execute(() -> search(searchEngine, level, position, white, depth, nodes,
             softMillis, hardMillis, infinite, ponder));
+  }
+
+  /**
+   * Returns the moves a go command lists after searchmoves.
+   *
+   * @param tokens The whitespace separated tokens of the command.
+   * @return The moves, empty if the command lists none.
+   * @throws IllegalArgumentException If a move is not legal in the current position.
+   */
+  private List<Move> searchMovesOf(final String[] tokens) {
+    final List<Move> moves = new ArrayList<>();
+    final int keywordIndex = indexOf(tokens, "searchmoves");
+    if (keywordIndex < 0) {
+      return moves;
+    }
+    for (int index = keywordIndex + 1;
+         index < tokens.length && !GO_KEYWORDS.contains(tokens[index]); index++) {
+      final Move move = resolve(tokens[index]);
+      if (move == null) {
+        throw new IllegalArgumentException("A move after searchmoves is not legal: " +
+                tokens[index]);
+      }
+      moves.add(move);
+    }
+    return moves;
   }
 
   /**
