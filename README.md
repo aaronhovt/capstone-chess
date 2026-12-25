@@ -2,7 +2,7 @@
 
 A chess engine written in Java. It began as a STEM Academy capstone project at Essex High School
 between January 2023 and May 2025 and has been developed continuously since. The repository holds
-20,867 lines of Java and Javadoc across 66 source files and carries three front ends: a Swing
+28,778 lines of Java and Javadoc across 86 source files and carries three front ends: a Swing
 interface for playing the engine by hand, a UCI adapter that lets another program drive it, and a
 testing package that validates move generation, search, and evaluation. It also holds the PyTorch
 trainer for the engine's evaluation network.
@@ -18,9 +18,9 @@ Training an evaluation network needs Python with the PyTorch and NumPy versions 
 `trainer/requirements.txt`. Nothing else in the repository uses Python.
 
 The project is developed on Windows and built primarily for it. `build.bat` is a Windows batch file
-and its `compare` target depends on `git worktree` and on the script being able to invoke itself.
-Other platforms can compile and run everything with the `javac` invocations shown below, but the
-build script will not run there.
+and its `compare` target depends on `git worktree` and on the script being able to invoke itself. On
+Linux and other Unix-like systems the `Makefile` builds the UCI engine, and everything else compiles
+and runs with the `javac` invocations shown below.
 
 ## Running a Release
 
@@ -28,9 +28,8 @@ Each entry on the [Releases](https://github.com/aaronhovt/capstone-chess/release
 both jars, from 4.2 on also the UCI engine packaged for Windows, and from 4.3 on the graphical
 interface packaged the same way.
 
-`capstone-chess-gui.jar` is the graphical interface. It is self contained, evaluation network,
-piece artwork, and opening book included. The computer plays its first moves from the book, at random
-but more often the more of the book's lines play them. The UCI engine has no book of its own.
+`capstone-chess-gui.jar` is the graphical interface, described under Playing in the Game Window. It
+is self contained, evaluation network, piece artwork, and opening book included.
 
 ```
 java -jar capstone-chess-gui.jar
@@ -38,6 +37,7 @@ java -jar capstone-chess-gui.jar
 
 `capstone-chess-uci.jar` is the engine on its own, speaking UCI on standard input and output. It is
 self contained, evaluation network included, and can be pointed at by a chess GUI or a match runner.
+It has no opening book.
 
 ```
 java -jar capstone-chess-uci.jar
@@ -46,21 +46,31 @@ java -jar capstone-chess-uci.jar
 It answers `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `stop`, `ponderhit`, and
 `quit`. The `position` command accepts `startpos` or `fen` with an optional `moves` list, and `go`
 accepts `depth`, `nodes`, and `movetime` limits, the `wtime`, `btime`, `winc`, `binc`, and
-`movestogo` clock, `infinite`, and `ponder`. Commands are read while a search runs, so `stop` plays
-the best move found so far, and each finished iteration is reported in an `info` line with its
-depth, score, nodes, speed, time, and principal variation.
+`movestogo` clock, `infinite`, `ponder`, and `searchmoves`, which makes the search choose only from
+the moves listed after it. Commands are read while a search runs, so `stop` plays the best move
+found so far, and each finished iteration is reported in an `info` line with its depth, selective
+depth, score, nodes, speed, share of the transposition table in use, time, and principal variation.
 
 It has eight options. `Hash` is the transposition table in megabytes, 256 by default, and `Threads`
-the number of search threads, one by default. `Move Overhead` is the milliseconds of the clock a
-search never plans to spend. `MultiPV` searches and reports that many best lines instead of one.
-`Ponder` lets the interface send `go ponder`, which searches the expected reply until `ponderhit`
-or `stop` arrives, with the time spent pondering counted against the move's limits. With
-`UCI_Chess960` on, castles are read and written as the king taking its own rook, as Chess960
-interfaces expect. `fen` reads castling rights in both the X-FEN and Shredder-FEN forms, so it sets
-up Chess960 positions as well as standard ones. With `UCI_LimitStrength` on, the engine plays at
-about the rating `UCI_Elo` sets, 150 to 2500 on the scale of Stockfish's option of the same name.
-The engine identifies itself as `capstone-chess`
-followed by the version the jar was built as, such as `capstone-chess 4.2`.
+the number of search threads, one by default. A change to either applies from the next search, which
+then starts with an empty table. `Move Overhead` is the milliseconds of the clock a search never
+plans to spend. `MultiPV` searches and reports that many best lines instead of one. `Ponder` lets
+the interface send `go ponder`, which searches the expected reply until `ponderhit` or `stop`
+arrives, with the time spent pondering counted against the move's limits. With `UCI_Chess960` on,
+castles are read and written as the king taking its own rook, as Chess960 interfaces expect. `fen`
+reads castling rights in both the X-FEN and Shredder-FEN forms, so it sets up Chess960 positions as
+well as standard ones. With `UCI_LimitStrength` on, the engine plays at about the rating `UCI_Elo`
+sets, 150 to 2500 on the scale of Stockfish's option of the same name.
+The engine identifies itself as `capstone-chess` followed by the version the jar was built as, such
+as `capstone-chess 4.3`.
+
+Started with the argument `bench`, it searches a fixed set of positions instead, prints the number of
+nodes searched and the speed, and exits. The node count does not depend on the machine, so it
+identifies the search a build carries.
+
+```
+java -jar capstone-chess-uci.jar bench
+```
 
 Each jar started without `--add-modules jdk.incubator.vector` starts Java again with it, so both
 start faster as `java --add-modules jdk.incubator.vector -jar <jar>`.
@@ -78,6 +88,25 @@ then **Run anyway** starts it.
 
 A release documents one build. The repository moves ahead of it between releases, so build from
 source to run current code.
+
+## Playing in the Game Window
+
+**New Game** chooses whether a person or the computer plays each side, how strongly the computer
+plays, and the time control: a time per move, a fixed depth, or a game clock with an increment. The
+computer plays at full strength or at one of ten limited levels, rated from about 150 to 2500 on the
+scale of Stockfish's `UCI_Elo` option. At every strength it takes its first moves from the opening
+book, at random but more often those that more of the book's lines play. **Move now**, or the space
+bar, makes it play the best move it has found so far.
+
+Pieces are moved by clicking or dragging. The arrow keys, Home, and End step through the game, as
+does a click in the move list. Games are saved and loaded as PGN with their side lines, comments, and
+marks, and positions are copied and loaded as FEN. Ctrl+V pastes either.
+
+**Analysis mode** searches the position on the board until it changes, and shows up to five lines, an
+evaluation bar, and an arrow for the best move. A move that differs from the game begins a side line.
+**Review game** searches every position of a game, marks its brilliant and great moves and its
+inaccuracies, mistakes, and blunders, shows a better line for the weak ones, and draws a graph of the
+scores under the move list.
 
 ## Building from Source
 
@@ -107,7 +136,7 @@ The script locates a JDK by checking `JAVA_HOME`, then the directory holding the
 | `clean` | Removes `out/` and both jars, leaving the `jars/` cache alone. |
 
 The `uci`, `gui`, `package`, and `package-gui` targets name the build by the newest release tag it
-descends from, such as `4.2` for the tagged commit or `4.2-6-g<hash>` six commits past it, with
+descends from, such as `4.3` for the tagged commit or `4.3-6-g<hash>` six commits past it, with
 `-dirty` added for uncommitted changes. The two package targets refuse to build without a release
 tag to name it by.
 
@@ -118,8 +147,13 @@ example:
 java --add-modules jdk.incubator.vector -cp "out\tactical" engine.testing.TacticalSuite
 ```
 
-On a platform without the batch script, compile an entry point directly. `javac` follows the source
-path from there, so no file list is needed.
+On Linux and other Unix-like systems, `make` builds the UCI engine as one executable file named
+`capstone-chess`, with the evaluation network inside it. It uses the JDK that `JAVA_HOME` names, or
+else the one on `PATH`, and the file runs on the same one. `EXE=<name>` gives the file another name
+and `EVALFILE=<network>` puts another network in it.
+
+To build anything else without the batch script, compile an entry point directly. `javac` follows the
+source path from there, so no file list is needed.
 
 ```
 javac --release 25 --add-modules jdk.incubator.vector -nowarn -sourcepath src -d out/gui src/engine/EngineDriver.java
@@ -249,18 +283,19 @@ into a virtual environment at the repository root.
 | Package | Lines | Responsibility |
 | --- | --- | --- |
 | `engine` | 190 | The alliance type and the entry point that opens the interface. |
-| `engine.board` | 4,100 | Board state with piece bitboards, the move class and packed int moves, FEN reading and writing, the int move generator with castling in standard chess and Chess960, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
+| `engine.board` | 4,153 | Board state with piece bitboards, the move class and packed int moves, FEN reading and writing, the int move generator with castling in standard chess and Chess960, attack detection with magic bitboard tables for the sliding pieces, make and unmake, Zobrist hashing, and the evaluation network's accumulators, kept as moves are made and unmade. |
 | `engine.piece` | 746 | The piece types and the immutable piece objects the board holds, one shared instance for each moved piece on each square. |
 | `engine.player` | 302 | Per-colour move lists and check, mate, and castling state. |
-| `engine.search` | 4,840 | Search, move ordering, history tables, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, and search statistics. |
+| `engine.search` | 5,195 | Search, move ordering, history tables, tunable search constants, transposition table, evaluation cache, the mop-up scoring of bare king endings, static exchange evaluation, the division of a game clock among moves, the limited strength levels, and search statistics. |
 | `engine.network` | 806 | The evaluation network: reading its weights from the trainer's file format, updating its 16-bit accumulators and computing its output from a pair of them with the Vector API, and starting Java again with the Vector API module when it is missing. |
-| `engine.gui` | 1,800 | The Swing interface: the board view, move history, search report strip, game setup dialog, and the reader that draws the SVG piece artwork as shapes. |
-| `engine.testing` | 7,253 | Perft and tactical suites, the opening book, the self-play harness with its match statistics and adjudication, the search statistics, training data and rescoring runs, and the SPSA tuner. |
-| `engine.uci` | 830 | The UCI adapter. |
+| `engine.gui` | 9,079 | The Swing interface: the board with its evaluation bar, the move list with side lines, the game clocks, the engine panel, analysis mode, the game review with its graph, PGN reading and writing, the computer's opening moves, the game setup dialog, the settings kept between runs, and the reader that draws the SVG piece artwork as shapes. |
+| `engine.testing` | 7,264 | Perft and tactical suites, the opening book, the self-play harness with its match statistics and adjudication, the search statistics, training data and rescoring runs, and the SPSA tuner. |
+| `engine.uci` | 1,043 | The UCI adapter and the fixed search bench. |
 
-Outside the source tree, `art/` holds the piece artwork, `book/` holds the opening book, `nets/`
-holds the evaluation network the jars are built with, and `trainer/` holds the Python scripts that
-train it. `match-nps.sh` reports the engine's speed from the logs of a move time match.
+Outside the source tree, `art/` holds the piece artwork and the program's icon, `book/` holds the
+opening book, `nets/` holds the evaluation network the jars are built with, `trainer/` holds the
+Python scripts that train it, and `tune/` holds the parameter lists of the SPSA tuner.
+`match-nps.sh` reports the engine's speed from the logs of a move time match.
 
 ## Current Capability
 
@@ -288,8 +323,8 @@ Under a clock it plans the remaining time divided by the moves to go, thirty whe
 names none, plus three quarters of the increment, and never plans to spend the last Move Overhead
 milliseconds of the clock. It starts no iteration once that share has passed, scaled up while the
 best move keeps changing and down once it has held for several iterations, lengthened or shortened
-as the best move took less or more of the root search, and cut to a tenth when only one move is
-legal. It stops outright at three times the share.
+as the best move took less or more of the root search, and cut to a tenth when there is only one
+move to choose from. It stops outright at three times the share.
 
 Evaluation is a network of 768 inputs, one for each piece type of each colour on each square,
 feeding an accumulator of 1024 values for each side, a squared clipped ReLU, and one output, whose
